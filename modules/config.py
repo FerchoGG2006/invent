@@ -1,7 +1,6 @@
 """
-Módulo de Configuración, Login, Registro, Autorización de Administrador y Splash Screen.
-Adaptado a Estanco / Resto-bar en Colombia con soporte de WhatsApp del dueño,
-propina sugerida, plantilla inicial rápida y configuración segura de nube.
+Módulo de Configuración, Login, Registro, Autorización de Administrador y Splash Screen de Ronda.
+Identidad visual en obsidiana + dorado cálido, sin términos genéricos de "POS".
 """
 import tkinter as tk
 from tkinter import messagebox
@@ -9,6 +8,7 @@ import customtkinter as ctk
 import database
 import sys
 from utils.sync import probar_conexion_supabase
+from utils.branding import APP_NAME, APP_TAGLINE, BRAND_DARK, BRAND_GOLD, BRAND_GOLD_LIGHT, aplicar_icono_ventana, cargar_logo_ctk
 
 
 PAISES_OPERACION = [
@@ -25,6 +25,7 @@ TIPOS_NEGOCIO = [
     "Estanco / Resto-bar",
     "Estanco / Licorera",
     "Resto-bar / Gastrobar",
+    "Bar / Discoteca",
     "Otro Comercio",
 ]
 
@@ -41,16 +42,17 @@ def solicitar_autorizacion_admin(app, motivo="Esta acción requiere autorizació
     resultado = {"ok": False, "admin": ""}
 
     win = ctk.CTkToplevel(app.root)
-    win.title("Autorización de Administrador")
-    win.geometry("380x310")
+    win.title(f"{APP_NAME} — Autorización")
+    win.geometry("380x315")
     win.configure(fg_color=("#F8FAFC", "#0F172A"))
     win.resizable(False, False)
     win.transient(app.root)
     win.grab_set()
+    aplicar_icono_ventana(win)
 
     win.update_idletasks()
     x = (win.winfo_screenwidth() // 2) - 190
-    y = (win.winfo_screenheight() // 2) - 155
+    y = (win.winfo_screenheight() // 2) - 157
     win.geometry(f"+{x}+{y}")
 
     header = ctk.CTkFrame(win, fg_color="#DC2626", corner_radius=0, height=55)
@@ -103,17 +105,18 @@ def solicitar_autorizacion_admin(app, motivo="Esta acción requiere autorizació
 
 
 def mostrar_configuracion_inicial(app):
-    """Muestra la ventana de configuración inicial del negocio."""
+    """Muestra la ventana de configuración inicial de Ronda."""
     from utils.printer import obtener_impresoras_sistema
 
     setup_win = ctk.CTkToplevel(app.root)
-    setup_win.title("Configuración de Empresa - POS")
-    setup_win.geometry("500x760")
+    setup_win.title(f"Bienvenido a {APP_NAME}")
+    setup_win.geometry("510x760")
     setup_win.configure(fg_color=("#F8FAFC", "#0F172A"))
     setup_win.resizable(False, False)
+    aplicar_icono_ventana(setup_win)
 
     setup_win.update_idletasks()
-    x = (setup_win.winfo_screenwidth() // 2) - 250
+    x = (setup_win.winfo_screenwidth() // 2) - 255
     y = max(20, (setup_win.winfo_screenheight() // 2) - 380)
     setup_win.geometry(f"+{x}+{y}")
 
@@ -122,13 +125,26 @@ def mostrar_configuracion_inicial(app):
         sys.exit(0)
     setup_win.protocol("WM_DELETE_WINDOW", on_close)
 
-    frame_header = ctk.CTkFrame(setup_win, fg_color="#4F46E5", corner_radius=0, height=68)
+    frame_header = ctk.CTkFrame(setup_win, fg_color=BRAND_DARK, corner_radius=0, height=78)
     frame_header.pack(fill=tk.X)
-    ctk.CTkLabel(frame_header, text="✨ CONFIGURACIÓN DE TU NEGOCIO ✨", font=("Segoe UI", 13, "bold"), text_color="#FFFFFF").pack(pady=18)
+    frame_header.pack_propagate(False)
+
+    hdr_in = ctk.CTkFrame(frame_header, fg_color="transparent")
+    hdr_in.pack(expand=True)
+    logo_setup = cargar_logo_ctk((44, 44))
+    if logo_setup:
+        lbl_lg = ctk.CTkLabel(hdr_in, text="", image=logo_setup)
+        lbl_lg.image = logo_setup
+        lbl_lg.pack(side=tk.LEFT, padx=(0, 12))
+
+    hdr_txt = ctk.CTkFrame(hdr_in, fg_color="transparent")
+    hdr_txt.pack(side=tk.LEFT)
+    ctk.CTkLabel(hdr_txt, text=APP_NAME.upper(), font=("Segoe UI", 18, "bold"), text_color=BRAND_GOLD_LIGHT).pack(anchor=tk.W)
+    ctk.CTkLabel(hdr_txt, text=f"{APP_TAGLINE}  •  Configuración Inicial", font=("Segoe UI", 10), text_color="#94A3B8").pack(anchor=tk.W)
 
     ctk.CTkLabel(
         setup_win,
-        text="Personaliza el sistema POS con los datos de tu Estanco o Resto-bar.\nAparecerán automáticamente en tickets, pre-cuentas y cierres.",
+        text="Personaliza Ronda con los datos de tu local.\nAparecerán automáticamente en recibos, pre-cuentas y cierres.",
         font=("Segoe UI", 10, "italic"), text_color=("#64748B", "#94A3B8"), justify=tk.CENTER
     ).pack(pady=8)
 
@@ -142,7 +158,7 @@ def mostrar_configuracion_inicial(app):
         ("Dirección del Local", "direccion", ""),
         ("WhatsApp del Dueño (para cierres de caja)", "whatsapp_dueno", ""),
         ("Propina Sugerida en Mesas (%)", "propina_pct", "10"),
-        ("Mensaje del Ticket", "mensaje", "¡Gracias por su visita!"),
+        ("Mensaje del Comprobante", "mensaje", "¡Gracias por su visita!"),
     ]
 
     entries = {}
@@ -179,10 +195,9 @@ def mostrar_configuracion_inicial(app):
     chk_plantilla.pack(anchor=tk.W, padx=15, pady=(12, 6))
     chk_plantilla.select()
 
-    # Sincronización nube opcional con credenciales propias (desactivada por defecto para aislar clientes)
     switch_nube = ctk.CTkSwitch(
         frame_form, text="☁️ Sincronizar con Panel Web propio (Supabase)",
-        font=("Segoe UI", 10, "bold"), text_color=("#0F172A", "#F8FAFC"), progress_color="#4F46E5"
+        font=("Segoe UI", 10, "bold"), text_color=("#0F172A", "#F8FAFC"), progress_color=BRAND_GOLD
     )
     switch_nube.pack(anchor=tk.W, padx=15, pady=(8, 4))
 
@@ -207,7 +222,6 @@ def mostrar_configuracion_inicial(app):
         if not nombre:
             messagebox.showwarning("Atención", "El nombre del negocio es obligatorio.", parent=setup_win)
             return
-
         try:
             propina_pct = float(entries["propina_pct"].get() or 10)
         except ValueError:
@@ -219,7 +233,6 @@ def mostrar_configuracion_inicial(app):
 
         sb_url = ent_sb_url.get().strip() if switch_nube.get() == 1 else ""
         sb_key = ent_sb_key.get().strip() if switch_nube.get() == 1 else ""
-
         if sb_url and sb_key:
             exito_sb, _msg_sb = probar_conexion_supabase(sb_url, sb_key)
             if not exito_sb:
@@ -236,7 +249,7 @@ def mostrar_configuracion_inicial(app):
             pais_operacion=combo_pais.get(),
             supabase_url=sb_url,
             supabase_key=sb_key,
-            tema="System",
+            tema="Dark",  # Modo oscuro por defecto, ideal para estancos y bares
             whatsapp_dueno=entries["whatsapp_dueno"].get().strip(),
             propina_porcentaje=propina_pct,
             tipo_negocio=combo_tipo.get(),
@@ -245,29 +258,32 @@ def mostrar_configuracion_inicial(app):
         if chk_plantilla.get() == 1:
             database.cargar_plantilla_estanco_bar()
 
+        ctk.set_appearance_mode("Dark")
         app.config = database.obtener_configuracion()
-        app.root.title(f"POS Estanco & Resto-Bar - {nombre}")
+        app.actualizar_estilos_treeview()
+        app.actualizar_titulo_ventana()
         app.cargar_datos()
         setup_win.destroy()
         mostrar_registro_administrador(app)
 
     ctk.CTkButton(
         frame_form, text="Continuar →", font=("Segoe UI", 11, "bold"),
-        fg_color="#4F46E5", hover_color="#4338CA", text_color="#FFFFFF", height=40, corner_radius=8, command=guardar
+        fg_color="#D97706", hover_color="#B45309", text_color="#FFFFFF", height=40, corner_radius=8, command=guardar
     ).pack(fill=tk.X, padx=15, pady=18)
 
 
 def mostrar_registro_administrador(app):
     """Muestra la ventana de registro del primer usuario administrador."""
     reg_win = ctk.CTkToplevel(app.root)
-    reg_win.title("Crear Usuario Administrador")
-    reg_win.geometry("420x470")
+    reg_win.title(f"{APP_NAME} — Crear Administrador")
+    reg_win.geometry("420x490")
     reg_win.configure(fg_color=("#F8FAFC", "#0F172A"))
     reg_win.resizable(False, False)
+    aplicar_icono_ventana(reg_win)
 
     reg_win.update_idletasks()
     x = (reg_win.winfo_screenwidth() // 2) - 210
-    y = (reg_win.winfo_screenheight() // 2) - 235
+    y = (reg_win.winfo_screenheight() // 2) - 245
     reg_win.geometry(f"+{x}+{y}")
 
     def on_close():
@@ -275,23 +291,27 @@ def mostrar_registro_administrador(app):
         sys.exit(0)
     reg_win.protocol("WM_DELETE_WINDOW", on_close)
 
-    frame_header = ctk.CTkFrame(reg_win, fg_color="#1E293B", corner_radius=0, height=60)
+    frame_header = ctk.CTkFrame(reg_win, fg_color=BRAND_DARK, corner_radius=0, height=64)
     frame_header.pack(fill=tk.X)
-    ctk.CTkLabel(frame_header, text="CREAR CUENTA DE ADMINISTRADOR", font=("Segoe UI", 12, "bold"), text_color="#FFFFFF").pack(pady=15)
+    ctk.CTkLabel(frame_header, text="CREAR CUENTA DE ADMINISTRADOR", font=("Segoe UI", 12, "bold"), text_color=BRAND_GOLD_LIGHT).pack(pady=18)
 
-    ctk.CTkLabel(reg_win, text="👤", font=("Segoe UI", 36), text_color=("#1E293B", "#F8FAFC")).pack(pady=10)
+    logo_reg = cargar_logo_ctk((68, 68))
+    if logo_reg:
+        lbl_l = ctk.CTkLabel(reg_win, text="", image=logo_reg)
+        lbl_l.image = logo_reg
+        lbl_l.pack(pady=(16, 8))
 
     frame_form = ctk.CTkFrame(reg_win, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=12)
-    frame_form.pack(fill=tk.BOTH, expand=True, padx=40, pady=(0, 30))
+    frame_form.pack(fill=tk.BOTH, expand=True, padx=36, pady=(6, 26))
 
-    ctk.CTkLabel(frame_form, text="Nombre de Usuario *", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=25, pady=(20, 2))
-    entry_user = ctk.CTkEntry(frame_form, font=("Segoe UI", 10), fg_color=("#F8FAFC", "#0F172A"), text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=35, corner_radius=6)
-    entry_user.pack(fill=tk.X, padx=25, pady=2)
+    ctk.CTkLabel(frame_form, text="Nombre de Usuario *", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=24, pady=(18, 2))
+    entry_user = ctk.CTkEntry(frame_form, font=("Segoe UI", 10), fg_color=("#F8FAFC", "#0F172A"), text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=36, corner_radius=6)
+    entry_user.pack(fill=tk.X, padx=24, pady=2)
     entry_user.focus_set()
 
-    ctk.CTkLabel(frame_form, text="Contraseña *", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=25, pady=(15, 2))
-    entry_pass = ctk.CTkEntry(frame_form, font=("Segoe UI", 10), fg_color=("#F8FAFC", "#0F172A"), text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=35, corner_radius=6, show="*")
-    entry_pass.pack(fill=tk.X, padx=25, pady=2)
+    ctk.CTkLabel(frame_form, text="Contraseña / PIN *", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=24, pady=(14, 2))
+    entry_pass = ctk.CTkEntry(frame_form, font=("Segoe UI", 10), fg_color=("#F8FAFC", "#0F172A"), text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=36, corner_radius=6, show="*")
+    entry_pass.pack(fill=tk.X, padx=24, pady=2)
 
     def guardar_usuario(event=None):
         user = entry_user.get().strip()
@@ -303,8 +323,7 @@ def mostrar_registro_administrador(app):
             messagebox.showwarning("Contraseña inválida", "La contraseña debe tener al menos 4 caracteres.", parent=reg_win)
             return
 
-        exito = database.crear_usuario(user, password, "Administrador", nombre=user)
-        if exito:
+        if database.crear_usuario(user, password, "Administrador", nombre=user):
             reg_win.destroy()
             mostrar_login(app)
         else:
@@ -314,22 +333,23 @@ def mostrar_registro_administrador(app):
     entry_pass.bind("<Return>", guardar_usuario)
 
     ctk.CTkButton(
-        frame_form, text="Crear Cuenta y Continuar", font=("Segoe UI", 10, "bold"),
-        fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", height=38, corner_radius=8, command=guardar_usuario
-    ).pack(fill=tk.X, padx=25, pady=30)
+        frame_form, text="Crear Cuenta y Entrar", font=("Segoe UI", 11, "bold"),
+        fg_color="#D97706", hover_color="#B45309", text_color="#FFFFFF", height=40, corner_radius=8, command=guardar_usuario
+    ).pack(fill=tk.X, padx=24, pady=24)
 
 
 def mostrar_login(app):
-    """Muestra la ventana de inicio de sesión."""
+    """Muestra la ventana de inicio de sesión con marca Ronda."""
     login_win = ctk.CTkToplevel(app.root)
-    login_win.title("Iniciar Sesión")
-    login_win.geometry("420x500")
+    login_win.title(f"{APP_NAME} — Iniciar Sesión")
+    login_win.geometry("420x520")
     login_win.configure(fg_color=("#F8FAFC", "#0F172A"))
     login_win.resizable(False, False)
+    aplicar_icono_ventana(login_win)
 
     login_win.update_idletasks()
     x = (login_win.winfo_screenwidth() // 2) - 210
-    y = (login_win.winfo_screenheight() // 2) - 250
+    y = (login_win.winfo_screenheight() // 2) - 260
     login_win.geometry(f"+{x}+{y}")
 
     def on_close():
@@ -337,26 +357,31 @@ def mostrar_login(app):
         sys.exit(0)
     login_win.protocol("WM_DELETE_WINDOW", on_close)
 
-    frame_header = ctk.CTkFrame(login_win, fg_color="#1E293B", corner_radius=0, height=68)
+    frame_header = ctk.CTkFrame(login_win, fg_color=BRAND_DARK, corner_radius=0, height=74)
     frame_header.pack(fill=tk.X)
+    frame_header.pack_propagate(False)
 
-    nombre_empresa = app.config["nombre_empresa"].upper() if app.config else "SISTEMA POS"
-    ctk.CTkLabel(frame_header, text=nombre_empresa, font=("Segoe UI", 13, "bold"), text_color="#FFFFFF").pack(pady=(12, 1))
-    ctk.CTkLabel(frame_header, text="CONTROL DE ACCESO", font=("Segoe UI", 10, "bold"), text_color="#38BDF8").pack(pady=(0, 10))
+    nombre_empresa = app.config["nombre_empresa"].upper() if app.config else APP_NAME.upper()
+    ctk.CTkLabel(frame_header, text=nombre_empresa, font=("Segoe UI", 13, "bold"), text_color="#FFFFFF").pack(pady=(14, 1))
+    ctk.CTkLabel(frame_header, text=f"{APP_NAME.upper()}  •  {APP_TAGLINE.upper()}", font=("Segoe UI", 9, "bold"), text_color=BRAND_GOLD_LIGHT).pack(pady=(0, 10))
 
-    ctk.CTkLabel(login_win, text="🔒", font=("Segoe UI", 36), text_color=("#1E293B", "#F8FAFC")).pack(pady=15)
+    logo_login = cargar_logo_ctk((78, 78))
+    if logo_login:
+        lbl_lg = ctk.CTkLabel(login_win, text="", image=logo_login)
+        lbl_lg.image = logo_login
+        lbl_lg.pack(pady=(16, 10))
 
     frame_form = ctk.CTkFrame(login_win, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=12)
-    frame_form.pack(fill=tk.BOTH, expand=True, padx=40, pady=(0, 30))
+    frame_form.pack(fill=tk.BOTH, expand=True, padx=36, pady=(4, 26))
 
-    ctk.CTkLabel(frame_form, text="Usuario *", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=25, pady=(15, 2))
-    entry_user = ctk.CTkEntry(frame_form, font=("Segoe UI", 10), fg_color=("#F8FAFC", "#0F172A"), text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=35, corner_radius=6)
-    entry_user.pack(fill=tk.X, padx=25, pady=2)
+    ctk.CTkLabel(frame_form, text="Usuario *", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=24, pady=(18, 2))
+    entry_user = ctk.CTkEntry(frame_form, font=("Segoe UI", 10), fg_color=("#F8FAFC", "#0F172A"), text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=36, corner_radius=6)
+    entry_user.pack(fill=tk.X, padx=24, pady=2)
     entry_user.focus_set()
 
-    ctk.CTkLabel(frame_form, text="Contraseña *", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=25, pady=(10, 2))
-    entry_pass = ctk.CTkEntry(frame_form, font=("Segoe UI", 10), fg_color=("#F8FAFC", "#0F172A"), text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=35, corner_radius=6, show="*")
-    entry_pass.pack(fill=tk.X, padx=25, pady=2)
+    ctk.CTkLabel(frame_form, text="Contraseña *", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=24, pady=(12, 2))
+    entry_pass = ctk.CTkEntry(frame_form, font=("Segoe UI", 10), fg_color=("#F8FAFC", "#0F172A"), text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=36, corner_radius=6, show="*")
+    entry_pass.pack(fill=tk.X, padx=24, pady=2)
 
     def intentar_login(event=None):
         user = entry_user.get().strip()
@@ -383,8 +408,8 @@ def mostrar_login(app):
 
     ctk.CTkButton(
         frame_form, text="Iniciar Sesión", font=("Segoe UI", 11, "bold"),
-        fg_color="#4F46E5", hover_color="#4338CA", text_color="#FFFFFF", height=38, corner_radius=8, command=intentar_login
-    ).pack(fill=tk.X, padx=25, pady=25)
+        fg_color="#D97706", hover_color="#B45309", text_color="#FFFFFF", height=40, corner_radius=8, command=intentar_login
+    ).pack(fill=tk.X, padx=24, pady=24)
 
 
 def cerrar_sesion(app):
@@ -405,20 +430,21 @@ def mostrar_editar_configuracion(app):
     from utils.printer import obtener_impresoras_sistema
 
     edit_win = ctk.CTkToplevel(app.root)
-    edit_win.title("Editar Configuración del Negocio")
+    edit_win.title(f"{APP_NAME} — Configuración del Negocio")
     edit_win.geometry("500x760")
     edit_win.configure(fg_color=("#F8FAFC", "#0F172A"))
     edit_win.resizable(False, False)
     edit_win.grab_set()
+    aplicar_icono_ventana(edit_win)
 
     edit_win.update_idletasks()
     x = (edit_win.winfo_screenwidth() // 2) - 250
     y = max(20, (edit_win.winfo_screenheight() // 2) - 380)
     edit_win.geometry(f"+{x}+{y}")
 
-    frame_header = ctk.CTkFrame(edit_win, fg_color="#4F46E5", corner_radius=0, height=62)
+    frame_header = ctk.CTkFrame(edit_win, fg_color=BRAND_DARK, corner_radius=0, height=64)
     frame_header.pack(fill=tk.X)
-    ctk.CTkLabel(frame_header, text="⚙️ CONFIGURACIÓN DEL NEGOCIO", font=("Segoe UI", 13, "bold"), text_color="#FFFFFF").pack(pady=16)
+    ctk.CTkLabel(frame_header, text=f"⚙️  {APP_NAME.upper()} — CONFIGURACIÓN", font=("Segoe UI", 13, "bold"), text_color=BRAND_GOLD_LIGHT).pack(pady=18)
 
     frame_form = ctk.CTkScrollableFrame(edit_win, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=12)
     frame_form.pack(fill=tk.BOTH, expand=True, padx=22, pady=14)
@@ -431,7 +457,7 @@ def mostrar_editar_configuracion(app):
         ("Dirección del Local", "direccion", cfg.get("direccion", "")),
         ("WhatsApp del Dueño (para cierres de turno)", "whatsapp_dueno", cfg.get("whatsapp_dueno", "")),
         ("Propina Sugerida (%)", "propina_pct", str(int(cfg.get("propina_porcentaje", 10)))),
-        ("Mensaje del Ticket", "mensaje", cfg.get("mensaje_ticket", "¡Gracias por su compra!")),
+        ("Mensaje del Comprobante", "mensaje", cfg.get("mensaje_ticket", "¡Gracias por su visita!")),
     ]
 
     entries = {}
@@ -465,7 +491,7 @@ def mostrar_editar_configuracion(app):
         if not nombre or nombre == "Ninguna":
             messagebox.showwarning("Atención", "Selecciona una impresora primero.", parent=edit_win)
             return
-        exito, msg = enviar_impresion_directa(nombre, "=== PRUEBA DE IMPRESORA ===\nSistema POS Estanco/Bar OK\n===========================\n\n")
+        exito, msg = enviar_impresion_directa(nombre, "=== PRUEBA DE IMPRESORA ===\nRonda Conectado OK\n===========================\n\n")
         if exito:
             messagebox.showinfo("Éxito", f"Prueba enviada a: {nombre}", parent=edit_win)
         else:
@@ -480,9 +506,9 @@ def mostrar_editar_configuracion(app):
     combo_pais.set(pais_actual if pais_actual in PAISES_OPERACION else "Colombia")
 
     ctk.CTkLabel(frame_form, text="Tema Visual (Modo Oscuro recomendado para bares)", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(8, 1))
-    combo_tema = ctk.CTkComboBox(frame_form, values=["System", "Light", "Dark"], font=("Segoe UI", 10), height=32, corner_radius=6)
+    combo_tema = ctk.CTkComboBox(frame_form, values=["Dark", "Light", "System"], font=("Segoe UI", 10), height=32, corner_radius=6)
     combo_tema.pack(fill=tk.X, padx=15, pady=1)
-    combo_tema.set(cfg.get("tema", "System"))
+    combo_tema.set(cfg.get("tema", "Dark"))
 
     def cambiar_tema(tema):
         ctk.set_appearance_mode(tema)
@@ -493,7 +519,7 @@ def mostrar_editar_configuracion(app):
 
     switch_nube = ctk.CTkSwitch(
         frame_form, text="☁️ Sincronización con Panel Web propio (Supabase)",
-        font=("Segoe UI", 10, "bold"), text_color=("#0F172A", "#F8FAFC"), progress_color="#4F46E5"
+        font=("Segoe UI", 10, "bold"), text_color=("#0F172A", "#F8FAFC"), progress_color=BRAND_GOLD
     )
     switch_nube.pack(anchor=tk.W, padx=15, pady=(12, 4))
 
@@ -555,7 +581,7 @@ def mostrar_editar_configuracion(app):
             propietario=entries["propietario"].get().strip(),
             telefono=entries["telefono"].get().strip(),
             direccion=entries["direccion"].get().strip(),
-            mensaje_ticket=entries["mensaje"].get().strip() or "¡Gracias por su compra!",
+            mensaje_ticket=entries["mensaje"].get().strip() or "¡Gracias por su visita!",
             impresora_ticket=impresora,
             pais_operacion=combo_pais.get(),
             supabase_url=sb_url,
@@ -577,7 +603,6 @@ def mostrar_editar_configuracion(app):
         fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", height=40, corner_radius=8, command=guardar
     ).pack(fill=tk.X, padx=15, pady=(14, 6))
 
-    # Zona de peligro para limpiar datos de prueba antes de entregar a cliente
     ctk.CTkButton(
         frame_form, text="⚠️ Vaciar Sistema (Limpiar Datos de Prueba)", font=("Segoe UI", 10, "bold"),
         fg_color="#EF4444", hover_color="#DC2626", text_color="#FFFFFF", height=34, corner_radius=8,
@@ -586,38 +611,43 @@ def mostrar_editar_configuracion(app):
 
 
 def mostrar_splash(app, config):
-    """Muestra la pantalla de carga con animación de barra."""
+    """Muestra la pantalla de carga oficial de Ronda con logo y barra dorada."""
     app.root.withdraw()
 
     splash = ctk.CTkToplevel(app.root)
     splash.overrideredirect(True)
-    splash.configure(fg_color="#1E293B")
+    splash.configure(fg_color=BRAND_DARK)
 
-    width = 500
-    height = 300
+    width, height = 500, 340
     x = (splash.winfo_screenwidth() // 2) - (width // 2)
     y = (splash.winfo_screenheight() // 2) - (height // 2)
     splash.geometry(f"{width}x{height}+{x}+{y}")
 
-    frame_content = ctk.CTkFrame(splash, fg_color="#1E293B", corner_radius=0)
-    frame_content.pack(expand=True, fill=tk.BOTH, padx=30, pady=30)
+    frame_content = ctk.CTkFrame(splash, fg_color=BRAND_DARK, corner_radius=0)
+    frame_content.pack(expand=True, fill=tk.BOTH, padx=32, pady=24)
 
-    ctk.CTkLabel(frame_content, text="SISTEMA POS • ESTANCO & RESTO-BAR", font=("Segoe UI", 10, "bold"), text_color="#38BDF8").pack(pady=(15, 5))
+    logo_splash = cargar_logo_ctk((92, 92))
+    if logo_splash:
+        lbl_lg = ctk.CTkLabel(frame_content, text="", image=logo_splash)
+        lbl_lg.image = logo_splash
+        lbl_lg.pack(pady=(6, 8))
 
-    divider = ctk.CTkFrame(frame_content, fg_color="#334155", height=2, corner_radius=0)
-    divider.pack(fill=tk.X, pady=10)
+    ctk.CTkLabel(frame_content, text=APP_NAME.upper(), font=("Segoe UI", 22, "bold"), text_color=BRAND_GOLD_LIGHT).pack()
+    ctk.CTkLabel(frame_content, text=APP_TAGLINE.upper(), font=("Segoe UI", 9, "bold"), text_color="#94A3B8").pack(pady=(0, 8))
 
-    ctk.CTkLabel(frame_content, text=config["nombre_empresa"].upper(), font=("Segoe UI", 18, "bold"), text_color="#FFFFFF", wraplength=440).pack(pady=15)
+    divider = ctk.CTkFrame(frame_content, fg_color="#27272A", height=1, corner_radius=0)
+    divider.pack(fill=tk.X, pady=8)
 
-    ctk.CTkLabel(frame_content, text="Iniciando base de datos y módulos...", font=("Segoe UI", 10, "italic"), text_color="#94A3B8").pack(pady=(10, 0))
+    ctk.CTkLabel(frame_content, text=config["nombre_empresa"].upper(), font=("Segoe UI", 14, "bold"), text_color="#FFFFFF", wraplength=430).pack(pady=(4, 4))
+    ctk.CTkLabel(frame_content, text="Cargando mesas, caja e inventario...", font=("Segoe UI", 10, "italic"), text_color="#64748B").pack(pady=(2, 8))
 
-    loader_bg = ctk.CTkFrame(frame_content, fg_color="#334155", height=4, corner_radius=0)
-    loader_bg.pack(fill=tk.X, pady=(15, 0))
-    loader_fg = ctk.CTkFrame(loader_bg, fg_color="#10B981", height=4, width=1, corner_radius=0)
+    loader_bg = ctk.CTkFrame(frame_content, fg_color="#27272A", height=4, corner_radius=2)
+    loader_bg.pack(fill=tk.X, pady=(6, 0))
+    loader_fg = ctk.CTkFrame(loader_bg, fg_color=BRAND_GOLD, height=4, width=1, corner_radius=2)
     loader_fg.pack(side=tk.LEFT)
 
     def animate(w):
-        if w < 440 and splash.winfo_exists():
+        if w < 436 and splash.winfo_exists():
             loader_fg.configure(width=w)
             splash.after(12, lambda: animate(w + 7))
 
@@ -628,4 +658,4 @@ def mostrar_splash(app, config):
             splash.destroy()
         mostrar_login(app)
 
-    app.root.after(1200, cerrar_splash)
+    app.root.after(1300, cerrar_splash)

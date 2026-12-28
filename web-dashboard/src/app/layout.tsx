@@ -9,8 +9,9 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Panel de Control | InventarioPOS",
-  description: "Panel de administración en tiempo real para tu negocio. Monitorea ventas, inventario y rendimiento desde cualquier dispositivo.",
+  title: "Ronda | Estancos y Resto-bares",
+  description: "Panel de administración en tiempo real para tu Estanco o Resto-bar. Monitorea ventas, inventario y cierres desde cualquier dispositivo.",
+  icons: { icon: "/logo.png" },
 };
 
 export default function RootLayout({

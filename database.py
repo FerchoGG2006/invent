@@ -26,10 +26,12 @@ METODOS_PAGO_INDIVIDUALES = [
 
 def obtener_ruta_db():
     if getattr(sys, 'frozen', False):
-        # Ejecutable compilado por PyInstaller - Guardar en AppData para compatibilidad de instalación
+        # Ejecutable compilado por PyInstaller - Guardar en AppData
         appdata = os.environ.get('APPDATA')
         if appdata:
-            base_dir = os.path.join(appdata, "InventarioPOS")
+            legacy_dir = os.path.join(appdata, "InventarioPOS")
+            ronda_dir = os.path.join(appdata, "Ronda")
+            base_dir = legacy_dir if (os.path.exists(legacy_dir) and not os.path.exists(ronda_dir)) else ronda_dir
         else:
             base_dir = os.path.dirname(sys.executable)
     else:
@@ -37,11 +39,11 @@ def obtener_ruta_db():
         base_dir = os.path.dirname(os.path.abspath(__file__))
 
     os.makedirs(base_dir, exist_ok=True)
-    nueva_ruta = os.path.join(base_dir, "inventario_pos.db")
-    legacy_ruta = os.path.join(base_dir, "inventario_barberia.db")
-    # Conservar compatibilidad con instalaciones previas si ya tenían la BD antigua
-    if os.path.exists(legacy_ruta) and not os.path.exists(nueva_ruta):
-        return legacy_ruta
+    nueva_ruta = os.path.join(base_dir, "ronda.db")
+    for legacy_name in ("inventario_pos.db", "inventario_barberia.db"):
+        legacy_ruta = os.path.join(base_dir, legacy_name)
+        if os.path.exists(legacy_ruta) and not os.path.exists(nueva_ruta):
+            return legacy_ruta
     return nueva_ruta
 
 

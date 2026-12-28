@@ -1,6 +1,6 @@
 """
-Sistema POS Estanco & Resto-Bar - Punto de Entrada Principal
-Orquesta los módulos de UI, control de roles antifraude y delega a utils/ y modules/.
+Ronda - Control para Estancos y Resto-bares
+Punto de Entrada Principal: orquesta módulos, identidad visual y control de roles.
 """
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -11,6 +11,7 @@ import shutil
 
 from utils.network import verificar_conexion_async
 from utils.fiscal import obtener_label_id_fiscal
+from utils.branding import APP_NAME, APP_TAGLINE, BRAND_DARK, BRAND_GOLD, aplicar_icono_ventana, cargar_logo_ctk
 from utils import updater
 from modules import config as config_module
 from modules.inventario import InventarioTab
@@ -29,6 +30,7 @@ class InventarioApp:
         self.root.geometry("1280x780")
         self.root.minsize(1100, 680)
         self.root.configure(fg_color=("#F8FAFC", "#0F172A"))
+        aplicar_icono_ventana(self.root)
 
         # Verificar y migrar datos de versiones anteriores antes de inicializar la base de datos
         self.verificar_y_migrar_datos()
@@ -79,13 +81,37 @@ class InventarioApp:
         return config_module.solicitar_autorizacion_admin(self, motivo)
 
     def actualizar_titulo_ventana(self):
-        empresa = self.config["nombre_empresa"] if self.config else "Sistema POS"
+        empresa = self.config["nombre_empresa"] if self.config else "Mi Negocio"
         if self.current_user:
             nom = self.current_user.get("nombre") or self.current_user.get("usuario")
             rol = self.current_user.get("rol", "")
-            self.root.title(f"{empresa}  |  👤 {nom} ({rol})  •  POS Estanco & Resto-Bar")
+            self.root.title(f"{APP_NAME}  •  {empresa}  |  {nom} ({rol})")
+            if hasattr(self, "lbl_header_usuario"):
+                self.lbl_header_usuario.configure(text=f"👤 {nom} ({rol})")
         else:
-            self.root.title(f"{empresa}  •  POS Estanco & Resto-Bar")
+            self.root.title(f"{APP_NAME}  •  {empresa}")
+            if hasattr(self, "lbl_header_usuario"):
+                self.lbl_header_usuario.configure(text="")
+        if hasattr(self, "lbl_header_empresa"):
+            self.lbl_header_empresa.configure(text=f"  •  {empresa}")
+
+    def alternar_tema_rapido(self):
+        import customtkinter as ctk
+        actual = ctk.get_appearance_mode()
+        nuevo = "Light" if actual == "Dark" else "Dark"
+        ctk.set_appearance_mode(nuevo)
+        self.actualizar_estilos_treeview()
+        if hasattr(self, "btn_tema_rapido"):
+            self.btn_tema_rapido.configure(text="☀️ Claro" if nuevo == "Dark" else "🌙 Noche")
+        if self.config:
+            c = self.config
+            database.guardar_configuracion(
+                c["nombre_empresa"], c["propietario"], c["telefono"], c["direccion"],
+                c["mensaje_ticket"], c["impresora_ticket"], c["pais_operacion"],
+                c["supabase_url"], c["supabase_key"], nuevo,
+                c.get("whatsapp_dueno", ""), c.get("propina_porcentaje", 10.0), c.get("tipo_negocio", "Estanco / Resto-bar")
+            )
+            self.config["tema"] = nuevo
 
     def aplicar_permisos_rol(self):
         self.actualizar_titulo_ventana()
@@ -95,9 +121,9 @@ class InventarioApp:
             self.reportes_controller.aplicar_permisos_rol()
         if hasattr(self, "caja_controller"):
             self.caja_controller.verificar_estado()
-        # Aterrizar en Punto de Venta al iniciar sesión
+        # Aterrizar en Venta Rápida al iniciar sesión
         try:
-            self.notebook.set(" 🛒 Punto de Venta ")
+            self.notebook.set(" 🛒 Venta Rápida ")
             self.on_tab_changed()
         except Exception:
             pass
@@ -246,7 +272,7 @@ class InventarioApp:
             label.image = None
 
     # ==========================================
-    # INTERFAZ PRINCIPAL (FRAMEWORK DE PESTAÑAS)
+    # INTERFAZ PRINCIPAL (BARRA MARCA + PESTAÑAS)
     # ==========================================
     def crear_interfaz(self):
         style = ttk.Style()
@@ -254,36 +280,69 @@ class InventarioApp:
         self.actualizar_estilos_treeview()
 
         import customtkinter as ctk
+
+        # Barra superior de marca Ronda (elegante, compacta, 44px)
+        topbar = ctk.CTkFrame(self.root, fg_color=BRAND_DARK, corner_radius=0, height=44)
+        topbar.pack(fill=tk.X)
+        topbar.pack_propagate(False)
+
+        self._logo_header_img = cargar_logo_ctk((28, 28))
+        if self._logo_header_img:
+            ctk.CTkLabel(topbar, text="", image=self._logo_header_img).pack(side=tk.LEFT, padx=(14, 6), pady=6)
+
+        ctk.CTkLabel(topbar, text=APP_NAME.upper(), font=("Segoe UI", 14, "bold"), text_color=BRAND_GOLD).pack(side=tk.LEFT, pady=6)
+
+        emp_txt = f"  •  {self.config['nombre_empresa']}" if self.config else ""
+        self.lbl_header_empresa = ctk.CTkLabel(topbar, text=emp_txt, font=("Segoe UI", 12, "bold"), text_color="#E2E8F0")
+        self.lbl_header_empresa.pack(side=tk.LEFT, pady=6)
+
+        ctk.CTkButton(
+            topbar, text="🚪 Salir", width=68, height=26, corner_radius=6,
+            fg_color="#1E293B", hover_color="#DC2626", text_color="#F8FAFC", font=("Segoe UI", 10, "bold"),
+            command=self.cerrar_sesion
+        ).pack(side=tk.RIGHT, padx=(4, 14), pady=8)
+
+        modo_init = ctk.get_appearance_mode()
+        self.btn_tema_rapido = ctk.CTkButton(
+            topbar, text="☀️ Claro" if modo_init == "Dark" else "🌙 Noche", width=78, height=26, corner_radius=6,
+            fg_color="#1E293B", hover_color="#334155", text_color="#FBBF24", font=("Segoe UI", 10, "bold"),
+            command=self.alternar_tema_rapido
+        )
+        self.btn_tema_rapido.pack(side=tk.RIGHT, padx=4, pady=8)
+
+        self.lbl_header_usuario = ctk.CTkLabel(topbar, text="", font=("Segoe UI", 10, "bold"), text_color="#94A3B8")
+        self.lbl_header_usuario.pack(side=tk.RIGHT, padx=10, pady=6)
+
         self.notebook = ctk.CTkTabview(
             self.root,
             command=self.on_tab_changed,
-            segmented_button_selected_color="#4F46E5",
-            segmented_button_unselected_color=("#E2E8F0", "#334155"),
-            segmented_button_selected_hover_color="#4338CA",
-            segmented_button_unselected_hover_color=("#CBD5E1", "#475569"),
+            segmented_button_selected_color="#D97706",
+            segmented_button_unselected_color=("#E2E8F0", "#1E293B"),
+            segmented_button_selected_hover_color="#B45309",
+            segmented_button_unselected_hover_color=("#CBD5E1", "#334155"),
             text_color=("#1E293B", "#F8FAFC"),
         )
-        self.notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+        self.notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=(6, 10))
 
         self.tabs_orden = [
-            " 🛒 Punto de Venta ",
+            " 🛒 Venta Rápida ",
             " 🍻 Mesas y Barra ",
             " 💰 Caja y Turnos ",
             " 📓 Créditos ",
             " 📦 Inventario ",
-            " 📊 Historial de Ventas ",
+            " 📊 Historial ",
             " 🚚 Proveedores ",
             " 📈 Analíticas ",
         ]
         for tab_name in self.tabs_orden:
             self.notebook.add(tab_name)
 
-        self.tab_pos = self.notebook.tab(" 🛒 Punto de Venta ")
+        self.tab_pos = self.notebook.tab(" 🛒 Venta Rápida ")
         self.tab_mesas = self.notebook.tab(" 🍻 Mesas y Barra ")
         self.tab_caja = self.notebook.tab(" 💰 Caja y Turnos ")
         self.tab_creditos = self.notebook.tab(" 📓 Créditos ")
         self.tab_inventario = self.notebook.tab(" 📦 Inventario ")
-        self.tab_reportes = self.notebook.tab(" 📊 Historial de Ventas ")
+        self.tab_reportes = self.notebook.tab(" 📊 Historial ")
         self.tab_proveedores = self.notebook.tab(" 🚚 Proveedores ")
         self.tab_analiticas = self.notebook.tab(" 📈 Analíticas ")
 
@@ -311,7 +370,7 @@ class InventarioApp:
         else:
             bg_color, fg_color = "#FFFFFF", "#0F172A"
             heading_bg, heading_fg = "#F1F5F9", "#334155"
-            selected_bg, selected_fg = "#E0E7FF", "#312E81"
+            selected_bg, selected_fg = "#FEF3C7", "#78350F"
 
         style.configure("Treeview", background=bg_color, foreground=fg_color, fieldbackground=bg_color, font=("Segoe UI", 10), rowheight=30)
         style.configure("Treeview.Heading", background=heading_bg, foreground=heading_fg, font=("Segoe UI", 10, "bold"))
@@ -346,7 +405,7 @@ class InventarioApp:
 
         def atajo_cobrar(_e):
             tab_activa = self.notebook.get().strip()
-            if tab_activa == "🛒 Punto de Venta":
+            if tab_activa == "🛒 Venta Rápida":
                 self.pos_controller.pos_procesar_venta()
             elif tab_activa == "🍻 Mesas y Barra":
                 self.mesas_controller.cobrar_mesa_completa()
@@ -372,12 +431,12 @@ class InventarioApp:
         # Restringir Proveedores a Administradores
         if tab_activa == "🚚 Proveedores" and not self.es_admin():
             messagebox.showwarning("Acceso Restringido", "El módulo de Proveedores y Compras es exclusivo del Administrador.")
-            self.notebook.set(" 🛒 Punto de Venta ")
+            self.notebook.set(" 🛒 Venta Rápida ")
             return
 
         if tab_activa == "📦 Inventario":
             self.inventario_controller.cargar_datos(self.inventario_controller.entry_buscar.get())
-        elif tab_activa == "🛒 Punto de Venta":
+        elif tab_activa == "🛒 Venta Rápida":
             self.pos_controller.actualizar_categorias_rapidas()
             self.pos_controller.pos_actualizar_lista_productos(self.pos_controller.entry_busca_pos.get())
             self.pos_controller.pos_actualizar_tabla_carrito()
@@ -386,7 +445,7 @@ class InventarioApp:
             self.mesas_controller.refrescar_todo()
         elif tab_activa == "📓 Créditos":
             self.creditos_controller.cargar_datos()
-        elif tab_activa == "📊 Historial de Ventas":
+        elif tab_activa == "📊 Historial":
             self.reportes_controller.reporte_actualizar_datos()
         elif tab_activa == "📈 Analíticas":
             self.reportes_controller.analitica_actualizar_datos()
@@ -410,7 +469,7 @@ class InventarioApp:
             defaultextension=".db",
             filetypes=[("Base de Datos", "*.db")],
             title="Guardar Respaldo de Base de Datos",
-            initialfile=f"respaldo_pos_{nombre_negocio}.db",
+            initialfile=f"respaldo_ronda_{nombre_negocio}.db",
         )
         if not ruta_destino:
             return
@@ -425,7 +484,7 @@ class InventarioApp:
         if not ok_adm:
             return
         if not messagebox.askyesno(
-            "⚠️ ATENCIÓN: Reiniciar Sistema",
+            "⚠️ ATENCIÓN: Reiniciar Ronda",
             "¿Estás absolutamente seguro de que deseas VACIAR TODO el sistema?\n\n"
             "Esto eliminará permanentemente productos, mesas abiertas, ventas, créditos y turnos.\n"
             "Úsalo solo para limpiar datos de prueba antes de entregar al cliente."
@@ -444,7 +503,7 @@ class InventarioApp:
                 database.eliminar_usuarios()
                 self.config = None
                 self.current_user = None
-                self.root.title("POS Estanco & Resto-Bar")
+                self.root.title(APP_NAME)
 
             img_dir = self.obtener_ruta_imagenes()
             if os.path.exists(img_dir):

@@ -1,18 +1,18 @@
-; Script de Inno Setup para crear el instalador de InventarioPOS
-; Se compila usando el compilador de Inno Setup (Compiler IDE)
+; Script de Inno Setup para crear el instalador oficial de Ronda
 
 [Setup]
-; Información de la aplicación
 AppId={{D37E6F22-A109-4E64-A8DC-58DE17A167EE}
-AppName=InventarioPOS
-AppVersion=1.2.0
-AppPublisher=Desarrollador
-DefaultDirName={autopf}\InventarioPOS
-DefaultGroupName=InventarioPOS
+AppName=Ronda
+AppVersion=1.2.1
+AppPublisher=Ronda
+AppVerName=Ronda 1.2.1 - Estancos y Resto-bares
+DefaultDirName={autopf}\Ronda
+DefaultGroupName=Ronda
 DisableProgramGroupPage=yes
-; Directorio de salida del instalador compilado y nombre del archivo
+SetupIconFile=assets\logo.ico
+UninstallDisplayIcon={app}\Ronda.exe
 OutputDir=dist
-OutputBaseFilename=setup_inventariopos_1.2.0
+OutputBaseFilename=Ronda_Setup_1.2.1
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
@@ -21,17 +21,14 @@ WizardStyle=modern
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
 
 [Files]
-; Archivo ejecutable de la aplicación compilado con PyInstaller
-Source: "dist\InventarioPOS.exe"; DestDir: "{app}"; Flags: ignoreversion
-; Nota: La base de datos y la carpeta de imágenes se crearán automáticamente 
-; en %APPDATA%\InventarioPOS en la primera ejecución del programa por el usuario.
+Source: "dist\Ronda.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\InventarioPOS"; Filename: "{app}\InventarioPOS.exe"
-Name: "{autodesktop}\InventarioPOS"; Filename: "{app}\InventarioPOS.exe"; Tasks: desktopicon
+Name: "{group}\Ronda"; Filename: "{app}\Ronda.exe"; IconFilename: "{app}\Ronda.exe"
+Name: "{autodesktop}\Ronda"; Filename: "{app}\Ronda.exe"; IconFilename: "{app}\Ronda.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\InventarioPOS.exe"; Description: "{cm:LaunchProgram,InventarioPOS}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Ronda.exe"; Description: "{cm:LaunchProgram,Ronda}"; Flags: nowait postinstall skipifsilent

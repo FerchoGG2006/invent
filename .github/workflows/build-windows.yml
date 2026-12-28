@@ -1,4 +1,4 @@
-name: Build Windows EXE & Release
+name: Build Ronda Windows EXE & Release
 
 on:
   workflow_dispatch:
@@ -9,6 +9,7 @@ on:
       - "version.json"
       - "app.spec"
       - "installer.iss"
+      - "assets/**"
       - ".github/workflows/build-windows.yml"
 
 permissions:
@@ -31,15 +32,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Build InventarioPOS.exe with PyInstaller
+      - name: Build Ronda.exe with PyInstaller
         run: |
           pyinstaller --clean --noconfirm app.spec
-          if (!(Test-Path "dist\InventarioPOS.exe")) {
-            Write-Error "InventarioPOS.exe was not generated!"
+          if (!(Test-Path "dist\Ronda.exe")) {
+            Write-Error "Ronda.exe was not generated!"
             exit 1
           }
 
-      - name: Build Windows Installer with Inno Setup
+      - name: Build Ronda Windows Installer with Inno Setup
         shell: pwsh
         run: |
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
@@ -56,10 +57,10 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: InventarioPOS-Windows
+          name: Ronda-Windows
           path: |
-            dist/InventarioPOS.exe
-            dist/setup_inventariopos_*.exe
+            dist/Ronda.exe
+            dist/Ronda_Setup_*.exe
 
       - name: Publish GitHub Release
         shell: pwsh
@@ -68,17 +69,17 @@ jobs:
         run: |
           $ver = (Get-Content version.json -Raw | ConvertFrom-Json).version
           $tag = "v$ver"
-          $files = @("dist\InventarioPOS.exe")
-          $setupFile = Get-ChildItem -Path "dist" -Filter "setup_inventariopos_*.exe" | Select-Object -First 1
+          $files = @("dist\Ronda.exe")
+          $setupFile = Get-ChildItem -Path "dist" -Filter "Ronda_Setup_*.exe" | Select-Object -First 1
           if ($setupFile) {
             $files += $setupFile.FullName
           }
-          $notes = "Version $ver - POS adaptado a Estanco y Resto-bar (Mesas, Barra, Domicilios, Comandas, Caja Ciega, Arqueo de Billetes, Pagos Colombia Nequi/Daviplata/Datafono, Combos y Roles Antifraude)."
+          $notes = "Ronda $tag - Control para Estancos y Resto-bares (Mesas, Barra, Domicilios, Comandas, Caja Ciega, Arqueo de Billetes, Nequi/Daviplata/Datafono, Combos y Roles Antifraude)."
           $exists = $true
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) { $exists = $false }
           if ($exists) {
             gh release upload $tag @files --clobber
           } else {
-            gh release create $tag @files --title "$tag - POS Estanco y Resto-Bar" --notes "$notes"
+            gh release create $tag @files --title "Ronda $tag - Estancos y Resto-bares" --notes "$notes"
           }
