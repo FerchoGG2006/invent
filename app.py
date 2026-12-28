@@ -1214,14 +1214,23 @@ def _ejecutar_smoke_test(capture_dir=None):
 
         if capture_dir:
             app.alternar_tema_rapido()
-            root.update_idletasks()
-            root.update()
-            _capturar_ventana_png(root, os.path.join(capture_dir, "12_analiticas_dark.png"))
-            app.notebook.set(" 📦 Inventario ")
-            app.on_tab_changed()
-            root.update_idletasks()
-            root.update()
-            _capturar_ventana_png(root, os.path.join(capture_dir, "14_inventario_dark.png"))
+            capturas_tabs_dark = {
+                " 🍻 Mesas y Barra ": "05_mesas_dark.png",
+                " 💰 Caja y Turnos ": "06_caja_dark.png",
+                " 📓 Créditos ": "07_creditos_dark.png",
+                " 📦 Inventario ": "14_inventario_dark.png",
+                " 📊 Historial ": "09_historial_dark.png",
+                " 🚚 Proveedores ": "10_proveedores_dark.png",
+                " 📈 Analíticas ": "12_analiticas_dark.png",
+            }
+            for tab_name, fname in capturas_tabs_dark.items():
+                app.notebook.set(tab_name)
+                app.on_tab_changed()
+                if tab_name == " 🍻 Mesas y Barra " and mesas:
+                    app.mesas_controller.seleccionar_mesa(mesas[0]["id"])
+                root.update_idletasks()
+                root.update()
+                _capturar_ventana_png(root, os.path.join(capture_dir, fname))
             app.alternar_tema_rapido()
 
         # Verificar transición responsivo ancho 1440px (sidebar expandida)

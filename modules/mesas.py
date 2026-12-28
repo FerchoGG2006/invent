@@ -151,16 +151,16 @@ class MesasTab:
         fila_ops2 = ctk.CTkFrame(frame_der, fg_color="transparent")
         fila_ops2.pack(side=tk.BOTTOM, fill=tk.X, padx=14, pady=(4, 12))
 
-        ctk.CTkButton(fila_ops2, text="Dividir", width=84, height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, fg_color=T.SURFACE_BG, hover_color=T.SURFACE_SUBTLE, border_color=T.BORDER_STRONG, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.modal_dividir_cuenta).pack(side=tk.LEFT, padx=(0, 4))
-        ctk.CTkButton(fila_ops2, text="Liberar", width=74, height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, font=T.font(10, "bold"), command=self.cancelar_liberar_mesa).pack(side=tk.LEFT, padx=3)
-        ctk.CTkButton(fila_ops2, text="Cobrar cuenta  →  F12", height=T.HEIGHT_BUTTON, corner_radius=12, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=T.font(12, "bold"), command=self.cobrar_mesa_completa).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(4, 0))
+        ctk.CTkButton(fila_ops2, text="Dividir", width=76, height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, fg_color=T.SURFACE_BG, hover_color=T.SURFACE_SUBTLE, border_color=T.BORDER_STRONG, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.modal_dividir_cuenta).pack(side=tk.LEFT, padx=(0, 4))
+        ctk.CTkButton(fila_ops2, text="Liberar", width=70, height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, font=T.font(10, "bold"), command=self.cancelar_liberar_mesa).pack(side=tk.LEFT, padx=3)
+        ctk.CTkButton(fila_ops2, text="Cobrar  →  F12", width=10, height=T.HEIGHT_BUTTON, corner_radius=12, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=T.font(12, "bold"), command=self.cobrar_mesa_completa).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(4, 0))
 
         fila_ops1 = ctk.CTkFrame(frame_der, fg_color="transparent")
         fila_ops1.pack(side=tk.BOTTOM, fill=tk.X, padx=14, pady=2)
 
-        ctk.CTkButton(fila_ops1, text="Comanda", height=34, corner_radius=T.RADIUS_CONTROL, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.enviar_comanda).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 3))
-        ctk.CTkButton(fila_ops1, text="Pre-cuenta", height=34, corner_radius=T.RADIUS_CONTROL, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.emitir_precuenta).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=3)
-        ctk.CTkButton(fila_ops1, text="Mover / Unir", height=34, corner_radius=T.RADIUS_CONTROL, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.modal_mover_unir).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(3, 0))
+        ctk.CTkButton(fila_ops1, text="Comanda", width=10, height=34, corner_radius=T.RADIUS_CONTROL, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.enviar_comanda).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 3))
+        ctk.CTkButton(fila_ops1, text="Pre-cuenta", width=10, height=34, corner_radius=T.RADIUS_CONTROL, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.emitir_precuenta).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=3)
+        ctk.CTkButton(fila_ops1, text="Mover / Unir", width=10, height=34, corner_radius=T.RADIUS_CONTROL, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.modal_mover_unir).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(3, 0))
 
         fila_linea = ctk.CTkFrame(frame_der, fg_color="transparent")
         fila_linea.pack(side=tk.BOTTOM, fill=tk.X, padx=14, pady=(4, 3))

@@ -154,7 +154,7 @@ class ReportesTab:
 
         # Tarjeta 1: Ventas Totales
         self.card_hoy = ctk.CTkFrame(self.frame_cards, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12)
-        self.card_hoy.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
+        self.card_hoy.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 6))
         ctk.CTkLabel(self.card_hoy, text="Ventas del Período", font=T.font(10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=14, pady=(10, 0))
         self.lbl_card_hoy_valor = ctk.CTkLabel(self.card_hoy, text="$0", font=T.font(18, "bold"), text_color=T.TEXT_PRIMARY)
         self.lbl_card_hoy_valor.pack(anchor=tk.W, padx=14, pady=(2, 0))
@@ -163,7 +163,7 @@ class ReportesTab:
 
         # Tarjeta 2: Medios de Pago Colombia
         self.card_total = ctk.CTkFrame(self.frame_cards, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12)
-        self.card_total.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6)
+        self.card_total.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=6)
         ctk.CTkLabel(self.card_total, text="Medios de Pago", font=T.font(10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=14, pady=(10, 0))
         self.lbl_card_tot_sub = ctk.CTkLabel(
             self.card_total, text="Efe: $0 | Nequi: $0\nDavi: $0 | Datáf: $0",
@@ -173,7 +173,7 @@ class ReportesTab:
 
         # Tarjeta 3: Utilidad (se oculta a cajeros)
         self.card_utilidad = ctk.CTkFrame(self.frame_cards, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12)
-        self.card_utilidad.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6)
+        self.card_utilidad.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=6)
         ctk.CTkLabel(self.card_utilidad, text="Ganancia Neta (Utilidad)", font=T.font(10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=14, pady=(10, 0))
         self.lbl_card_ut_valor = ctk.CTkLabel(self.card_utilidad, text="$0", font=T.font(18, "bold"), text_color=T.SUCCESS_TEXT)
         self.lbl_card_ut_valor.pack(anchor=tk.W, padx=14, pady=(2, 0))
@@ -182,7 +182,7 @@ class ReportesTab:
 
         # Tarjeta 4: Top 3
         self.card_top = ctk.CTkFrame(self.frame_cards, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12)
-        self.card_top.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 0))
+        self.card_top.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(6, 0))
         ctk.CTkLabel(self.card_top, text="Top 3 Más Vendidos", font=T.font(10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=14, pady=(10, 0))
         self.lbl_card_top_valor = ctk.CTkLabel(self.card_top, text="Sin ventas en el período", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY, justify=tk.LEFT)
         self.lbl_card_top_valor.pack(anchor=tk.W, padx=14, pady=(2, 10))
