@@ -1,6 +1,6 @@
 """
-Sistema POS Universal - Punto de Entrada Principal
-Orquesta los módulos de UI y delega a utils/ y modules/ para la lógica.
+Sistema POS Estanco & Resto-Bar - Punto de Entrada Principal
+Orquesta los módulos de UI, control de roles antifraude y delega a utils/ y modules/.
 """
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -9,13 +9,13 @@ import os
 import sys
 import shutil
 
-from utils.printer import obtener_impresoras_sistema, enviar_impresion_directa
-from utils.network import verificar_conexion_internet, verificar_conexion_async
+from utils.network import verificar_conexion_async
 from utils.fiscal import obtener_label_id_fiscal
 from utils import updater
 from modules import config as config_module
 from modules.inventario import InventarioTab
 from modules.pos import PosTab
+from modules.mesas import MesasTab
 from modules.reportes import ReportesTab
 from modules.proveedores import ProveedoresTab
 from modules.caja import CajaTab
@@ -26,45 +26,81 @@ class InventarioApp:
     def __init__(self, root):
         self.root = root
         self.root.withdraw()  # Ocultar inmediatamente para evitar parpadeos
-        self.root.geometry("1200x750")
-        self.root.configure(fg_color=("#F8FAFC", "#0F172A"))  # Slate 50
+        self.root.geometry("1280x780")
+        self.root.minsize(1100, 680)
+        self.root.configure(fg_color=("#F8FAFC", "#0F172A"))
 
         # Verificar y migrar datos de versiones anteriores antes de inicializar la base de datos
         self.verificar_y_migrar_datos()
 
         database.init_db()
         self.config = database.obtener_configuracion()
-        
+
         import customtkinter as ctk
         if self.config and self.config.get("tema"):
             ctk.set_appearance_mode(self.config["tema"])
         else:
             ctk.set_appearance_mode("System")
 
-        self.carrito = []  # Lista de items: {"id", "codigo", "nombre", "precio", "cantidad"}
+        self.carrito = []
         self.selected_cost_price = 0.0
         self.selected_sell_price = 0.0
-        self.imagen_ruta_form = ""  # Ruta de la foto seleccionada en el formulario
+        self.imagen_ruta_form = ""
         self.current_user = None
+        self.usuario_actual_id = None
 
         self.crear_interfaz()
         self.cargar_datos()
         self.pos_actualizar_alertas_pestaña()
 
-        # Handle the splash / configuration screen
         cant_usuarios = database.obtener_cantidad_usuarios()
         if not self.config or cant_usuarios == 0:
             self.root.after(100, self.mostrar_configuracion_inicial)
         else:
-            self.root.title(f"Control de Inventario y Ventas - {self.config['nombre_empresa']}")
+            self.actualizar_titulo_ventana()
             self.mostrar_splash(self.config)
 
         # Buscar actualizaciones y mensajes globales en segundo plano
         updater.buscar_actualizaciones(self)
 
-        # Iniciar sincronización en la nube en segundo plano
+        # Iniciar sincronización en la nube en segundo plano (solo si el usuario la configuró)
         from utils import sync
         sync.iniciar_hilo_sincronizacion(self)
+
+    # ==========================================
+    # ROLES Y SEGURIDAD ANTIFRAUDE
+    # ==========================================
+    def es_admin(self):
+        if not self.current_user:
+            return True
+        return self.current_user.get("rol") == "Administrador"
+
+    def solicitar_autorizacion_admin(self, motivo="Esta acción requiere autorización de Administrador."):
+        return config_module.solicitar_autorizacion_admin(self, motivo)
+
+    def actualizar_titulo_ventana(self):
+        empresa = self.config["nombre_empresa"] if self.config else "Sistema POS"
+        if self.current_user:
+            nom = self.current_user.get("nombre") or self.current_user.get("usuario")
+            rol = self.current_user.get("rol", "")
+            self.root.title(f"{empresa}  |  👤 {nom} ({rol})  •  POS Estanco & Resto-Bar")
+        else:
+            self.root.title(f"{empresa}  •  POS Estanco & Resto-Bar")
+
+    def aplicar_permisos_rol(self):
+        self.actualizar_titulo_ventana()
+        if hasattr(self, "inventario_controller"):
+            self.inventario_controller.aplicar_permisos_rol()
+        if hasattr(self, "reportes_controller"):
+            self.reportes_controller.aplicar_permisos_rol()
+        if hasattr(self, "caja_controller"):
+            self.caja_controller.verificar_estado()
+        # Aterrizar en Punto de Venta al iniciar sesión
+        try:
+            self.notebook.set(" 🛒 Punto de Venta ")
+            self.on_tab_changed()
+        except Exception:
+            pass
 
     # ==========================================
     # DELEGACIÓN A MÓDULO DE CONFIGURACIÓN
@@ -96,12 +132,8 @@ class InventarioApp:
     # ==========================================
     def obtener_ruta_imagenes(self):
         if getattr(sys, 'frozen', False):
-            # En ejecutable compilado, guardamos en AppData para evitar problemas de permisos
             appdata = os.environ.get('APPDATA')
-            if appdata:
-                base_dir = os.path.join(appdata, "InventarioPOS")
-            else:
-                base_dir = os.path.dirname(sys.executable)
+            base_dir = os.path.join(appdata, "InventarioPOS") if appdata else os.path.dirname(sys.executable)
         else:
             base_dir = os.path.dirname(os.path.abspath(__file__))
         img_dir = os.path.join(base_dir, "imagenes_productos")
@@ -109,35 +141,28 @@ class InventarioApp:
         return img_dir
 
     def verificar_y_migrar_datos(self):
-        """
-        Detecta si es la primera vez que se ejecuta la versión instalada y ofrece migrar
-        la base de datos y las imágenes de la versión portable antigua automáticamente
-        o de forma interactiva.
-        """
+        """Detecta instalaciones previas al correr como ejecutable y migra datos sin pérdida."""
         if not getattr(sys, 'frozen', False):
             return
 
         db_dest_path = database.DB_NAME
-        # Si la base de datos ya existe en AppData, no es necesario hacer ninguna migración
         if os.path.exists(db_dest_path):
             return
 
-        # 1. Intentar migración silenciosa si los archivos están al lado del ejecutable o en el directorio actual
         exe_dir = os.path.dirname(sys.executable)
         cwd_dir = os.getcwd()
-        
         posibles_rutas_db = [
+            os.path.join(exe_dir, "inventario_pos.db"),
+            os.path.join(cwd_dir, "inventario_pos.db"),
             os.path.join(exe_dir, "inventario_barberia.db"),
-            os.path.join(cwd_dir, "inventario_barberia.db")
+            os.path.join(cwd_dir, "inventario_barberia.db"),
         ]
-        
+
         for ruta_origen in posibles_rutas_db:
             if os.path.exists(ruta_origen) and os.path.abspath(ruta_origen) != os.path.abspath(db_dest_path):
                 try:
                     os.makedirs(os.path.dirname(db_dest_path), exist_ok=True)
                     shutil.copy2(ruta_origen, db_dest_path)
-                    
-                    # Copiar imágenes si existen en el origen
                     dir_imagenes_origen = os.path.join(os.path.dirname(ruta_origen), "imagenes_productos")
                     if os.path.exists(dir_imagenes_origen):
                         dir_imagenes_dest = self.obtener_ruta_imagenes()
@@ -148,33 +173,28 @@ class InventarioApp:
                                 shutil.copytree(src_item, dst_item, dirs_exist_ok=True)
                             else:
                                 shutil.copy2(src_item, dst_item)
-                    return  # Migración silenciosa completada con éxito
+                    return
                 except Exception as e:
                     print(f"Error en migración silenciosa: {e}")
 
-        # 2. Si no se encontró de forma silenciosa, preguntar al usuario de forma interactiva
         resp = messagebox.askyesno(
             "Importar Datos de Versión Anterior",
             "Detectamos que esta es una instalación nueva del sistema.\n\n"
-            "¿Deseas importar los productos y ventas de tu versión anterior?",
-            parent=self.root
+            "¿Deseas importar una base de datos de una instalación anterior?",
+            parent=self.root,
         )
         if not resp:
             return
 
-        # Solicitar selección de base de datos
         ruta_seleccionada = filedialog.askopenfilename(
-            title="Selecciona el archivo inventario_barberia.db de tu versión anterior",
-            filetypes=[("Base de Datos SQLite", "inventario_barberia.db"), ("Todos los archivos de Base de Datos", "*.db")],
-            parent=self.root
+            title="Selecciona el archivo de base de datos (.db)",
+            filetypes=[("Base de Datos SQLite", "*.db")],
+            parent=self.root,
         )
-        
         if ruta_seleccionada:
             try:
                 os.makedirs(os.path.dirname(db_dest_path), exist_ok=True)
                 shutil.copy2(ruta_seleccionada, db_dest_path)
-                
-                # Copiar carpeta de imágenes si existe al lado de la base de datos seleccionada
                 dir_imagenes_origen = os.path.join(os.path.dirname(ruta_seleccionada), "imagenes_productos")
                 if os.path.exists(dir_imagenes_origen):
                     dir_imagenes_dest = self.obtener_ruta_imagenes()
@@ -185,18 +205,9 @@ class InventarioApp:
                             shutil.copytree(src_item, dst_item, dirs_exist_ok=True)
                         else:
                             shutil.copy2(src_item, dst_item)
-                
-                messagebox.showinfo(
-                    "Importación Exitosa",
-                    "¡Tus datos han sido importados con éxito!\nEl sistema se iniciará ahora con tu información anterior.",
-                    parent=self.root
-                )
+                messagebox.showinfo("Importación Exitosa", "¡Tus datos han sido importados con éxito!", parent=self.root)
             except Exception as e:
-                messagebox.showerror(
-                    "Error de Importación",
-                    f"No se pudieron importar los datos:\n{str(e)}",
-                    parent=self.root
-                )
+                messagebox.showerror("Error de Importación", f"No se pudieron importar los datos:\n{str(e)}", parent=self.root)
 
     def verificar_conexion_async(self):
         def on_result(conectado):
@@ -208,13 +219,12 @@ class InventarioApp:
             if conectado:
                 self.lbl_conexion_pos.configure(text="🟢 En línea", text_color="#10B981")
             else:
-                self.lbl_conexion_pos.configure(text="🔴 Sin conexión", text_color="#EF4444")
+                self.lbl_conexion_pos.configure(text="🔴 Sin red (Local OK)", text_color="#F59E0B")
 
     def actualizar_labels_facturacion(self):
         if hasattr(self, "lbl_cliente_identificacion"):
-            pais = self.config.get("pais_operacion", "Otro / Ninguno (Solo local)") if self.config else "Otro"
-            lbl_id_text = obtener_label_id_fiscal(pais)
-            self.lbl_cliente_identificacion.configure(text=lbl_id_text)
+            pais = self.config.get("pais_operacion", "Colombia") if self.config else "Colombia"
+            self.lbl_cliente_identificacion.configure(text=obtener_label_id_fiscal(pais))
 
     # ==========================================
     # VISTA PREVIA DE IMAGEN (HELPER)
@@ -227,7 +237,6 @@ class InventarioApp:
                 return
             from PIL import Image, ImageTk
             img = Image.open(ruta)
-            # Redimensionamiento proporcional manteniendo la relación de aspecto original
             img.thumbnail(tamano, Image.Resampling.LANCZOS)
             photo = ImageTk.PhotoImage(img)
             label.config(image=photo, text="", compound="center")
@@ -240,145 +249,143 @@ class InventarioApp:
     # INTERFAZ PRINCIPAL (FRAMEWORK DE PESTAÑAS)
     # ==========================================
     def crear_interfaz(self):
-        # --- Estilos Globales de ttk ---
         style = ttk.Style()
         style.theme_use("clam")
-
-        # Estilo del Treeview
         self.actualizar_estilos_treeview()
 
-        # Contenedor principal de pestañas usando CustomTkinter
         import customtkinter as ctk
         self.notebook = ctk.CTkTabview(
-            self.root, 
+            self.root,
             command=self.on_tab_changed,
             segmented_button_selected_color="#4F46E5",
             segmented_button_unselected_color=("#E2E8F0", "#334155"),
             segmented_button_selected_hover_color="#4338CA",
-            text_color="#1E293B"
+            segmented_button_unselected_hover_color=("#CBD5E1", "#475569"),
+            text_color=("#1E293B", "#F8FAFC"),
         )
         self.notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
-        # Crear y registrar pestañas
-        self.notebook.add(" 📦 Inventario ")
-        self.notebook.add(" 🛒 Punto de Venta ")
-        self.notebook.add(" 📓 Créditos ")
-        self.notebook.add(" 📊 Historial de Ventas ")
-        self.notebook.add(" 🚚 Proveedores ")
-        self.notebook.add(" 💰 Caja y Turnos ")
-        self.notebook.add(" 📈 Analíticas ")
+        self.tabs_orden = [
+            " 🛒 Punto de Venta ",
+            " 🍻 Mesas y Barra ",
+            " 💰 Caja y Turnos ",
+            " 📓 Créditos ",
+            " 📦 Inventario ",
+            " 📊 Historial de Ventas ",
+            " 🚚 Proveedores ",
+            " 📈 Analíticas ",
+        ]
+        for tab_name in self.tabs_orden:
+            self.notebook.add(tab_name)
 
-        # Guardar referencias de los frames de cada pestaña
-        self.tab_inventario = self.notebook.tab(" 📦 Inventario ")
         self.tab_pos = self.notebook.tab(" 🛒 Punto de Venta ")
+        self.tab_mesas = self.notebook.tab(" 🍻 Mesas y Barra ")
+        self.tab_caja = self.notebook.tab(" 💰 Caja y Turnos ")
         self.tab_creditos = self.notebook.tab(" 📓 Créditos ")
+        self.tab_inventario = self.notebook.tab(" 📦 Inventario ")
         self.tab_reportes = self.notebook.tab(" 📊 Historial de Ventas ")
         self.tab_proveedores = self.notebook.tab(" 🚚 Proveedores ")
-        self.tab_caja = self.notebook.tab(" 💰 Caja y Turnos ")
         self.tab_analiticas = self.notebook.tab(" 📈 Analíticas ")
 
-        # Inicializar controladores de cada pestaña
-        self.inventario_controller = InventarioTab(self)
+        # Inicializar controladores
         self.pos_controller = PosTab(self)
+        self.mesas_controller = MesasTab(self)
+        self.caja_controller = CajaTab(self)
         self.creditos_controller = CreditosTab(self)
+        self.inventario_controller = InventarioTab(self)
         self.reportes_controller = ReportesTab(self)
         self.proveedores_controller = ProveedoresTab(self)
-        self.caja_controller = CajaTab(self)
-        
-        # Configurar atajos de teclado globales
+
         self.configurar_atajos_teclado()
-        
-        # Verificar stock bajo al iniciar
         self.root.after(2000, self.verificar_stock_bajo_inicio)
-        
+
     def actualizar_estilos_treeview(self):
         style = ttk.Style()
         import customtkinter as ctk
         mode = ctk.get_appearance_mode()
-        
-        if mode == "Dark":
-            bg_color = "#1E293B"       # Slate 800
-            fg_color = "#F8FAFC"       # Slate 50
-            heading_bg = "#0F172A"     # Slate 900
-            heading_fg = "#F8FAFC"     # Slate 50
-            selected_bg = "#334155"    # Slate 700
-            selected_fg = "#FFFFFF"
-        else:
-            bg_color = "#FFFFFF"
-            fg_color = "#0F172A"       # Slate 900
-            heading_bg = "#F1F5F9"     # Slate 100
-            heading_fg = "#334155"     # Slate 700
-            selected_bg = "#E0E7FF"    # Indigo 100
-            selected_fg = "#312E81"    # Indigo 900
 
-        style.configure("Treeview",
-                        background=bg_color,
-                        foreground=fg_color,
-                        fieldbackground=bg_color,
-                        font=("Segoe UI", 10),
-                        rowheight=30)
-        
-        style.configure("Treeview.Heading",
-                        background=heading_bg,
-                        foreground=heading_fg,
-                        font=("Segoe UI", 10, "bold"))
-        
-        style.map("Treeview",
-                  background=[('selected', selected_bg)],
-                  foreground=[('selected', selected_fg)])
+        if mode == "Dark":
+            bg_color, fg_color = "#1E293B", "#F8FAFC"
+            heading_bg, heading_fg = "#0F172A", "#F8FAFC"
+            selected_bg, selected_fg = "#334155", "#FFFFFF"
+        else:
+            bg_color, fg_color = "#FFFFFF", "#0F172A"
+            heading_bg, heading_fg = "#F1F5F9", "#334155"
+            selected_bg, selected_fg = "#E0E7FF", "#312E81"
+
+        style.configure("Treeview", background=bg_color, foreground=fg_color, fieldbackground=bg_color, font=("Segoe UI", 10), rowheight=30)
+        style.configure("Treeview.Heading", background=heading_bg, foreground=heading_fg, font=("Segoe UI", 10, "bold"))
+        style.map("Treeview", background=[('selected', selected_bg)], foreground=[('selected', selected_fg)])
 
     def verificar_stock_bajo_inicio(self):
+        if not self.current_user:
+            return
         productos_bajos = database.obtener_productos_stock_bajo()
         if productos_bajos:
-            msg = f"¡Atención! Tienes {len(productos_bajos)} producto(s) con stock por debajo del mínimo permitido.\n\n"
-            for p in productos_bajos[:5]: # Mostrar maximo 5
-                msg += f"• {p[2]} (Stock: {p[3]} - Mín: {p[4]})\n"
-            if len(productos_bajos) > 5:
-                msg += f"... y {len(productos_bajos) - 5} más."
-            
-            messagebox.showwarning("Notificación de Stock Bajo", msg)
+            msg = f"¡Atención! Tienes {len(productos_bajos)} producto(s) con stock por debajo del mínimo:\n\n"
+            for p in productos_bajos[:6]:
+                msg += f"• {p[2]} (Stock: {p[3]} / Mín: {p[4]})\n"
+            if len(productos_bajos) > 6:
+                msg += f"... y {len(productos_bajos) - 6} más."
+            messagebox.showwarning("Alerta de Stock Bajo", msg)
 
     # ==========================================
-    # ATAJOS DE TECLADO GLOBALES
+    # ATAJOS DE TECLADO GLOBALES (F1..F8 y F12 Cobrar)
     # ==========================================
     def configurar_atajos_teclado(self):
-        # F1 a F6 para cambiar pestañas
         def cambiar_tab(indice):
-            tabs = [" 📦 Inventario ", " 🛒 Punto de Venta ", " 📊 Historial de Ventas ", " 🚚 Proveedores ", " 💰 Caja y Turnos ", " 📈 Analíticas "]
-            if 0 <= indice < len(tabs):
+            if 0 <= indice < len(self.tabs_orden):
                 try:
-                    self.notebook.set(tabs[indice])
+                    self.notebook.set(self.tabs_orden[indice])
                     self.on_tab_changed()
                 except ValueError:
                     pass
 
-        self.root.bind("<F1>", lambda e: cambiar_tab(0))
-        self.root.bind("<F2>", lambda e: cambiar_tab(1))
-        self.root.bind("<F3>", lambda e: cambiar_tab(2))
-        self.root.bind("<F4>", lambda e: cambiar_tab(3))
-        self.root.bind("<F5>", lambda e: cambiar_tab(4))
-        self.root.bind("<F6>", lambda e: cambiar_tab(5))
+        for idx in range(len(self.tabs_orden)):
+            self.root.bind(f"<F{idx + 1}>", lambda e, i=idx: cambiar_tab(i))
+
+        def atajo_cobrar(_e):
+            tab_activa = self.notebook.get().strip()
+            if tab_activa == "🛒 Punto de Venta":
+                self.pos_controller.pos_procesar_venta()
+            elif tab_activa == "🍻 Mesas y Barra":
+                self.mesas_controller.cobrar_mesa_completa()
+
+        self.root.bind("<F12>", atajo_cobrar)
 
     # ==========================================
-    # DELEGACIÓN DE MÉTODOS PARA COMPATIBILIDAD (Temporal o Helper)
+    # CARGA Y CAMBIO DE PESTAÑAS
     # ==========================================
     def cargar_datos(self):
-        # Initial load logic via controller
         if hasattr(self, 'inventario_controller'):
             self.inventario_controller.cargar_datos(self.inventario_controller.entry_buscar.get())
+        if hasattr(self, 'pos_controller'):
+            self.pos_controller.actualizar_categorias_rapidas()
+            self.pos_controller.pos_actualizar_lista_productos(self.pos_controller.entry_busca_pos.get())
 
     def pos_actualizar_alertas_pestaña(self):
-        # Deshabilitado el indicador de alertas en el nombre del Tab ya que CTkTabview no permite modificar texto dinámicamente de forma directa fácilmente
         pass
 
     def on_tab_changed(self):
         tab_activa = self.notebook.get().strip()
+
+        # Restringir Proveedores a Administradores
+        if tab_activa == "🚚 Proveedores" and not self.es_admin():
+            messagebox.showwarning("Acceso Restringido", "El módulo de Proveedores y Compras es exclusivo del Administrador.")
+            self.notebook.set(" 🛒 Punto de Venta ")
+            return
+
         if tab_activa == "📦 Inventario":
             self.inventario_controller.cargar_datos(self.inventario_controller.entry_buscar.get())
         elif tab_activa == "🛒 Punto de Venta":
+            self.pos_controller.actualizar_categorias_rapidas()
             self.pos_controller.pos_actualizar_lista_productos(self.pos_controller.entry_busca_pos.get())
             self.pos_controller.pos_actualizar_tabla_carrito()
             self.verificar_conexion_async()
+        elif tab_activa == "🍻 Mesas y Barra":
+            self.mesas_controller.refrescar_todo()
+        elif tab_activa == "📓 Créditos":
+            self.creditos_controller.cargar_datos()
         elif tab_activa == "📊 Historial de Ventas":
             self.reportes_controller.reporte_actualizar_datos()
         elif tab_activa == "📈 Analíticas":
@@ -389,9 +396,12 @@ class InventarioApp:
             self.caja_controller.verificar_estado()
 
     # ==========================================
-    # RESPALDAR BASE DE DATOS
+    # RESPALDAR Y REINICIAR BASE DE DATOS
     # ==========================================
     def respaldar_base_datos(self):
+        ok_adm, _ = self.solicitar_autorizacion_admin("Respaldar la base de datos requiere permisos de Administrador.")
+        if not ok_adm:
+            return
         nombre_negocio = "negocio"
         if self.config and self.config.get("nombre_empresa"):
             nombre_negocio = "".join([c for c in self.config["nombre_empresa"] if c.isalnum() or c in (" ", "_")]).strip().replace(" ", "_").lower()
@@ -400,7 +410,7 @@ class InventarioApp:
             defaultextension=".db",
             filetypes=[("Base de Datos", "*.db")],
             title="Guardar Respaldo de Base de Datos",
-            initialfile=f"respaldo_inventario_{nombre_negocio}.db"
+            initialfile=f"respaldo_pos_{nombre_negocio}.db",
         )
         if not ruta_destino:
             return
@@ -410,38 +420,32 @@ class InventarioApp:
         except Exception as e:
             messagebox.showerror("Error", f"No se pudo respaldar la base de datos:\n{str(e)}")
 
-    # ==========================================
-    # REINICIAR SISTEMA (VACIAR)
-    # ==========================================
     def reiniciar_sistema(self):
-        confirmar = messagebox.askyesno(
+        ok_adm, _ = self.solicitar_autorizacion_admin("Vaciar el sistema requiere autorización de Administrador.")
+        if not ok_adm:
+            return
+        if not messagebox.askyesno(
             "⚠️ ATENCIÓN: Reiniciar Sistema",
             "¿Estás absolutamente seguro de que deseas VACIAR TODO el sistema?\n\n"
-            "Esto eliminará permanentemente TODOS los productos, sus fotos locales y el historial de ventas.\n"
-            "Usa esta opción solo para limpiar los datos de prueba antes de entregar al cliente.\n\n"
-            "¿Deseas continuar?"
-        )
-        if not confirmar:
+            "Esto eliminará permanentemente productos, mesas abiertas, ventas, créditos y turnos.\n"
+            "Úsalo solo para limpiar datos de prueba antes de entregar al cliente."
+        ):
             return
 
         try:
             borrar_config = messagebox.askyesno(
                 "Borrar Configuración de Empresa",
-                "¿También deseas eliminar la configuración de la empresa (nombre del negocio, dirección, ticket, etc.)?\n\n"
-                "Elige SÍ si vas a entregar el sistema a un nuevo cliente para que ingrese sus datos al iniciar."
+                "¿También deseas eliminar los datos de la empresa y usuarios para entregarlo limpio a un nuevo cliente?"
             )
-
             database.reiniciar_base_datos()
 
             if borrar_config:
                 database.eliminar_configuracion()
                 database.eliminar_usuarios()
                 self.config = None
-                self.root.title("Control de Inventario y Ventas")
-                self.cargar_datos()
-                self.pos_actualizar_alertas_pestaña()
+                self.current_user = None
+                self.root.title("POS Estanco & Resto-Bar")
 
-            # Intentar limpiar la carpeta local de fotos
             img_dir = self.obtener_ruta_imagenes()
             if os.path.exists(img_dir):
                 shutil.rmtree(img_dir)
@@ -454,17 +458,16 @@ class InventarioApp:
                 self.mostrar_configuracion_inicial()
             else:
                 self.cargar_datos()
-                self.pos_actualizar_alertas_pestaña()
+                if hasattr(self, "mesas_controller"):
+                    self.mesas_controller.refrescar_todo()
         except Exception as e:
-            messagebox.showerror("Error", f"No se pudo reiniciar el sistema: {str(e)}")
+            messagebox.showerror("Error", f"No se pudo reiniciar el sistema:\n{str(e)}")
 
 
 if __name__ == "__main__":
-    # PRIMERO: Aplicar actualización pendiente si existe (antes de crear ventana)
-    # Si hay un .exe nuevo descargado, lo reemplaza y reinicia. El usuario no ve nada.
     from utils import updater
     if updater.aplicar_actualizacion_pendiente():
-        sys.exit(0)  # La app se reiniciará sola con la versión nueva
+        sys.exit(0)
 
     import customtkinter as ctk
     ctk.set_appearance_mode("Light")
@@ -472,4 +475,3 @@ if __name__ == "__main__":
     root = ctk.CTk()
     app = InventarioApp(root)
     root.mainloop()
-

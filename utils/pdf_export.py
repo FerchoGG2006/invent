@@ -6,7 +6,7 @@ from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, 
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
 
-def generar_reporte_pdf(ruta_archivo, filtro, resumen, ventas_data):
+def generar_reporte_pdf(ruta_archivo, filtro, resumen, ventas_data, nombre_empresa=""):
     """
     Genera un PDF con el reporte de ventas.
     """
@@ -17,8 +17,9 @@ def generar_reporte_pdf(ruta_archivo, filtro, resumen, ventas_data):
     estilos = getSampleStyleSheet()
     
     # Título
+    titulo = f"Reporte de Ventas - {nombre_empresa}" if nombre_empresa else "Reporte de Ventas"
     estilo_titulo = ParagraphStyle('Titulo', parent=estilos['Heading1'], alignment=1, fontSize=18, spaceAfter=20, textColor=colors.HexColor("#0F172A"))
-    elementos.append(Paragraph("Reporte de Ventas", estilo_titulo))
+    elementos.append(Paragraph(titulo, estilo_titulo))
     
     # Subtítulo (Filtro y Fecha)
     fecha_generacion = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
@@ -27,7 +28,7 @@ def generar_reporte_pdf(ruta_archivo, filtro, resumen, ventas_data):
     
     # Resumen (Tarjetas)
     datos_resumen = [
-        ["Total Ingresos", "Transacciones", "Efectivo", "Transferencia", "Utilidad Est."],
+        ["Total Ingresos", "Transacciones", "Efectivo", "Digital/Bancos", "Utilidad Est."],
         [f"${resumen['total']:,.0f}", str(resumen['cant']), f"${resumen['efe']:,.0f}", f"${resumen['tra']:,.0f}", f"${resumen['utilidad']:,.0f}"]
     ]
     

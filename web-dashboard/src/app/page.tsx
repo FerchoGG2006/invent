@@ -27,9 +27,11 @@ type Venta = {
 type Producto = {
   id: number;
   nombre: string;
+  categoria?: string;
   stock: number;
   stock_minimo: number;
-  precio: number;
+  precio?: number;
+  precio_venta?: number;
 };
 
 export default function FuturisticDashboard() {
@@ -266,30 +268,23 @@ export default function FuturisticDashboard() {
               transition={{ duration: 0.3 }}
               className={styles.tabContainer}
             >
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '15px' }}>
-                <button 
-                  style={{ background: '#10b981', color: 'white', padding: '8px 16px', borderRadius: '6px', border: 'none', fontWeight: 'bold', cursor: 'pointer' }}
-                  onClick={() => alert("Funcionalidad de Crear Producto en desarrollo")}
-                >
-                  + Nuevo Producto
-                </button>
-              </div>
               <div className={styles.tableWrapper}>
                 <table className={styles.modernTable}>
                   <thead>
                     <tr>
                       <th>Producto</th>
+                      <th>Categoría</th>
                       <th>Precio</th>
                       <th>Stock Actual</th>
                       <th>Estado</th>
-                      <th>Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
                     {productos.map(p => (
                       <tr key={p.id}>
                         <td style={{ fontWeight: 700 }}>{p.nombre}</td>
-                        <td>${p.precio?.toLocaleString("es-CO") || "0"}</td>
+                        <td style={{ color: '#64748b' }}>{p.categoria || "General"}</td>
+                        <td>${(p.precio_venta ?? p.precio ?? 0).toLocaleString("es-CO")}</td>
                         <td>{p.stock}</td>
                         <td>
                           {p.stock <= p.stock_minimo ? (
@@ -297,10 +292,6 @@ export default function FuturisticDashboard() {
                           ) : (
                             <span className={`${styles.badge} ${styles.badgeSuccess}`}>Óptimo</span>
                           )}
-                        </td>
-                        <td>
-                          <button style={{ background: 'transparent', border: 'none', color: '#6366f1', cursor: 'pointer', marginRight: '10px' }}>Editar</button>
-                          <button style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer' }}>Eliminar</button>
                         </td>
                       </tr>
                     ))}

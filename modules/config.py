@@ -1,7 +1,7 @@
 """
-Módulo de Configuración, Login, Registro y Splash Screen.
-Contiene todas las ventanas de configuración del negocio y autenticación.
-Rediseñado con CustomTkinter para una estética premium moderna.
+Módulo de Configuración, Login, Registro, Autorización de Administrador y Splash Screen.
+Adaptado a Estanco / Resto-bar en Colombia con soporte de WhatsApp del dueño,
+propina sugerida, plantilla inicial rápida y configuración segura de nube.
 """
 import tkinter as tk
 from tkinter import messagebox
@@ -11,132 +11,264 @@ import sys
 from utils.sync import probar_conexion_supabase
 
 
+PAISES_OPERACION = [
+    "Colombia",
+    "Colombia (Impoconsumo 8%)",
+    "Colombia (IVA 19%)",
+    "Chile",
+    "México",
+    "Argentina",
+    "Otro / Ninguno (Solo local)",
+]
+
+TIPOS_NEGOCIO = [
+    "Estanco / Resto-bar",
+    "Estanco / Licorera",
+    "Resto-bar / Gastrobar",
+    "Otro Comercio",
+]
+
+
+def solicitar_autorizacion_admin(app, motivo="Esta acción requiere autorización de Administrador"):
+    """
+    Si el usuario actual ya es Administrador, autoriza de inmediato.
+    Si es Cajero/Mesero, solicita credenciales de un Administrador en un modal.
+    Retorna (autorizado: bool, nombre_admin: str).
+    """
+    if getattr(app, "current_user", None) and app.current_user.get("rol") == "Administrador":
+        return True, app.current_user.get("usuario", "Admin")
+
+    resultado = {"ok": False, "admin": ""}
+
+    win = ctk.CTkToplevel(app.root)
+    win.title("Autorización de Administrador")
+    win.geometry("380x310")
+    win.configure(fg_color=("#F8FAFC", "#0F172A"))
+    win.resizable(False, False)
+    win.transient(app.root)
+    win.grab_set()
+
+    win.update_idletasks()
+    x = (win.winfo_screenwidth() // 2) - 190
+    y = (win.winfo_screenheight() // 2) - 155
+    win.geometry(f"+{x}+{y}")
+
+    header = ctk.CTkFrame(win, fg_color="#DC2626", corner_radius=0, height=55)
+    header.pack(fill=tk.X)
+    ctk.CTkLabel(header, text="🔐 AUTORIZACIÓN REQUERIDA", font=("Segoe UI", 12, "bold"), text_color="#FFFFFF").pack(pady=14)
+
+    ctk.CTkLabel(
+        win, text=motivo, font=("Segoe UI", 10, "italic"),
+        text_color=("#475569", "#CBD5E1"), wraplength=340, justify=tk.CENTER
+    ).pack(pady=(12, 6), padx=15)
+
+    frame_f = ctk.CTkFrame(win, fg_color="transparent")
+    frame_f.pack(fill=tk.X, padx=30)
+
+    ctk.CTkLabel(frame_f, text="Usuario Administrador:", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, pady=(4, 1))
+    ent_u = ctk.CTkEntry(frame_f, height=32, fg_color=("#FFFFFF", "#1E293B"), text_color=("#0F172A", "#F8FAFC"))
+    ent_u.pack(fill=tk.X, pady=(0, 8))
+    ent_u.focus_set()
+
+    ctk.CTkLabel(frame_f, text="Contraseña / PIN:", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, pady=(2, 1))
+    ent_p = ctk.CTkEntry(frame_f, height=32, show="*", fg_color=("#FFFFFF", "#1E293B"), text_color=("#0F172A", "#F8FAFC"))
+    ent_p.pack(fill=tk.X, pady=(0, 14))
+
+    def validar(event=None):
+        u = ent_u.get().strip()
+        p = ent_p.get().strip()
+        if not u or not p:
+            messagebox.showwarning("Atención", "Ingresa usuario y contraseña de administrador.", parent=win)
+            return
+        usr = database.verificar_usuario(u, p)
+        if not usr or usr.get("rol") != "Administrador":
+            messagebox.showerror("No Autorizado", "Credenciales incorrectas o el usuario no es Administrador.", parent=win)
+            ent_p.delete(0, tk.END)
+            ent_p.focus_set()
+            return
+        resultado["ok"] = True
+        resultado["admin"] = usr["usuario"]
+        win.destroy()
+
+    ent_u.bind("<Return>", lambda e: ent_p.focus_set())
+    ent_p.bind("<Return>", validar)
+
+    btns = ctk.CTkFrame(frame_f, fg_color="transparent")
+    btns.pack(fill=tk.X)
+    ctk.CTkButton(btns, text="Cancelar", width=110, fg_color="#64748B", hover_color="#475569", text_color="#FFFFFF", command=win.destroy).pack(side=tk.LEFT)
+    ctk.CTkButton(btns, text="Autorizar", width=160, fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", font=("Segoe UI", 10, "bold"), command=validar).pack(side=tk.RIGHT)
+
+    app.root.wait_window(win)
+    return resultado["ok"], resultado["admin"]
+
+
 def mostrar_configuracion_inicial(app):
     """Muestra la ventana de configuración inicial del negocio."""
     from utils.printer import obtener_impresoras_sistema
 
     setup_win = ctk.CTkToplevel(app.root)
     setup_win.title("Configuración de Empresa - POS")
-    setup_win.geometry("480x750")
+    setup_win.geometry("500x760")
     setup_win.configure(fg_color=("#F8FAFC", "#0F172A"))
     setup_win.resizable(False, False)
 
     setup_win.update_idletasks()
-    width = setup_win.winfo_width()
-    height = setup_win.winfo_height()
-    x = (setup_win.winfo_screenwidth() // 2) - (width // 2)
-    y = (setup_win.winfo_screenheight() // 2) - (height // 2)
-    setup_win.geometry(f'+{x}+{y}')
+    x = (setup_win.winfo_screenwidth() // 2) - 250
+    y = max(20, (setup_win.winfo_screenheight() // 2) - 380)
+    setup_win.geometry(f"+{x}+{y}")
 
     def on_close():
         app.root.destroy()
         sys.exit(0)
     setup_win.protocol("WM_DELETE_WINDOW", on_close)
 
-    # Header
-    frame_header = ctk.CTkFrame(setup_win, fg_color="#4F46E5", corner_radius=0, height=70)
+    frame_header = ctk.CTkFrame(setup_win, fg_color="#4F46E5", corner_radius=0, height=68)
     frame_header.pack(fill=tk.X)
-    ctk.CTkLabel(frame_header, text="✨ CONFIGURACIÓN DE TU NEGOCIO ✨", font=("Segoe UI", 12, "bold"), text_color="white").pack(pady=20)
+    ctk.CTkLabel(frame_header, text="✨ CONFIGURACIÓN DE TU NEGOCIO ✨", font=("Segoe UI", 13, "bold"), text_color="#FFFFFF").pack(pady=18)
 
-    ctk.CTkLabel(setup_win, text="¡Bienvenido! Personaliza el sistema POS con los datos\nde tu empresa. Estos datos aparecerán en tus tickets y reportes.",
-                 font=("Segoe UI", 10, "italic"), text_color=("#64748B", "#94A3B8"), justify=tk.CENTER).pack(pady=10)
+    ctk.CTkLabel(
+        setup_win,
+        text="Personaliza el sistema POS con los datos de tu Estanco o Resto-bar.\nAparecerán automáticamente en tickets, pre-cuentas y cierres.",
+        font=("Segoe UI", 10, "italic"), text_color=("#64748B", "#94A3B8"), justify=tk.CENTER
+    ).pack(pady=8)
 
     frame_form = ctk.CTkScrollableFrame(setup_win, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=12)
-    frame_form.pack(fill=tk.BOTH, expand=True, padx=25, pady=(0, 20))
+    frame_form.pack(fill=tk.BOTH, expand=True, padx=22, pady=(0, 16))
 
     campos = [
-        ("Nombre de la Empresa *", "nombre"),
-        ("Propietario", "propietario"),
-        ("Teléfono", "telefono"),
-        ("Dirección", "direccion"),
-        ("Mensaje del Ticket", "mensaje"),
+        ("Nombre del Negocio *", "nombre", ""),
+        ("Propietario", "propietario", ""),
+        ("Teléfono del Local", "telefono", ""),
+        ("Dirección del Local", "direccion", ""),
+        ("WhatsApp del Dueño (para cierres de caja)", "whatsapp_dueno", ""),
+        ("Propina Sugerida en Mesas (%)", "propina_pct", "10"),
+        ("Mensaje del Ticket", "mensaje", "¡Gracias por su visita!"),
     ]
 
     entries = {}
-    for label_text, key in campos:
-        ctk.CTkLabel(frame_form, text=label_text, font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(5, 1))
+    for label_text, key, default_val in campos:
+        ctk.CTkLabel(frame_form, text=label_text, font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(6, 1))
         entry = ctk.CTkEntry(frame_form, font=("Segoe UI", 10), fg_color=("#F8FAFC", "#0F172A"), text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=32, corner_radius=6)
         entry.pack(fill=tk.X, padx=15, pady=1)
+        if default_val:
+            entry.insert(0, default_val)
         entries[key] = entry
 
-    entries["mensaje"].insert(0, "¡Gracias por su compra!")
+    ctk.CTkLabel(frame_form, text="Tipo de Negocio", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(6, 1))
+    combo_tipo = ctk.CTkComboBox(frame_form, values=TIPOS_NEGOCIO, font=("Segoe UI", 10), height=32, corner_radius=6)
+    combo_tipo.pack(fill=tk.X, padx=15, pady=1)
+    combo_tipo.set("Estanco / Resto-bar")
 
-    # Selector de Impresora
-    ctk.CTkLabel(frame_form, text="Impresora Térmica (Opcional)", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(5, 1))
+    ctk.CTkLabel(frame_form, text="Impresora Térmica (Opcional)", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(6, 1))
     impresoras = obtener_impresoras_sistema()
-    combo_impresora = ctk.CTkComboBox(frame_form, values=impresoras if impresoras else ["Ninguna"], font=("Segoe UI", 10), dropdown_font=("Segoe UI", 10), height=32, corner_radius=6)
+    combo_impresora = ctk.CTkComboBox(frame_form, values=impresoras if impresoras else ["Ninguna"], font=("Segoe UI", 10), height=32, corner_radius=6)
     combo_impresora.pack(fill=tk.X, padx=15, pady=1)
-    if impresoras:
-        combo_impresora.set(impresoras[0])
-    else:
-        combo_impresora.set("Ninguna")
+    combo_impresora.set(impresoras[0] if impresoras else "Ninguna")
 
-    # Selector de País
-    ctk.CTkLabel(frame_form, text="País de Operación", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(5, 1))
-    paises = ["Chile", "Colombia", "México", "Argentina", "Otro / Ninguno (Solo local)"]
-    combo_pais = ctk.CTkComboBox(frame_form, values=paises, font=("Segoe UI", 10), dropdown_font=("Segoe UI", 10), height=32, corner_radius=6)
+    ctk.CTkLabel(frame_form, text="País / Régimen", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(6, 1))
+    combo_pais = ctk.CTkComboBox(frame_form, values=PAISES_OPERACION, font=("Segoe UI", 10), height=32, corner_radius=6)
     combo_pais.pack(fill=tk.X, padx=15, pady=1)
-    combo_pais.set("Otro / Ninguno (Solo local)")
+    combo_pais.set("Colombia")
 
-    # Control Sincronización Nube (Simplificado para el usuario)
-    switch_nube = ctk.CTkSwitch(frame_form, text="☁️ Activar sincronización con Panel Web (Nube)", font=("Segoe UI", 10, "bold"), text_color="#1E293B", progress_color="#4F46E5")
-    switch_nube.pack(anchor=tk.W, padx=15, pady=15)
-    switch_nube.select()  # Activado por defecto
+    chk_plantilla = ctk.CTkCheckBox(
+        frame_form,
+        text="🍻 Cargar catálogo base Estanco / Resto-bar (Cervezas, Licores, Combos)",
+        font=("Segoe UI", 10, "bold"),
+        text_color=("#0F172A", "#F8FAFC"),
+    )
+    chk_plantilla.pack(anchor=tk.W, padx=15, pady=(12, 6))
+    chk_plantilla.select()
+
+    # Sincronización nube opcional con credenciales propias (desactivada por defecto para aislar clientes)
+    switch_nube = ctk.CTkSwitch(
+        frame_form, text="☁️ Sincronizar con Panel Web propio (Supabase)",
+        font=("Segoe UI", 10, "bold"), text_color=("#0F172A", "#F8FAFC"), progress_color="#4F46E5"
+    )
+    switch_nube.pack(anchor=tk.W, padx=15, pady=(8, 4))
+
+    frame_nube = ctk.CTkFrame(frame_form, fg_color="transparent")
+    ctk.CTkLabel(frame_nube, text="Supabase URL:", font=("Segoe UI", 9, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W)
+    ent_sb_url = ctk.CTkEntry(frame_nube, placeholder_text="https://tu-proyecto.supabase.co", height=28)
+    ent_sb_url.pack(fill=tk.X, pady=(0, 4))
+    ctk.CTkLabel(frame_nube, text="Supabase Anon/Publishable Key:", font=("Segoe UI", 9, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W)
+    ent_sb_key = ctk.CTkEntry(frame_nube, placeholder_text="sb_publishable_...", height=28)
+    ent_sb_key.pack(fill=tk.X)
+
+    def toggle_nube():
+        if switch_nube.get() == 1:
+            frame_nube.pack(fill=tk.X, padx=15, pady=(0, 8))
+        else:
+            frame_nube.pack_forget()
+
+    switch_nube.configure(command=toggle_nube)
 
     def guardar():
         nombre = entries["nombre"].get().strip()
         if not nombre:
-            messagebox.showwarning("Atención", "El nombre de la empresa es obligatorio.", parent=setup_win)
+            messagebox.showwarning("Atención", "El nombre del negocio es obligatorio.", parent=setup_win)
             return
 
-        propietario = entries["propietario"].get().strip()
-        telefono = entries["telefono"].get().strip()
-        direccion = entries["direccion"].get().strip()
-        mensaje = entries["mensaje"].get().strip() or "¡Gracias por su compra!"
+        try:
+            propina_pct = float(entries["propina_pct"].get() or 10)
+        except ValueError:
+            propina_pct = 10.0
+
         impresora = combo_impresora.get()
         if impresora == "Ninguna":
             impresora = ""
-        pais = combo_pais.get()
-        
-        if switch_nube.get() == 1:
-            sb_url = "https://msfiyykybzxpurdwvlwv.supabase.co"
-            sb_key = "sb_publishable_b-4AotJYxuqfOOFlrFb3mA_FDKN4eVy"
-        else:
-            sb_url = ""
-            sb_key = ""
 
-        # Probar conexión Supabase si está activada
-        if sb_url:
-            exito_sb, msg_sb = probar_conexion_supabase(sb_url, sb_key)
+        sb_url = ent_sb_url.get().strip() if switch_nube.get() == 1 else ""
+        sb_key = ent_sb_key.get().strip() if switch_nube.get() == 1 else ""
+
+        if sb_url and sb_key:
+            exito_sb, _msg_sb = probar_conexion_supabase(sb_url, sb_key)
             if not exito_sb:
-                confirmar_error = messagebox.askyesno("Error de conexión a la nube", "No se pudo conectar a la nube. ¿Deseas activar la sincronización de todas formas (se sincronizará cuando recuperes conexión)?", parent=setup_win)
-                if not confirmar_error:
+                if not messagebox.askyesno("Error en la nube", "No se pudo conectar a Supabase. ¿Guardar de todas formas?", parent=setup_win):
                     return
 
-        database.guardar_configuracion(nombre, propietario, telefono, direccion, mensaje, impresora, pais, sb_url, sb_key)
+        database.guardar_configuracion(
+            nombre_empresa=nombre,
+            propietario=entries["propietario"].get().strip(),
+            telefono=entries["telefono"].get().strip(),
+            direccion=entries["direccion"].get().strip(),
+            mensaje_ticket=entries["mensaje"].get().strip() or "¡Gracias por su visita!",
+            impresora_ticket=impresora,
+            pais_operacion=combo_pais.get(),
+            supabase_url=sb_url,
+            supabase_key=sb_key,
+            tema="System",
+            whatsapp_dueno=entries["whatsapp_dueno"].get().strip(),
+            propina_porcentaje=propina_pct,
+            tipo_negocio=combo_tipo.get(),
+        )
+
+        if chk_plantilla.get() == 1:
+            database.cargar_plantilla_estanco_bar()
+
         app.config = database.obtener_configuracion()
-        app.root.title(f"Control de Inventario y Ventas - {nombre}")
+        app.root.title(f"POS Estanco & Resto-Bar - {nombre}")
+        app.cargar_datos()
         setup_win.destroy()
         mostrar_registro_administrador(app)
 
-    btn_continuar = ctk.CTkButton(frame_form, text="Continuar →", font=("Segoe UI", 10, "bold"), fg_color="#4F46E5", hover_color="#4338CA", text_color="white", height=38, corner_radius=8, command=guardar)
-    btn_continuar.pack(fill=tk.X, padx=15, pady=20)
+    ctk.CTkButton(
+        frame_form, text="Continuar →", font=("Segoe UI", 11, "bold"),
+        fg_color="#4F46E5", hover_color="#4338CA", text_color="#FFFFFF", height=40, corner_radius=8, command=guardar
+    ).pack(fill=tk.X, padx=15, pady=18)
 
 
 def mostrar_registro_administrador(app):
     """Muestra la ventana de registro del primer usuario administrador."""
     reg_win = ctk.CTkToplevel(app.root)
     reg_win.title("Crear Usuario Administrador")
-    reg_win.geometry("420x460")
+    reg_win.geometry("420x470")
     reg_win.configure(fg_color=("#F8FAFC", "#0F172A"))
     reg_win.resizable(False, False)
 
     reg_win.update_idletasks()
-    width = reg_win.winfo_width()
-    height = reg_win.winfo_height()
-    x = (reg_win.winfo_screenwidth() // 2) - (width // 2)
-    y = (reg_win.winfo_screenheight() // 2) - (height // 2)
-    reg_win.geometry(f'+{x}+{y}')
+    x = (reg_win.winfo_screenwidth() // 2) - 210
+    y = (reg_win.winfo_screenheight() // 2) - 235
+    reg_win.geometry(f"+{x}+{y}")
 
     def on_close():
         app.root.destroy()
@@ -145,9 +277,9 @@ def mostrar_registro_administrador(app):
 
     frame_header = ctk.CTkFrame(reg_win, fg_color="#1E293B", corner_radius=0, height=60)
     frame_header.pack(fill=tk.X)
-    ctk.CTkLabel(frame_header, text="CREAR CUENTA DE ADMINISTRADOR", font=("Segoe UI", 12, "bold"), text_color=("#FFFFFF", "#1E293B")).pack(pady=15)
+    ctk.CTkLabel(frame_header, text="CREAR CUENTA DE ADMINISTRADOR", font=("Segoe UI", 12, "bold"), text_color="#FFFFFF").pack(pady=15)
 
-    ctk.CTkLabel(reg_win, text="👤", font=("Segoe UI", 36), text_color="#1E293B").pack(pady=10)
+    ctk.CTkLabel(reg_win, text="👤", font=("Segoe UI", 36), text_color=("#1E293B", "#F8FAFC")).pack(pady=10)
 
     frame_form = ctk.CTkFrame(reg_win, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=12)
     frame_form.pack(fill=tk.BOTH, expand=True, padx=40, pady=(0, 30))
@@ -161,26 +293,30 @@ def mostrar_registro_administrador(app):
     entry_pass = ctk.CTkEntry(frame_form, font=("Segoe UI", 10), fg_color=("#F8FAFC", "#0F172A"), text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=35, corner_radius=6, show="*")
     entry_pass.pack(fill=tk.X, padx=25, pady=2)
 
-    def guardar_usuario():
+    def guardar_usuario(event=None):
         user = entry_user.get().strip()
         password = entry_pass.get().strip()
-
         if not user:
             messagebox.showwarning("Usuario inválido", "El nombre de usuario no puede estar vacío.", parent=reg_win)
             return
         if not password or len(password) < 4:
-            messagebox.showwarning("Contraseña inválida", "La contraseña es obligatoria y debe tener al menos 4 caracteres.", parent=reg_win)
+            messagebox.showwarning("Contraseña inválida", "La contraseña debe tener al menos 4 caracteres.", parent=reg_win)
             return
 
-        exito = database.crear_usuario(user, password, "Administrador")
+        exito = database.crear_usuario(user, password, "Administrador", nombre=user)
         if exito:
             reg_win.destroy()
             mostrar_login(app)
         else:
-            messagebox.showerror("Error", "No se pudo registrar el usuario. El nombre de usuario ya existe.", parent=reg_win)
+            messagebox.showerror("Error", "No se pudo registrar el usuario. Ya existe.", parent=reg_win)
 
-    btn_crear = ctk.CTkButton(frame_form, text="Crear Cuenta y Continuar", font=("Segoe UI", 10, "bold"), fg_color="#10B981", hover_color="#059669", text_color="white", height=38, corner_radius=8, command=guardar_usuario)
-    btn_crear.pack(fill=tk.X, padx=25, pady=30)
+    entry_user.bind("<Return>", lambda e: entry_pass.focus_set())
+    entry_pass.bind("<Return>", guardar_usuario)
+
+    ctk.CTkButton(
+        frame_form, text="Crear Cuenta y Continuar", font=("Segoe UI", 10, "bold"),
+        fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", height=38, corner_radius=8, command=guardar_usuario
+    ).pack(fill=tk.X, padx=25, pady=30)
 
 
 def mostrar_login(app):
@@ -192,25 +328,23 @@ def mostrar_login(app):
     login_win.resizable(False, False)
 
     login_win.update_idletasks()
-    width = login_win.winfo_width()
-    height = login_win.winfo_height()
-    x = (login_win.winfo_screenwidth() // 2) - (width // 2)
-    y = (login_win.winfo_screenheight() // 2) - (height // 2)
-    login_win.geometry(f'+{x}+{y}')
+    x = (login_win.winfo_screenwidth() // 2) - 210
+    y = (login_win.winfo_screenheight() // 2) - 250
+    login_win.geometry(f"+{x}+{y}")
 
     def on_close():
         app.root.destroy()
         sys.exit(0)
     login_win.protocol("WM_DELETE_WINDOW", on_close)
 
-    frame_header = ctk.CTkFrame(login_win, fg_color="#1E293B", corner_radius=0, height=65)
+    frame_header = ctk.CTkFrame(login_win, fg_color="#1E293B", corner_radius=0, height=68)
     frame_header.pack(fill=tk.X)
 
     nombre_empresa = app.config["nombre_empresa"].upper() if app.config else "SISTEMA POS"
-    ctk.CTkLabel(frame_header, text=nombre_empresa, font=("Segoe UI", 12, "bold"), text_color=("#FFFFFF", "#1E293B")).pack(pady=(12, 1))
+    ctk.CTkLabel(frame_header, text=nombre_empresa, font=("Segoe UI", 13, "bold"), text_color="#FFFFFF").pack(pady=(12, 1))
     ctk.CTkLabel(frame_header, text="CONTROL DE ACCESO", font=("Segoe UI", 10, "bold"), text_color="#38BDF8").pack(pady=(0, 10))
 
-    ctk.CTkLabel(login_win, text="🔒", font=("Segoe UI", 36), text_color="#1E293B").pack(pady=15)
+    ctk.CTkLabel(login_win, text="🔒", font=("Segoe UI", 36), text_color=("#1E293B", "#F8FAFC")).pack(pady=15)
 
     frame_form = ctk.CTkFrame(login_win, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=12)
     frame_form.pack(fill=tk.BOTH, expand=True, padx=40, pady=(0, 30))
@@ -227,7 +361,6 @@ def mostrar_login(app):
     def intentar_login(event=None):
         user = entry_user.get().strip()
         password = entry_pass.get().strip()
-
         if not user or not password:
             messagebox.showwarning("Atención", "Por favor ingresa usuario y contraseña.", parent=login_win)
             return
@@ -235,8 +368,11 @@ def mostrar_login(app):
         usuario_autenticado = database.verificar_usuario(user, password)
         if usuario_autenticado:
             app.current_user = usuario_autenticado
+            app.usuario_actual_id = usuario_autenticado["id"]
             login_win.destroy()
             app.root.deiconify()
+            if hasattr(app, "aplicar_permisos_rol"):
+                app.aplicar_permisos_rol()
         else:
             messagebox.showerror("Error de acceso", "Usuario o contraseña incorrectos.", parent=login_win)
             entry_pass.delete(0, tk.END)
@@ -245,185 +381,208 @@ def mostrar_login(app):
     entry_user.bind("<Return>", lambda e: entry_pass.focus_set())
     entry_pass.bind("<Return>", intentar_login)
 
-    btn_login = ctk.CTkButton(frame_form, text="Iniciar Sesión", font=("Segoe UI", 10, "bold"), fg_color="#4F46E5", hover_color="#4338CA", text_color="white", height=38, corner_radius=8, command=intentar_login)
-    btn_login.pack(fill=tk.X, padx=25, pady=25)
+    ctk.CTkButton(
+        frame_form, text="Iniciar Sesión", font=("Segoe UI", 11, "bold"),
+        fg_color="#4F46E5", hover_color="#4338CA", text_color="#FFFFFF", height=38, corner_radius=8, command=intentar_login
+    ).pack(fill=tk.X, padx=25, pady=25)
 
 
 def cerrar_sesion(app):
     """Cierra la sesión actual y muestra la pantalla de login."""
-    confirmar = messagebox.askyesno("Cerrar Sesión", "¿Estás seguro de que deseas cerrar sesión?")
-    if confirmar:
+    if messagebox.askyesno("Cerrar Sesión", "¿Estás seguro de que deseas cerrar sesión?"):
         app.root.withdraw()
         app.current_user = None
+        app.usuario_actual_id = None
         mostrar_login(app)
 
 
 def mostrar_editar_configuracion(app):
-    """Muestra la ventana de edición de la configuración del negocio."""
+    """Muestra la ventana de edición de la configuración del negocio (solo Administrador)."""
+    ok_admin, _ = solicitar_autorizacion_admin(app, "Modificar la configuración del negocio requiere permisos de Administrador.")
+    if not ok_admin:
+        return
+
     from utils.printer import obtener_impresoras_sistema
 
     edit_win = ctk.CTkToplevel(app.root)
     edit_win.title("Editar Configuración del Negocio")
-    edit_win.geometry("480x750")
+    edit_win.geometry("500x760")
     edit_win.configure(fg_color=("#F8FAFC", "#0F172A"))
     edit_win.resizable(False, False)
     edit_win.grab_set()
 
     edit_win.update_idletasks()
-    width = edit_win.winfo_width()
-    height = edit_win.winfo_height()
-    x = (edit_win.winfo_screenwidth() // 2) - (width // 2)
-    y = (edit_win.winfo_screenheight() // 2) - (height // 2)
-    edit_win.geometry(f'+{x}+{y}')
+    x = (edit_win.winfo_screenwidth() // 2) - 250
+    y = max(20, (edit_win.winfo_screenheight() // 2) - 380)
+    edit_win.geometry(f"+{x}+{y}")
 
-    frame_header = ctk.CTkFrame(edit_win, fg_color="#4F46E5", corner_radius=0, height=65)
+    frame_header = ctk.CTkFrame(edit_win, fg_color="#4F46E5", corner_radius=0, height=62)
     frame_header.pack(fill=tk.X)
-    ctk.CTkLabel(frame_header, text="⚙️ CONFIGURACIÓN DEL NEGOCIO", font=("Segoe UI", 12, "bold"), text_color="white").pack(pady=18)
-
-    ctk.CTkLabel(edit_win, text="Modifica los datos de tu empresa. Los cambios se reflejarán\nde inmediato en los nuevos tickets y reportes.",
-                 font=("Segoe UI", 10, "italic"), text_color=("#64748B", "#94A3B8"), justify=tk.CENTER).pack(pady=10)
+    ctk.CTkLabel(frame_header, text="⚙️ CONFIGURACIÓN DEL NEGOCIO", font=("Segoe UI", 13, "bold"), text_color="#FFFFFF").pack(pady=16)
 
     frame_form = ctk.CTkScrollableFrame(edit_win, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=12)
-    frame_form.pack(fill=tk.BOTH, expand=True, padx=25, pady=(0, 20))
+    frame_form.pack(fill=tk.BOTH, expand=True, padx=22, pady=14)
 
+    cfg = app.config or {}
     campos = [
-        ("Nombre de la Empresa *", "nombre", app.config.get("nombre_empresa", "")),
-        ("Propietario", "propietario", app.config.get("propietario", "")),
-        ("Teléfono", "telefono", app.config.get("telefono", "")),
-        ("Dirección", "direccion", app.config.get("direccion", "")),
-        ("Mensaje del Ticket", "mensaje", app.config.get("mensaje_ticket", "¡Gracias por su compra!")),
+        ("Nombre del Negocio *", "nombre", cfg.get("nombre_empresa", "")),
+        ("Propietario", "propietario", cfg.get("propietario", "")),
+        ("Teléfono del Local", "telefono", cfg.get("telefono", "")),
+        ("Dirección del Local", "direccion", cfg.get("direccion", "")),
+        ("WhatsApp del Dueño (para cierres de turno)", "whatsapp_dueno", cfg.get("whatsapp_dueno", "")),
+        ("Propina Sugerida (%)", "propina_pct", str(int(cfg.get("propina_porcentaje", 10)))),
+        ("Mensaje del Ticket", "mensaje", cfg.get("mensaje_ticket", "¡Gracias por su compra!")),
     ]
 
     entries = {}
     for label_text, key, default_val in campos:
-        ctk.CTkLabel(frame_form, text=label_text, font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(5, 1))
+        ctk.CTkLabel(frame_form, text=label_text, font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(6, 1))
         entry = ctk.CTkEntry(frame_form, font=("Segoe UI", 10), fg_color=("#F8FAFC", "#0F172A"), text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=32, corner_radius=6)
         entry.pack(fill=tk.X, padx=15, pady=1)
         entry.insert(0, default_val)
         entries[key] = entry
 
-    # Selector de Impresora
-    ctk.CTkLabel(frame_form, text="Impresora Térmica", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(5, 1))
+    ctk.CTkLabel(frame_form, text="Tipo de Negocio", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(6, 1))
+    combo_tipo = ctk.CTkComboBox(frame_form, values=TIPOS_NEGOCIO, font=("Segoe UI", 10), height=32, corner_radius=6)
+    combo_tipo.pack(fill=tk.X, padx=15, pady=1)
+    combo_tipo.set(cfg.get("tipo_negocio", "Estanco / Resto-bar"))
+
+    ctk.CTkLabel(frame_form, text="Impresora Térmica", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(6, 1))
     impresoras = obtener_impresoras_sistema()
-    combo_impresora = ctk.CTkComboBox(frame_form, values=impresoras if impresoras else ["Ninguna"], font=("Segoe UI", 10), dropdown_font=("Segoe UI", 10), height=32, corner_radius=6)
+    combo_impresora = ctk.CTkComboBox(frame_form, values=impresoras if impresoras else ["Ninguna"], font=("Segoe UI", 10), height=32, corner_radius=6)
     combo_impresora.pack(fill=tk.X, padx=15, pady=1)
-    impresora_actual = app.config.get("impresora_ticket", "")
-    if impresora_actual in impresoras:
-        combo_impresora.set(impresora_actual)
+    imp_actual = cfg.get("impresora_ticket", "")
+    if imp_actual in impresoras:
+        combo_impresora.set(imp_actual)
     elif impresoras:
         combo_impresora.set(impresoras[0])
     else:
         combo_impresora.set("Ninguna")
 
-    # Botón Probar Impresora
     def probar_impresora():
         from utils.printer import enviar_impresion_directa
         nombre = combo_impresora.get()
         if not nombre or nombre == "Ninguna":
             messagebox.showwarning("Atención", "Selecciona una impresora primero.", parent=edit_win)
             return
-        exito, msg = enviar_impresion_directa(nombre, "=== PRUEBA DE IMPRESORA ===\nSistema POS Conectado\n===========================\n\n")
+        exito, msg = enviar_impresion_directa(nombre, "=== PRUEBA DE IMPRESORA ===\nSistema POS Estanco/Bar OK\n===========================\n\n")
         if exito:
             messagebox.showinfo("Éxito", f"Prueba enviada a: {nombre}", parent=edit_win)
         else:
             messagebox.showerror("Error", f"No se pudo imprimir:\n{msg}", parent=edit_win)
 
-    btn_test = ctk.CTkButton(frame_form, text="🖨️ Probar Impresora", font=("Segoe UI", 10, "bold"), fg_color="#F3F4F6", hover_color="#E5E7EB", text_color="#1F2937", height=28, corner_radius=6, command=probar_impresora)
-    btn_test.pack(fill=tk.X, padx=15, pady=5)
+    ctk.CTkButton(frame_form, text="🖨️ Probar Impresora", font=("Segoe UI", 10, "bold"), fg_color=("#E2E8F0", "#334155"), hover_color=("#CBD5E1", "#475569"), text_color=("#0F172A", "#F8FAFC"), height=30, corner_radius=6, command=probar_impresora).pack(fill=tk.X, padx=15, pady=6)
 
-    # Selector de País
-    ctk.CTkLabel(frame_form, text="País de Operación", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(5, 1))
-    paises = ["Chile", "Colombia", "México", "Argentina", "Otro / Ninguno (Solo local)"]
-    combo_pais = ctk.CTkComboBox(frame_form, values=paises, font=("Segoe UI", 10), dropdown_font=("Segoe UI", 10), height=32, corner_radius=6)
+    ctk.CTkLabel(frame_form, text="País / Régimen", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(6, 1))
+    combo_pais = ctk.CTkComboBox(frame_form, values=PAISES_OPERACION, font=("Segoe UI", 10), height=32, corner_radius=6)
     combo_pais.pack(fill=tk.X, padx=15, pady=1)
-    pais_actual = app.config.get("pais_operacion", "Otro / Ninguno (Solo local)")
-    combo_pais.set(pais_actual)
+    pais_actual = cfg.get("pais_operacion", "Colombia")
+    combo_pais.set(pais_actual if pais_actual in PAISES_OPERACION else "Colombia")
 
-    # Control Sincronización Nube (Simplificado para el usuario)
-    switch_nube = ctk.CTkSwitch(frame_form, text="☁️ Activar sincronización con Panel Web (Nube)", font=("Segoe UI", 10, "bold"), text_color="#1E293B", progress_color="#4F46E5")
-    switch_nube.pack(anchor=tk.W, padx=15, pady=(15, 5))
-
-    # Control de Tema (Claro / Oscuro)
-    ctk.CTkLabel(frame_form, text="Tema (Claro / Oscuro)", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(10, 1))
+    ctk.CTkLabel(frame_form, text="Tema Visual (Modo Oscuro recomendado para bares)", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, padx=15, pady=(8, 1))
     combo_tema = ctk.CTkComboBox(frame_form, values=["System", "Light", "Dark"], font=("Segoe UI", 10), height=32, corner_radius=6)
     combo_tema.pack(fill=tk.X, padx=15, pady=1)
-    
-    # Leer tema actual si está guardado en config (o por defecto System)
-    tema_actual = app.config.get("tema", "System")
-    combo_tema.set(tema_actual)
-    
+    combo_tema.set(cfg.get("tema", "System"))
+
     def cambiar_tema(tema):
         ctk.set_appearance_mode(tema)
         if hasattr(app, "actualizar_estilos_treeview"):
             app.actualizar_estilos_treeview()
-        
-    combo_tema.configure(command=cambiar_tema)
-    
-    # Comprobar si ya tiene configurado el URL para dejarlo activo
-    tiene_nube = bool(app.config.get("supabase_url"))
-    if tiene_nube:
-        switch_nube.select()
-    else:
-        switch_nube.deselect()
 
-    # Botón Probar Supabase
+    combo_tema.configure(command=cambiar_tema)
+
+    switch_nube = ctk.CTkSwitch(
+        frame_form, text="☁️ Sincronización con Panel Web propio (Supabase)",
+        font=("Segoe UI", 10, "bold"), text_color=("#0F172A", "#F8FAFC"), progress_color="#4F46E5"
+    )
+    switch_nube.pack(anchor=tk.W, padx=15, pady=(12, 4))
+
+    frame_nube = ctk.CTkFrame(frame_form, fg_color="transparent")
+    ctk.CTkLabel(frame_nube, text="Supabase URL:", font=("Segoe UI", 9, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W)
+    ent_sb_url = ctk.CTkEntry(frame_nube, placeholder_text="https://tu-proyecto.supabase.co", height=28)
+    ent_sb_url.pack(fill=tk.X, pady=(0, 4))
+    ent_sb_url.insert(0, cfg.get("supabase_url", ""))
+
+    ctk.CTkLabel(frame_nube, text="Supabase Anon/Publishable Key:", font=("Segoe UI", 9, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W)
+    ent_sb_key = ctk.CTkEntry(frame_nube, placeholder_text="sb_publishable_...", height=28)
+    ent_sb_key.pack(fill=tk.X, pady=(0, 6))
+    ent_sb_key.insert(0, cfg.get("supabase_key", ""))
+
     def probar_nube():
-        if switch_nube.get() == 1:
-            url = "https://msfiyykybzxpurdwvlwv.supabase.co"
-            key = "sb_publishable_b-4AotJYxuqfOOFlrFb3mA_FDKN4eVy"
-        else:
-            messagebox.showwarning("Atención", "Activa la casilla de la nube primero para probar la conexión.", parent=edit_win)
+        url = ent_sb_url.get().strip()
+        key = ent_sb_key.get().strip()
+        if not url or not key:
+            messagebox.showwarning("Atención", "Ingresa la URL y Key de Supabase primero.", parent=edit_win)
             return
-        
         exito_sb, msg_sb = probar_conexion_supabase(url, key)
         if exito_sb:
-            messagebox.showinfo("Conexión en la Nube", "Conexión a la nube exitosa.", parent=edit_win)
+            messagebox.showinfo("Conexión en la Nube", "Conexión a Supabase exitosa.", parent=edit_win)
         else:
             messagebox.showerror("Error en la Nube", msg_sb, parent=edit_win)
 
-    btn_test_sb = ctk.CTkButton(frame_form, text="☁️ Probar Conexión Nube", font=("Segoe UI", 10, "bold"), fg_color="#F3F4F6", hover_color="#E5E7EB", text_color="#1F2937", height=28, corner_radius=6, command=probar_nube)
-    btn_test_sb.pack(fill=tk.X, padx=15, pady=5)
+    ctk.CTkButton(frame_nube, text="☁️ Probar Conexión Supabase", height=28, fg_color=("#E2E8F0", "#334155"), text_color=("#0F172A", "#F8FAFC"), command=probar_nube).pack(fill=tk.X)
+
+    def toggle_nube():
+        if switch_nube.get() == 1:
+            frame_nube.pack(fill=tk.X, padx=15, pady=(0, 8))
+        else:
+            frame_nube.pack_forget()
+
+    switch_nube.configure(command=toggle_nube)
+    if cfg.get("supabase_url"):
+        switch_nube.select()
+        frame_nube.pack(fill=tk.X, padx=15, pady=(0, 8))
 
     def guardar():
         nombre = entries["nombre"].get().strip()
         if not nombre:
-            messagebox.showwarning("Atención", "El nombre de la empresa es obligatorio.", parent=edit_win)
+            messagebox.showwarning("Atención", "El nombre del negocio es obligatorio.", parent=edit_win)
             return
+        try:
+            propina_pct = float(entries["propina_pct"].get() or 10)
+        except ValueError:
+            propina_pct = 10.0
 
-        propietario = entries["propietario"].get().strip()
-        telefono = entries["telefono"].get().strip()
-        direccion = entries["direccion"].get().strip()
-        mensaje = entries["mensaje"].get().strip() or "¡Gracias por su compra!"
         impresora = combo_impresora.get()
         if impresora == "Ninguna":
             impresora = ""
-        pais = combo_pais.get()
-        
-        if switch_nube.get() == 1:
-            sb_url = "https://msfiyykybzxpurdwvlwv.supabase.co"
-            sb_key = "sb_publishable_b-4AotJYxuqfOOFlrFb3mA_FDKN4eVy"
-        else:
-            sb_url = ""
-            sb_key = ""
 
-        if sb_url:
-            exito_sb, msg_sb = probar_conexion_supabase(sb_url, sb_key)
-            if not exito_sb:
-                confirmar_error = messagebox.askyesno("Error en la nube", "No se pudo conectar a la nube. ¿Deseas activar la sincronización de todas formas (se sincronizará cuando recuperes conexión)?", parent=edit_win)
-                if not confirmar_error:
-                    return
+        sb_url = ent_sb_url.get().strip() if switch_nube.get() == 1 else ""
+        sb_key = ent_sb_key.get().strip() if switch_nube.get() == 1 else ""
 
-        tema = combo_tema.get()
-        database.guardar_configuracion(nombre, propietario, telefono, direccion, mensaje, impresora, pais, sb_url, sb_key, tema)
+        database.guardar_configuracion(
+            nombre_empresa=nombre,
+            propietario=entries["propietario"].get().strip(),
+            telefono=entries["telefono"].get().strip(),
+            direccion=entries["direccion"].get().strip(),
+            mensaje_ticket=entries["mensaje"].get().strip() or "¡Gracias por su compra!",
+            impresora_ticket=impresora,
+            pais_operacion=combo_pais.get(),
+            supabase_url=sb_url,
+            supabase_key=sb_key,
+            tema=combo_tema.get(),
+            whatsapp_dueno=entries["whatsapp_dueno"].get().strip(),
+            propina_porcentaje=propina_pct,
+            tipo_negocio=combo_tipo.get(),
+        )
         app.config = database.obtener_configuracion()
         app.actualizar_labels_facturacion()
-
-        app.root.title(f"Control de Inventario y Ventas - {nombre}")
+        if hasattr(app, "actualizar_titulo_ventana"):
+            app.actualizar_titulo_ventana()
         edit_win.destroy()
         messagebox.showinfo("Éxito", "Configuración actualizada correctamente.")
 
-    btn_guardar = ctk.CTkButton(frame_form, text="Guardar Cambios", font=("Segoe UI", 10, "bold"), fg_color="#10B981", hover_color="#059669", text_color="white", height=38, corner_radius=8, command=guardar)
-    btn_guardar.pack(fill=tk.X, padx=15, pady=20)
+    ctk.CTkButton(
+        frame_form, text="Guardar Cambios", font=("Segoe UI", 11, "bold"),
+        fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", height=40, corner_radius=8, command=guardar
+    ).pack(fill=tk.X, padx=15, pady=(14, 6))
+
+    # Zona de peligro para limpiar datos de prueba antes de entregar a cliente
+    ctk.CTkButton(
+        frame_form, text="⚠️ Vaciar Sistema (Limpiar Datos de Prueba)", font=("Segoe UI", 10, "bold"),
+        fg_color="#EF4444", hover_color="#DC2626", text_color="#FFFFFF", height=34, corner_radius=8,
+        command=lambda: (edit_win.destroy(), app.reiniciar_sistema())
+    ).pack(fill=tk.X, padx=15, pady=(4, 16))
 
 
 def mostrar_splash(app, config):
@@ -436,23 +595,21 @@ def mostrar_splash(app, config):
 
     width = 500
     height = 300
-    screen_width = splash.winfo_screenwidth()
-    screen_height = splash.winfo_screenheight()
-    x = (screen_width // 2) - (width // 2)
-    y = (screen_height // 2) - (height // 2)
+    x = (splash.winfo_screenwidth() // 2) - (width // 2)
+    y = (splash.winfo_screenheight() // 2) - (height // 2)
     splash.geometry(f"{width}x{height}+{x}+{y}")
 
     frame_content = ctk.CTkFrame(splash, fg_color="#1E293B", corner_radius=0)
     frame_content.pack(expand=True, fill=tk.BOTH, padx=30, pady=30)
 
-    ctk.CTkLabel(frame_content, text="SISTEMA POS", font=("Segoe UI", 10, "bold"), text_color="#38BDF8").pack(pady=(15, 5))
+    ctk.CTkLabel(frame_content, text="SISTEMA POS • ESTANCO & RESTO-BAR", font=("Segoe UI", 10, "bold"), text_color="#38BDF8").pack(pady=(15, 5))
 
     divider = ctk.CTkFrame(frame_content, fg_color="#334155", height=2, corner_radius=0)
     divider.pack(fill=tk.X, pady=10)
 
-    ctk.CTkLabel(frame_content, text=config["nombre_empresa"].upper(), font=("Segoe UI", 18, "bold"), text_color=("#FFFFFF", "#1E293B"), wraplength=440).pack(pady=15)
+    ctk.CTkLabel(frame_content, text=config["nombre_empresa"].upper(), font=("Segoe UI", 18, "bold"), text_color="#FFFFFF", wraplength=440).pack(pady=15)
 
-    ctk.CTkLabel(frame_content, text="Iniciando base de datos y componentes...", font=("Segoe UI", 10, "italic"), text_color="#94A3B8").pack(pady=(10, 0))
+    ctk.CTkLabel(frame_content, text="Iniciando base de datos y módulos...", font=("Segoe UI", 10, "italic"), text_color="#94A3B8").pack(pady=(10, 0))
 
     loader_bg = ctk.CTkFrame(frame_content, fg_color="#334155", height=4, corner_radius=0)
     loader_bg.pack(fill=tk.X, pady=(15, 0))
@@ -460,14 +617,15 @@ def mostrar_splash(app, config):
     loader_fg.pack(side=tk.LEFT)
 
     def animate(w):
-        if w < 440:
+        if w < 440 and splash.winfo_exists():
             loader_fg.configure(width=w)
-            splash.after(15, lambda: animate(w + 5))
+            splash.after(12, lambda: animate(w + 7))
 
     animate(1)
 
     def cerrar_splash():
-        splash.destroy()
+        if splash.winfo_exists():
+            splash.destroy()
         mostrar_login(app)
 
-    app.root.after(2000, cerrar_splash)
+    app.root.after(1200, cerrar_splash)

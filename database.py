@@ -2,6 +2,27 @@ import sqlite3
 import os
 import sys
 import hashlib
+import csv
+import uuid
+
+METODOS_PAGO = [
+    "Efectivo",
+    "Nequi",
+    "Daviplata",
+    "Transferencia",
+    "Datáfono",
+    "Mixto",
+    "Fiado",
+]
+
+METODOS_PAGO_INDIVIDUALES = [
+    "Efectivo",
+    "Nequi",
+    "Daviplata",
+    "Transferencia",
+    "Datáfono",
+]
+
 
 def obtener_ruta_db():
     if getattr(sys, 'frozen', False):
@@ -14,17 +35,24 @@ def obtener_ruta_db():
     else:
         # Script de Python estándar
         base_dir = os.path.dirname(os.path.abspath(__file__))
-    
+
     os.makedirs(base_dir, exist_ok=True)
-    return os.path.join(base_dir, "inventario_barberia.db")
+    nueva_ruta = os.path.join(base_dir, "inventario_pos.db")
+    legacy_ruta = os.path.join(base_dir, "inventario_barberia.db")
+    # Conservar compatibilidad con instalaciones previas si ya tenían la BD antigua
+    if os.path.exists(legacy_ruta) and not os.path.exists(nueva_ruta):
+        return legacy_ruta
+    return nueva_ruta
+
 
 DB_NAME = obtener_ruta_db()
+
 
 def init_db():
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         cursor.execute("PRAGMA foreign_keys = ON;")
-        
+
         # --- TABLAS FASE 1 (EXISTENTES) ---
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS productos (
@@ -66,7 +94,7 @@ def init_db():
                 direccion TEXT,
                 mensaje_ticket TEXT DEFAULT '¡Gracias por su compra!',
                 impresora_ticket TEXT,
-                pais_operacion TEXT DEFAULT 'Otro / Ninguno (Solo local)',
+                pais_operacion TEXT DEFAULT 'Colombia',
                 supabase_url TEXT,
                 supabase_key TEXT,
                 tema TEXT DEFAULT 'System'
@@ -107,7 +135,7 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 nombre TEXT UNIQUE NOT NULL,
                 descripcion TEXT,
-                color_hex TEXT DEFAULT '#E2E8F0',
+                color_hex TEXT DEFAULT '#4F46E5',
                 orden INTEGER DEFAULT 0
             )
         """)
@@ -159,7 +187,6 @@ def init_db():
                 FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
             )
         """)
-        
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS movimientos_inventario (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -208,6 +235,7 @@ def init_db():
                 tipo TEXT NOT NULL, -- 'Ingreso', 'Egreso'
                 monto REAL NOT NULL,
                 descripcion TEXT,
+                metodo_pago TEXT DEFAULT 'Efectivo',
                 fecha TIMESTAMP DEFAULT (datetime('now', 'localtime')),
                 FOREIGN KEY (turno_id) REFERENCES turnos_caja(id) ON DELETE CASCADE
             )
@@ -226,7 +254,8 @@ def init_db():
                 fecha_registro TIMESTAMP DEFAULT (datetime('now', 'localtime'))
             )
         """)
-        # --- TABLAS FASE 6: CITAS (AGENDA) ---
+
+        # --- TABLAS FASE 6: CITAS (LEGACY) ---
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS citas (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -240,7 +269,7 @@ def init_db():
             )
         """)
 
-        # --- TABLAS FASE 7: POS ADVANCED (FIADOS Y COMBOS) ---
+        # --- TABLAS FASE 7: FIADOS Y COMBOS ---
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS cuentas_cobrar (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -249,11 +278,12 @@ def init_db():
                 monto_total REAL NOT NULL,
                 saldo_pendiente REAL NOT NULL,
                 estado TEXT DEFAULT 'Pendiente',
+                cliente_telefono TEXT DEFAULT '',
+                notas TEXT DEFAULT '',
                 fecha_registro TIMESTAMP DEFAULT (datetime('now', 'localtime')),
-                FOREIGN KEY (venta_id) REFERENCES ventas(id)
+                FOREIGN KEY (venta_id) REFERENCES ventas(id) ON DELETE SET NULL
             )
         """)
-        
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS abonos (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -264,36 +294,74 @@ def init_db():
                 FOREIGN KEY (cuenta_id) REFERENCES cuentas_cobrar(id) ON DELETE CASCADE
             )
         """)
-        
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS combos_detalle (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                combo_id INTEGER NOT NULL, -- Hace referencia a productos(id) donde es_combo=1
-                producto_id INTEGER NOT NULL, -- Producto individual físico
+                combo_id INTEGER NOT NULL,
+                producto_id INTEGER NOT NULL,
                 cantidad INTEGER NOT NULL DEFAULT 1,
                 FOREIGN KEY (combo_id) REFERENCES productos(id) ON DELETE CASCADE,
                 FOREIGN KEY (producto_id) REFERENCES productos(id)
             )
         """)
 
+        # --- TABLAS FASE 8: MESAS, BARRA Y DOMICILIOS (ESTANCO / RESTO-BAR) ---
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS mesas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nombre TEXT NOT NULL UNIQUE,
+                tipo TEXT NOT NULL DEFAULT 'Mesa', -- 'Mesa', 'Barra', 'Domicilio'
+                estado TEXT NOT NULL DEFAULT 'Libre', -- 'Libre', 'Ocupada'
+                cliente_nombre TEXT DEFAULT '',
+                cliente_telefono TEXT DEFAULT '',
+                direccion TEXT DEFAULT '',
+                domiciliario TEXT DEFAULT '',
+                costo_domicilio REAL DEFAULT 0.0,
+                mesero TEXT DEFAULT '',
+                fecha_apertura TIMESTAMP,
+                notas TEXT DEFAULT ''
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS mesa_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                mesa_id INTEGER NOT NULL,
+                producto_id INTEGER NOT NULL,
+                codigo TEXT DEFAULT '',
+                nombre TEXT NOT NULL,
+                precio REAL NOT NULL,
+                cantidad INTEGER NOT NULL DEFAULT 1,
+                nota TEXT DEFAULT '',
+                impreso_comanda INTEGER DEFAULT 0,
+                fecha_agregado TIMESTAMP DEFAULT (datetime('now', 'localtime')),
+                FOREIGN KEY (mesa_id) REFERENCES mesas(id) ON DELETE CASCADE,
+                FOREIGN KEY (producto_id) REFERENCES productos(id)
+            )
+        """)
+
         # --- MIGRACIONES (ALTER TABLE PARA TABLAS EXISTENTES) ---
-        
-        # Migraciones Configuracion
         columnas_config = [
             ("impresora_ticket", "TEXT"),
-            ("pais_operacion", "TEXT DEFAULT 'Otro / Ninguno (Solo local)'"),
+            ("pais_operacion", "TEXT DEFAULT 'Colombia'"),
             ("supabase_url", "TEXT"),
-            ("supabase_key", "TEXT")
+            ("supabase_key", "TEXT"),
+            ("tema", "TEXT DEFAULT 'System'"),
+            ("whatsapp_dueno", "TEXT DEFAULT ''"),
+            ("propina_porcentaje", "REAL DEFAULT 10.0"),
+            ("tipo_negocio", "TEXT DEFAULT 'Estanco / Resto-bar'"),
         ]
         for col_name, col_type in columnas_config:
             try:
                 cursor.execute(f"ALTER TABLE configuracion ADD COLUMN {col_name} {col_type};")
             except sqlite3.OperationalError:
                 pass
-        
+
         columnas_productos = [
             ("imagen_ruta", "TEXT"),
-            ("es_combo", "INTEGER DEFAULT 0")
+            ("es_combo", "INTEGER DEFAULT 0"),
+            ("proveedor_id", "INTEGER"),
+            ("unidad_medida", "TEXT DEFAULT 'Unidad'"),
+            ("margen_utilidad", "REAL DEFAULT 0.0"),
         ]
         for col_name, col_type in columnas_productos:
             try:
@@ -301,19 +369,26 @@ def init_db():
             except sqlite3.OperationalError:
                 pass
 
-        # Migraciones Ventas
         columnas_ventas = [
-            ("cliente_nombre", "TEXT"), 
-            ("cliente_identificacion", "TEXT"), 
-            ("impuestos", "REAL DEFAULT 0.0"), 
-            ("codigo_fiscal", "TEXT"), 
+            ("cliente_nombre", "TEXT"),
+            ("cliente_identificacion", "TEXT"),
+            ("impuestos", "REAL DEFAULT 0.0"),
+            ("codigo_fiscal", "TEXT"),
             ("fiscal_qr_url", "TEXT"),
             ("descuento", "REAL DEFAULT 0.0"),
             ("propina", "REAL DEFAULT 0.0"),
             ("es_cortesia", "INTEGER DEFAULT 0"),
             ("autorizado_por", "TEXT"),
             ("sincronizado", "INTEGER DEFAULT 0"),
-            ("turno_id", "INTEGER")
+            ("turno_id", "INTEGER"),
+            ("mesa_nombre", "TEXT DEFAULT ''"),
+            ("tipo_servicio", "TEXT DEFAULT 'Mostrador'"),
+            ("domiciliario", "TEXT DEFAULT ''"),
+            ("valor_domicilio", "REAL DEFAULT 0.0"),
+            ("monto_recibido", "REAL DEFAULT 0.0"),
+            ("cambio", "REAL DEFAULT 0.0"),
+            ("ticket_grupo", "TEXT DEFAULT ''"),
+            ("usuario_id", "INTEGER"),
         ]
         for col_name, col_type in columnas_ventas:
             try:
@@ -321,29 +396,24 @@ def init_db():
             except sqlite3.OperationalError:
                 pass
 
-        # Migraciones Productos
-        columnas_productos = [
-            ("proveedor_id", "INTEGER"),
-            ("unidad_medida", "TEXT DEFAULT 'Unidad'"),
-            ("margen_utilidad", "REAL DEFAULT 0.0")
-        ]
-        for col_name, col_type in columnas_productos:
+        for col_name, col_type in [("permisos", "TEXT"), ("nombre", "TEXT")]:
             try:
-                cursor.execute(f"ALTER TABLE productos ADD COLUMN {col_name} {col_type};")
+                cursor.execute(f"ALTER TABLE usuarios ADD COLUMN {col_name} {col_type};")
             except sqlite3.OperationalError:
                 pass
 
-        # Migraciones Usuarios
         try:
-            cursor.execute("ALTER TABLE usuarios ADD COLUMN permisos TEXT;")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            cursor.execute("ALTER TABLE usuarios ADD COLUMN nombre TEXT;")
+            cursor.execute("ALTER TABLE movimientos_caja ADD COLUMN metodo_pago TEXT DEFAULT 'Efectivo';")
         except sqlite3.OperationalError:
             pass
 
-        # Forzar resincronización de ventas de una sola vez para poblar el nuevo proyecto de Supabase
+        for col_name, col_type in [("cliente_telefono", "TEXT DEFAULT ''"), ("notas", "TEXT DEFAULT ''")]:
+            try:
+                cursor.execute(f"ALTER TABLE cuentas_cobrar ADD COLUMN {col_name} {col_type};")
+            except sqlite3.OperationalError:
+                pass
+
+        # Migraciones de una sola vez
         try:
             cursor.execute("ALTER TABLE configuracion ADD COLUMN resync_ventas_114 INTEGER DEFAULT 0;")
             cursor.execute("UPDATE ventas SET sincronizado = 0;")
@@ -351,10 +421,8 @@ def init_db():
         except sqlite3.OperationalError:
             pass
 
-        # Forzar inicialización de Kardex para productos existentes (una sola vez)
         try:
             cursor.execute("ALTER TABLE configuracion ADD COLUMN resync_kardex_118 INTEGER DEFAULT 0;")
-            # Si se agrega la columna con éxito, poblamos movimientos_inventario con el stock actual
             cursor.execute("""
                 INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, motivo, stock_anterior, stock_nuevo)
                 SELECT id, 'Entrada', stock, 'Inventario Inicial (Migración)', 0, stock
@@ -364,104 +432,166 @@ def init_db():
         except sqlite3.OperationalError:
             pass
 
-        conn.commit()
+        # Asegurar caja principal por defecto
+        cursor.execute("INSERT OR IGNORE INTO cajas (id, nombre, ubicacion) VALUES (1, 'Caja Principal', 'Mostrador')")
 
+        # Sembrar mesas y puestos de barra por defecto solo si la tabla está vacía
+        cursor.execute("SELECT COUNT(*) FROM mesas")
+        if cursor.fetchone()[0] == 0:
+            mesas_default = [(f"Mesa {i}", "Mesa") for i in range(1, 9)] + [(f"Barra {i}", "Barra") for i in range(1, 4)]
+            cursor.executemany("INSERT OR IGNORE INTO mesas (nombre, tipo) VALUES (?, ?)", mesas_default)
+
+        conn.commit()
 
 
 def reiniciar_base_datos():
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         cursor.execute("PRAGMA foreign_keys = OFF;")
-        cursor.execute("DROP TABLE IF EXISTS ventas;")
-        cursor.execute("DROP TABLE IF EXISTS productos;")
-        # NO borrar la tabla configuracion para conservar los datos del negocio
+        tablas_limpiar = [
+            "mesa_items",
+            "mesas",
+            "ventas_pagos",
+            "notas_producto",
+            "abonos",
+            "cuentas_cobrar",
+            "combos_detalle",
+            "compras_detalle",
+            "compras",
+            "mermas",
+            "movimientos_inventario",
+            "movimientos_caja",
+            "turnos_caja",
+            "ventas",
+            "productos",
+            "categorias",
+            "proveedores",
+            "clientes",
+        ]
+        for tabla in tablas_limpiar:
+            cursor.execute(f"DROP TABLE IF EXISTS {tabla};")
         conn.commit()
     init_db()
 
-def obtener_productos(filtro=""):
+
+# ==========================================
+# PRODUCTOS, COMBOS Y CATEGORÍAS
+# ==========================================
+
+def obtener_productos(filtro="", categoria=None):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
+        condiciones = []
+        params = []
         if filtro:
-            cursor.execute("""
-                SELECT id, codigo, nombre, categoria, precio_costo, precio_venta, stock, stock_minimo, margen_utilidad, unidad_medida
-                FROM productos 
-                WHERE codigo LIKE ? OR nombre LIKE ?
-                ORDER BY nombre
-            """, (f"%{filtro}%", f"%{filtro}%"))
-        else:
-            cursor.execute("""
-                SELECT id, codigo, nombre, categoria, precio_costo, precio_venta, stock, stock_minimo, margen_utilidad, unidad_medida
-                FROM productos 
-                ORDER BY nombre
-            """)
+            condiciones.append("(codigo LIKE ? OR nombre LIKE ? OR COALESCE(categoria, '') LIKE ?)")
+            q = f"%{filtro}%"
+            params.extend([q, q, q])
+        if categoria and categoria != "Todas":
+            condiciones.append("categoria = ?")
+            params.append(categoria)
+
+        where_sql = f"WHERE {' AND '.join(condiciones)}" if condiciones else ""
+        cursor.execute(f"""
+            SELECT id, codigo, nombre, categoria, precio_costo, precio_venta,
+                   stock, stock_minimo, margen_utilidad, unidad_medida, COALESCE(es_combo, 0)
+            FROM productos
+            {where_sql}
+            ORDER BY nombre
+        """, params)
         return cursor.fetchall()
 
-def insertar_producto(codigo, nombre, categoria, costo, venta, stock, min_stock, img_ruta, unidad_medida="Unidad", proveedor_id=None):
+
+def obtener_productos_rapidos(categoria=None, limite=30):
+    """Devuelve productos ordenados por volumen de ventas (ideal para botonera rápida del POS)."""
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        params = []
+        where_sql = ""
+        if categoria and categoria not in ("Todas", "⭐ Populares"):
+            where_sql = "WHERE p.categoria = ?"
+            params.append(categoria)
+
+        params.append(limite)
+        cursor.execute(f"""
+            SELECT p.id, p.codigo, p.nombre, COALESCE(p.categoria, ''), p.precio_venta,
+                   p.stock, COALESCE(p.es_combo, 0), COALESCE(SUM(v.cantidad), 0) AS vendidos
+            FROM productos p
+            LEFT JOIN ventas v ON v.producto_id = p.id
+            {where_sql}
+            GROUP BY p.id
+            ORDER BY vendidos DESC, p.nombre ASC
+            LIMIT ?
+        """, params)
+        return cursor.fetchall()
+
+
+def insertar_producto(codigo, nombre, categoria, costo, venta, stock, min_stock, img_ruta, unidad_medida="Unidad", proveedor_id=None, usuario_id=1):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
+            margen = ((venta - costo) / costo * 100) if costo > 0 else 0
             cursor.execute("""
-                INSERT INTO productos (codigo, nombre, categoria, precio_costo, precio_venta, stock, stock_minimo, imagen_ruta, unidad_medida, proveedor_id, margen_utilidad) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (codigo, nombre, categoria, costo, venta, stock, min_stock, img_ruta, unidad_medida, proveedor_id, ((venta-costo)/costo*100) if costo>0 else 0))
-            
+                INSERT INTO productos (codigo, nombre, categoria, precio_costo, precio_venta, stock, stock_minimo, imagen_ruta, unidad_medida, proveedor_id, margen_utilidad, es_combo)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            """, (codigo, nombre, categoria, costo, venta, stock, min_stock, img_ruta, unidad_medida, proveedor_id, margen))
+
             p_id = cursor.lastrowid
-            # Registrar inventario inicial en el Kardex
-            registrar_movimiento_inventario(cursor, p_id, 'Entrada', stock, 'Inventario Inicial', 0, stock)
-            
+            registrar_movimiento_inventario(cursor, p_id, 'Entrada', stock, 'Inventario Inicial', 0, stock, usuario_id)
+
             conn.commit()
             return True
         except sqlite3.IntegrityError:
             return False
 
+
 def obtener_producto_por_id(producto_id):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT id, codigo, nombre, categoria, precio_costo, precio_venta, 
-                   stock, stock_minimo, imagen_ruta, unidad_medida, proveedor_id, margen_utilidad
+            SELECT id, codigo, nombre, categoria, precio_costo, precio_venta,
+                   stock, stock_minimo, imagen_ruta, unidad_medida, proveedor_id, margen_utilidad, COALESCE(es_combo, 0)
             FROM productos WHERE id = ?
         """, (producto_id,))
         return cursor.fetchone()
 
-def actualizar_producto_completo(p_id, codigo, nombre, categoria, costo, venta, stock, min_stock, img_ruta, unidad_medida="Unidad", proveedor_id=None):
+
+def actualizar_producto_completo(p_id, codigo, nombre, categoria, costo, venta, stock, min_stock, img_ruta, unidad_medida="Unidad", proveedor_id=None, usuario_id=1):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
-            # Obtener stock anterior
             cursor.execute("SELECT stock FROM productos WHERE id = ?", (p_id,))
             res = cursor.fetchone()
             stock_anterior = res[0] if res else 0
-            
-            margen = ((venta-costo)/costo*100) if costo>0 else 0
+
+            margen = ((venta - costo) / costo * 100) if costo > 0 else 0
             if img_ruta is not None:
                 cursor.execute("""
-                    UPDATE productos 
-                    SET codigo=?, nombre=?, categoria=?, precio_costo=?, precio_venta=?, 
+                    UPDATE productos
+                    SET codigo=?, nombre=?, categoria=?, precio_costo=?, precio_venta=?,
                         stock=?, stock_minimo=?, imagen_ruta=?, unidad_medida=?, proveedor_id=?, margen_utilidad=?
                     WHERE id=?
                 """, (codigo, nombre, categoria, costo, venta, stock, min_stock, img_ruta, unidad_medida, proveedor_id, margen, p_id))
             else:
-                # No actualizar imagen si es None
                 cursor.execute("""
-                    UPDATE productos 
-                    SET codigo=?, nombre=?, categoria=?, precio_costo=?, precio_venta=?, 
+                    UPDATE productos
+                    SET codigo=?, nombre=?, categoria=?, precio_costo=?, precio_venta=?,
                         stock=?, stock_minimo=?, unidad_medida=?, proveedor_id=?, margen_utilidad=?
                     WHERE id=?
                 """, (codigo, nombre, categoria, costo, venta, stock, min_stock, unidad_medida, proveedor_id, margen, p_id))
-            
-            # Si el stock cambió, registrar en el Kardex
+
             if stock != stock_anterior:
                 diff = stock - stock_anterior
                 tipo_mov = 'Entrada' if diff >= 0 else 'Salida'
-                registrar_movimiento_inventario(cursor, p_id, tipo_mov, diff, 'Ajuste Manual', stock_anterior, stock)
-                
+                registrar_movimiento_inventario(cursor, p_id, tipo_mov, diff, 'Ajuste Manual', stock_anterior, stock, usuario_id)
+
             conn.commit()
             return True, "Producto actualizado correctamente."
         except sqlite3.IntegrityError:
             return False, "La Referencia/Código ya existe en otro producto."
 
-def modificar_stock(producto_id, cantidad):
+
+def modificar_stock(producto_id, cantidad, usuario_id=1, motivo="Ajuste Manual"):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT stock FROM productos WHERE id = ?", (producto_id,))
@@ -470,132 +600,742 @@ def modificar_stock(producto_id, cantidad):
             stock_anterior = res[0]
             stock_nuevo = max(0, stock_anterior + cantidad)
             diff = stock_nuevo - stock_anterior
-            
+
             cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (stock_nuevo, producto_id))
-            
+
             tipo_mov = 'Entrada' if diff >= 0 else 'Salida'
-            registrar_movimiento_inventario(cursor, producto_id, tipo_mov, diff, 'Ajuste Manual', stock_anterior, stock_nuevo)
-            
+            registrar_movimiento_inventario(cursor, producto_id, tipo_mov, diff, motivo, stock_anterior, stock_nuevo, usuario_id)
+
         conn.commit()
 
-def registrar_venta(producto_id, cantidad, precio_unitario, metodo_pago, cliente_nombre="", cliente_identificacion="", impuestos=0.0, codigo_fiscal="", fiscal_qr_url=""):
+
+def crear_combo(nombre, precio_venta, componentes, categoria="Combos", codigo=None):
+    """
+    Crea un combo con cantidades personalizadas por componente y calcula su costo real automáticamente.
+    componentes: lista de tuplas/dicts [{"producto_id": int, "cantidad": int}, ...]
+    """
+    if not nombre or not componentes:
+        return False, "Nombre y al menos un componente son obligatorios."
+
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
-            # Verificar stock disponible y capturar precio de costo actual
-            cursor.execute("SELECT stock, precio_costo FROM productos WHERE id = ?", (producto_id,))
-            res = cursor.fetchone()
-            if not res:
-                return False, "Producto no encontrado."
-            stock_actual = res[0]
-            precio_costo_actual = res[1]
-            
-            if stock_actual < cantidad:
-                return False, f"Stock insuficiente. Disponible: {stock_actual}"
-            
-            total = cantidad * precio_unitario
-            # Registrar en tabla ventas con el costo y campos fiscales
+            costo_total = 0.0
+            for comp in componentes:
+                pid = int(comp["producto_id"])
+                cant = int(comp["cantidad"])
+                if cant <= 0:
+                    continue
+                cursor.execute("SELECT precio_costo FROM productos WHERE id = ?", (pid,))
+                r = cursor.fetchone()
+                if r:
+                    costo_total += float(r[0]) * cant
+
+            margen = ((precio_venta - costo_total) / costo_total * 100) if costo_total > 0 else 0.0
+            cod = (codigo or "").strip() or f"CMB-{uuid.uuid4().hex[:6].upper()}"
+
+            # Asegurar que la categoría Combos exista
+            cursor.execute("INSERT OR IGNORE INTO categorias (nombre, descripcion, color_hex) VALUES (?, 'Combos y promociones', '#10B981')", (categoria,))
+
             cursor.execute("""
-                INSERT INTO ventas (producto_id, cantidad, precio_unitario, precio_costo_unitario, total, metodo_pago, cliente_nombre, cliente_identificacion, impuestos, codigo_fiscal, fiscal_qr_url)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (producto_id, cantidad, precio_unitario, precio_costo_actual, total, metodo_pago, cliente_nombre, cliente_identificacion, impuestos, codigo_fiscal, fiscal_qr_url))
-            
-            # Descontar stock
-            cursor.execute("""
-                UPDATE productos 
-                SET stock = stock - ? 
-                WHERE id = ?
-            """, (cantidad, producto_id))
-            
-            # Registrar salida en el Kardex
-            registrar_movimiento_inventario(cursor, producto_id, 'Salida', -cantidad, 'Venta', stock_actual, stock_actual - cantidad)
-            
+                INSERT INTO productos (codigo, nombre, categoria, precio_costo, precio_venta, stock, stock_minimo, unidad_medida, margen_utilidad, es_combo)
+                VALUES (?, ?, ?, ?, ?, 9999, 0, 'Combo', ?, 1)
+            """, (cod, nombre.strip(), categoria, costo_total, precio_venta, margen))
+            combo_id = cursor.lastrowid
+
+            for comp in componentes:
+                pid = int(comp["producto_id"])
+                cant = int(comp["cantidad"])
+                if cant > 0:
+                    cursor.execute(
+                        "INSERT INTO combos_detalle (combo_id, producto_id, cantidad) VALUES (?, ?, ?)",
+                        (combo_id, pid, cant)
+                    )
+
             conn.commit()
-            return True, "Venta registrada exitosamente."
+            return True, f"Combo '{nombre}' creado con costo calculado de ${costo_total:,.0f}."
+        except sqlite3.IntegrityError:
+            return False, "Ya existe un producto con ese código."
         except Exception as e:
             conn.rollback()
-            return False, f"Error: {str(e)}"
+            return False, f"Error al crear combo: {str(e)}"
+
+
+def obtener_componentes_combo(combo_id):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT cd.producto_id, p.nombre, cd.cantidad, p.stock, p.precio_costo
+            FROM combos_detalle cd
+            JOIN productos p ON cd.producto_id = p.id
+            WHERE cd.combo_id = ?
+        """, (combo_id,))
+        return cursor.fetchall()
+
+
+def obtener_stock_disponible_producto(producto_id, cursor=None):
+    """Devuelve el stock real vendible: para combos calcula cuántos combos completos alcanzan con sus componentes."""
+    own_conn = None
+    if cursor is None:
+        own_conn = sqlite3.connect(DB_NAME)
+        cursor = own_conn.cursor()
+    try:
+        cursor.execute("SELECT stock, COALESCE(es_combo, 0) FROM productos WHERE id = ?", (producto_id,))
+        res = cursor.fetchone()
+        if not res:
+            return 0
+        stock, es_combo = res
+        if es_combo == 1:
+            cursor.execute("""
+                SELECT cd.cantidad, p.stock
+                FROM combos_detalle cd
+                JOIN productos p ON cd.producto_id = p.id
+                WHERE cd.combo_id = ?
+            """, (producto_id,))
+            comps = cursor.fetchall()
+            if not comps:
+                return stock
+            disponibles = min((comp_stock // req_cant) for req_cant, comp_stock in comps if req_cant > 0)
+            return max(0, int(disponibles))
+        return int(stock)
+    finally:
+        if own_conn is not None:
+            own_conn.close()
+
+
+def obtener_categorias():
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, nombre, descripcion, color_hex, orden FROM categorias ORDER BY orden, nombre")
+        return cursor.fetchall()
+
+
+def insertar_categoria(nombre, descripcion="", color_hex="#4F46E5", orden=0):
+    if isinstance(color_hex, (tuple, list)):
+        color_hex = color_hex[0]
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        try:
+            cursor.execute(
+                "INSERT INTO categorias (nombre, descripcion, color_hex, orden) VALUES (?, ?, ?, ?)",
+                (nombre.strip(), descripcion.strip(), color_hex, orden),
+            )
+            conn.commit()
+            return True, "Categoría agregada exitosamente."
+        except sqlite3.IntegrityError:
+            return False, "Ya existe una categoría con ese nombre."
+
+
+def eliminar_categoria(categoria_id):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        try:
+            cursor.execute("DELETE FROM categorias WHERE id = ?", (categoria_id,))
+            conn.commit()
+            return True, "Categoría eliminada."
+        except Exception as e:
+            return False, f"Error al eliminar categoría: {str(e)}"
+
+
+def cargar_plantilla_estanco_bar():
+    """Carga categorías y catálogo base realista para Estanco / Licorera / Resto-bar en Colombia."""
+    categorias_base = [
+        ("Cervezas", "Cervezas nacionales e importadas", "#F59E0B", 1),
+        ("Aguardiente y Ron", "Botellas, medias y litros", "#10B981", 2),
+        ("Whisky y Licores", "Whisky, tequila, vodka, ginebra", "#8B5CF6", 3),
+        ("Cocteles y Tragos", "Coctelería y shots de barra", "#EC4899", 4),
+        ("Bebidas y Hielo", "Aguas, gaseosas, sodas, energizantes y hielo", "#0EA5E9", 5),
+        ("Mecato y Cigarrillos", "Pasabocas, dulces y cigarrillos", "#6366F1", 6),
+        ("Comida y Picadas", "Picadas, alitas, hamburguesas y cocina", "#EF4444", 7),
+        ("Combos", "Cubetas y promociones armadas", "#14B8A6", 8),
+    ]
+
+    productos_base = [
+        # (codigo, nombre, categoria, costo, venta, stock, min_stock, unidad)
+        ("CER-AGU-330", "Águila Original 330ml", "Cervezas", 2800, 5000, 60, 12, "Unidad"),
+        ("CER-AGL-330", "Águila Light 330ml", "Cervezas", 2800, 5000, 60, 12, "Unidad"),
+        ("CER-POK-330", "Poker 330ml", "Cervezas", 2700, 5000, 60, 12, "Unidad"),
+        ("CER-CLB-330", "Club Colombia Dorada 330ml", "Cervezas", 3400, 6500, 48, 12, "Unidad"),
+        ("CER-COR-355", "Corona Extra 355ml", "Cervezas", 4800, 9500, 36, 10, "Unidad"),
+        ("LIC-AGA-375", "Aguardiente Antioqueño Media 375ml", "Aguardiente y Ron", 22000, 42000, 15, 4, "Unidad"),
+        ("LIC-AGA-750", "Aguardiente Antioqueño Botella 750ml", "Aguardiente y Ron", 42000, 78000, 12, 3, "Unidad"),
+        ("LIC-AMA-750", "Aguardiente Amarillo Manzanares 750ml", "Aguardiente y Ron", 44000, 82000, 12, 3, "Unidad"),
+        ("LIC-RVC-375", "Ron Viejo de Caldas Media 375ml", "Aguardiente y Ron", 25000, 48000, 15, 4, "Unidad"),
+        ("LIC-RVC-750", "Ron Viejo de Caldas Botella 750ml", "Aguardiente y Ron", 48000, 90000, 10, 3, "Unidad"),
+        ("WHK-OP-750", "Old Parr 12 Años 750ml", "Whisky y Licores", 125000, 210000, 6, 2, "Unidad"),
+        ("WHK-BP-750", "Buchanan's 12 Años 750ml", "Whisky y Licores", 135000, 225000, 6, 2, "Unidad"),
+        ("COC-MIC-01", "Michelada Clásica (Limón y Sal)", "Cocteles y Tragos", 4000, 10000, 50, 5, "Unidad"),
+        ("COC-MOJ-01", "Mojito Tradicional", "Cocteles y Tragos", 7500, 22000, 40, 5, "Unidad"),
+        ("COC-SHT-01", "Shot Tequila / Aguardiente", "Cocteles y Tragos", 3000, 9000, 80, 10, "Unidad"),
+        ("BEB-AGU-600", "Agua Cristal 600ml", "Bebidas y Hielo", 1200, 3500, 48, 12, "Unidad"),
+        ("BEB-SOD-300", "Bretaña / Soda 300ml", "Bebidas y Hielo", 1800, 4500, 48, 12, "Unidad"),
+        ("BEB-COC-15", "Coca-Cola 1.5L", "Bebidas y Hielo", 4500, 9000, 24, 6, "Unidad"),
+        ("BEB-RED-250", "Red Bull 250ml", "Bebidas y Hielo", 6200, 12000, 24, 6, "Unidad"),
+        ("BEB-HIE-01", "Bolsa de Hielo", "Bebidas y Hielo", 2000, 5000, 30, 8, "Unidad"),
+        ("MEC-PAP-01", "Papas Margarita Grandes", "Mecato y Cigarrillos", 3200, 6000, 30, 8, "Unidad"),
+        ("MEC-MAN-01", "Maní La Especial", "Mecato y Cigarrillos", 2200, 4500, 30, 8, "Unidad"),
+        ("CIG-MAR-10", "Cigarrillos Cajetilla x10", "Mecato y Cigarrillos", 6500, 9500, 20, 5, "Unidad"),
+        ("COM-PIC-01", "Picada Mixta (2-3 personas)", "Comida y Picadas", 22000, 48000, 25, 3, "Unidad"),
+        ("COM-ALI-08", "Alitas BBQ x8 + Papas", "Comida y Picadas", 14000, 32000, 25, 3, "Unidad"),
+    ]
+
+    insertados = 0
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        for nombre, desc, color, orden in categorias_base:
+            cursor.execute(
+                "INSERT OR IGNORE INTO categorias (nombre, descripcion, color_hex, orden) VALUES (?, ?, ?, ?)",
+                (nombre, desc, color, orden),
+            )
+
+        codigos_ids = {}
+        for cod, nom, cat, costo, venta, stock, min_s, uni in productos_base:
+            cursor.execute("SELECT id FROM productos WHERE codigo = ?", (cod,))
+            existe = cursor.fetchone()
+            if existe:
+                codigos_ids[cod] = existe[0]
+                continue
+            margen = ((venta - costo) / costo * 100) if costo > 0 else 0
+            cursor.execute("""
+                INSERT INTO productos (codigo, nombre, categoria, precio_costo, precio_venta, stock, stock_minimo, imagen_ruta, unidad_medida, margen_utilidad, es_combo)
+                VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0)
+            """, (cod, nom, cat, costo, venta, stock, min_s, uni, margen))
+            pid = cursor.lastrowid
+            codigos_ids[cod] = pid
+            registrar_movimiento_inventario(cursor, pid, 'Entrada', stock, 'Plantilla Inicial Estanco/Bar', 0, stock, 1)
+            insertados += 1
+        conn.commit()
+
+    # Crear 2 combos de ejemplo si aún no existen
+    combos_ejemplo = [
+        ("CMB-CUB-POK6", "Cubeta x6 Poker", 27000, [("CER-POK-330", 6)]),
+        ("CMB-AGU-BOT", "Combo Botella Antioqueño + 2 Sodas + Hielo", 88000, [("LIC-AGA-750", 1), ("BEB-SOD-300", 2), ("BEB-HIE-01", 1)]),
+    ]
+    for cod_c, nom_c, prec_c, comps_cod in combos_ejemplo:
+        with sqlite3.connect(DB_NAME) as conn:
+            c = conn.cursor()
+            c.execute("SELECT id FROM productos WHERE codigo = ?", (cod_c,))
+            if c.fetchone():
+                continue
+        comps = [{"producto_id": codigos_ids[cc], "cantidad": qty} for cc, qty in comps_cod if cc in codigos_ids]
+        if comps:
+            ok, _ = crear_combo(nom_c, prec_c, comps, categoria="Combos", codigo=cod_c)
+            if ok:
+                insertados += 1
+
+    return True, f"Plantilla Estanco / Resto-bar cargada ({insertados} productos/combos nuevos agregados)."
+
+
+def importar_productos_csv(ruta_csv, usuario_id=1):
+    """
+    Importa o actualiza productos desde CSV (separado por ';' o ',').
+    Columnas esperadas (encabezado flexible): codigo, nombre, categoria, costo, venta, stock, stock_minimo, unidad
+    """
+    contenido = None
+    for enc in ("utf-8-sig", "utf-8", "latin-1"):
+        try:
+            with open(ruta_csv, "r", encoding=enc) as f:
+                contenido = f.read()
+            break
+        except UnicodeDecodeError:
+            continue
+    if contenido is None:
+        return False, "No se pudo leer la codificación del archivo CSV."
+
+    lineas = [l for l in contenido.splitlines() if l.strip()]
+    if len(lineas) < 2:
+        return False, "El archivo CSV no tiene filas de datos."
+
+    delim = ";" if lineas[0].count(";") >= lineas[0].count(",") else ","
+    reader = csv.DictReader(lineas, delimiter=delim)
+
+    def _get(row, keys, default=""):
+        for k in row.keys():
+            if not k:
+                continue
+            kl = k.strip().lower()
+            if kl in keys:
+                return (row[k] or "").strip()
+        return default
+
+    def _num(val, default=0.0):
+        try:
+            cleaned = str(val).replace("$", "").replace(" ", "").replace(",", "")
+            return float(cleaned) if cleaned else default
+        except ValueError:
+            return default
+
+    creados = 0
+    actualizados = 0
+    omitidos = 0
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        for row in reader:
+            codigo = _get(row, {"codigo", "código", "referencia", "ref", "sku"})
+            nombre = _get(row, {"nombre", "producto", "descripcion", "descripción"})
+            if not nombre:
+                omitidos += 1
+                continue
+            if not codigo:
+                codigo = f"IMP-{uuid.uuid4().hex[:6].upper()}"
+            categoria = _get(row, {"categoria", "categoría", "linea", "línea"}, "")
+            costo = _num(_get(row, {"costo", "precio_costo", "precio costo"}, "0"), 0.0)
+            venta = _num(_get(row, {"venta", "precio", "precio_venta", "precio venta"}, "0"), 0.0)
+            stock = int(_num(_get(row, {"stock", "cantidad", "existencia"}, "0"), 0))
+            min_stock = int(_num(_get(row, {"stock_minimo", "minimo", "mínimo", "stock minimo"}, "3"), 3))
+            unidad = _get(row, {"unidad", "unidad_medida", "medida"}, "Unidad") or "Unidad"
+
+            if categoria:
+                cursor.execute("INSERT OR IGNORE INTO categorias (nombre) VALUES (?)", (categoria,))
+
+            cursor.execute("SELECT id, stock FROM productos WHERE codigo = ?", (codigo,))
+            existente = cursor.fetchone()
+            margen = ((venta - costo) / costo * 100) if costo > 0 else 0.0
+
+            if existente:
+                pid, stock_ant = existente
+                cursor.execute("""
+                    UPDATE productos
+                    SET nombre=?, categoria=?, precio_costo=?, precio_venta=?, stock=?, stock_minimo=?, unidad_medida=?, margen_utilidad=?
+                    WHERE id=?
+                """, (nombre, categoria, costo, venta, stock, min_stock, unidad, margen, pid))
+                if stock != stock_ant:
+                    diff = stock - stock_ant
+                    registrar_movimiento_inventario(cursor, pid, 'Entrada' if diff >= 0 else 'Salida', diff, 'Importación CSV', stock_ant, stock, usuario_id)
+                actualizados += 1
+            else:
+                cursor.execute("""
+                    INSERT INTO productos (codigo, nombre, categoria, precio_costo, precio_venta, stock, stock_minimo, imagen_ruta, unidad_medida, margen_utilidad, es_combo)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0)
+                """, (codigo, nombre, categoria, costo, venta, stock, min_stock, unidad, margen))
+                pid = cursor.lastrowid
+                registrar_movimiento_inventario(cursor, pid, 'Entrada', stock, 'Importación CSV', 0, stock, usuario_id)
+                creados += 1
+        conn.commit()
+
+    return True, f"Importación completada: {creados} creados, {actualizados} actualizados, {omitidos} omitidos."
+
+
+# ==========================================
+# PROCESAMIENTO UNIFICADO DE VENTAS
+# ==========================================
+
+def procesar_venta_carrito(
+    carrito,
+    metodo_pago,
+    descuento=0.0,
+    propina=0.0,
+    pagos_mixtos=None,
+    cliente_nombre="",
+    cliente_identificacion="",
+    cliente_telefono="",
+    impuestos_total=0.0,
+    codigo_fiscal="",
+    fiscal_qr_url="",
+    es_cortesia=0,
+    autorizado_por="",
+    mesa_nombre="",
+    tipo_servicio="Mostrador",
+    domiciliario="",
+    valor_domicilio=0.0,
+    monto_recibido=0.0,
+    cambio=0.0,
+    usuario_id=1,
+):
+    """
+    Registra atómicamente un carrito completo (mostrador, mesa o domicilio).
+    Descuenta inventario (incluyendo componentes de combos), guarda pagos mixtos, notas,
+    fiados y registra Kardex.
+    Retorna (exito: bool, mensaje_o_error: str, resultado: dict).
+    """
+    if not carrito:
+        return False, "El carrito está vacío.", {}
+
+    pagos_mixtos = pagos_mixtos or []
+    ticket_grupo = uuid.uuid4().hex[:10].upper()
+
+    subtotal_bruto = sum(float(it["precio"]) * int(it["cantidad"]) for it in carrito)
+    descuento = max(0.0, float(descuento or 0.0))
+    propina = max(0.0, float(propina or 0.0))
+    valor_domicilio = max(0.0, float(valor_domicilio or 0.0))
+    total_cobrado = max(0.0, subtotal_bruto - descuento) + propina + valor_domicilio
+
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        try:
+            # 1. Validar stock acumulado (incluyendo múltiples líneas y componentes de combos)
+            requerido_fisico = {}  # producto_id -> cantidad total requerida
+            nombres_prod = {}
+            info_items = []
+
+            for item in carrito:
+                pid = int(item["id"])
+                cant = int(item["cantidad"])
+                cursor.execute("SELECT nombre, stock, precio_costo, COALESCE(es_combo, 0) FROM productos WHERE id = ?", (pid,))
+                res = cursor.fetchone()
+                if not res:
+                    return False, f"Producto '{item.get('nombre', pid)}' no encontrado.", {}
+                p_nom, p_stock, p_costo, es_combo = res
+                nombres_prod[pid] = p_nom
+
+                if es_combo == 1:
+                    cursor.execute("""
+                        SELECT cd.producto_id, cd.cantidad, p.nombre, p.stock
+                        FROM combos_detalle cd
+                        JOIN productos p ON cd.producto_id = p.id
+                        WHERE cd.combo_id = ?
+                    """, (pid,))
+                    comps = cursor.fetchall()
+                    if not comps:
+                        requerido_fisico[pid] = requerido_fisico.get(pid, 0) + cant
+                    else:
+                        for cid, c_cant, c_nom, _c_stock in comps:
+                            nombres_prod[cid] = c_nom
+                            requerido_fisico[cid] = requerido_fisico.get(cid, 0) + (c_cant * cant)
+                else:
+                    requerido_fisico[pid] = requerido_fisico.get(pid, 0) + cant
+
+                info_items.append((item, p_costo, es_combo))
+
+            # Verificar stock de todos los productos físicos requeridos
+            for fid, req_cant in requerido_fisico.items():
+                cursor.execute("SELECT stock FROM productos WHERE id = ?", (fid,))
+                r_st = cursor.fetchone()
+                disponible = r_st[0] if r_st else 0
+                if disponible < req_cant:
+                    return False, f"Stock insuficiente para '{nombres_prod.get(fid, fid)}'. Disponible: {disponible}, requerido: {req_cant}.", {}
+
+            # 2. Obtener turno de caja abierto
+            cursor.execute("SELECT id FROM turnos_caja WHERE estado = 'Abierto' ORDER BY id DESC LIMIT 1")
+            res_turno = cursor.fetchone()
+            turno_id_val = res_turno[0] if res_turno else None
+
+            # 3. Insertar ventas por ítem con reparto exacto de descuento, propina e impuestos
+            venta_ids = []
+            num_items = len(info_items)
+
+            for idx, (item, precio_costo_actual, es_combo) in enumerate(info_items):
+                linea_bruta = float(item["precio"]) * int(item["cantidad"])
+                if subtotal_bruto > 0:
+                    proporcion = linea_bruta / subtotal_bruto
+                else:
+                    proporcion = 1.0 / num_items
+
+                desc_item = descuento * proporcion
+                prop_item = propina * proporcion
+                dom_item = valor_domicilio if idx == 0 else 0.0
+                imp_item = float(impuestos_total or 0.0) * proporcion
+                total_linea = max(0.0, linea_bruta - desc_item) + prop_item + dom_item
+
+                cursor.execute("""
+                    INSERT INTO ventas (
+                        producto_id, cantidad, precio_unitario, precio_costo_unitario, total,
+                        metodo_pago, cliente_nombre, cliente_identificacion, impuestos,
+                        codigo_fiscal, fiscal_qr_url, descuento, propina, es_cortesia,
+                        autorizado_por, sincronizado, turno_id, mesa_nombre, tipo_servicio,
+                        domiciliario, valor_domicilio, monto_recibido, cambio, ticket_grupo, usuario_id
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    item["id"],
+                    item["cantidad"],
+                    item["precio"],
+                    precio_costo_actual,
+                    total_linea,
+                    metodo_pago,
+                    cliente_nombre,
+                    cliente_identificacion,
+                    imp_item,
+                    codigo_fiscal,
+                    fiscal_qr_url,
+                    desc_item,
+                    prop_item,
+                    es_cortesia,
+                    autorizado_por,
+                    turno_id_val,
+                    mesa_nombre,
+                    tipo_servicio,
+                    domiciliario,
+                    dom_item,
+                    monto_recibido if idx == 0 else 0.0,
+                    cambio if idx == 0 else 0.0,
+                    ticket_grupo,
+                    usuario_id,
+                ))
+                venta_id = cursor.lastrowid
+                venta_ids.append(venta_id)
+
+                if item.get("nota"):
+                    cursor.execute("INSERT INTO notas_producto (venta_id, nota_texto) VALUES (?, ?)", (venta_id, item["nota"]))
+
+                if metodo_pago == "Mixto" and pagos_mixtos:
+                    ratio_pago = (total_linea / total_cobrado) if total_cobrado > 0 else (1.0 / num_items)
+                    for mpago, monto_mp in pagos_mixtos:
+                        cursor.execute(
+                            "INSERT INTO ventas_pagos (venta_id, metodo_pago, monto) VALUES (?, ?, ?)",
+                            (venta_id, mpago, float(monto_mp) * ratio_pago),
+                        )
+
+                # Descontar stock y registrar Kardex
+                motivo_venta = f"Venta ({mesa_nombre})" if mesa_nombre else "Venta"
+                if es_combo == 1:
+                    cursor.execute("SELECT producto_id, cantidad FROM combos_detalle WHERE combo_id = ?", (item["id"],))
+                    componentes = cursor.fetchall()
+                    for comp_id, comp_cant in componentes:
+                        cant_deducir = comp_cant * int(item["cantidad"])
+                        cursor.execute("SELECT stock FROM productos WHERE id = ?", (comp_id,))
+                        comp_stock_ant = cursor.fetchone()[0]
+                        comp_stock_nuevo = comp_stock_ant - cant_deducir
+                        cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (comp_stock_nuevo, comp_id))
+                        registrar_movimiento_inventario(
+                            cursor,
+                            comp_id,
+                            'Salida',
+                            -cant_deducir,
+                            f"Combo: {item['nombre']} ({motivo_venta})",
+                            comp_stock_ant,
+                            comp_stock_nuevo,
+                            usuario_id,
+                        )
+                else:
+                    cursor.execute("SELECT stock FROM productos WHERE id = ?", (item["id"],))
+                    stock_ant = cursor.fetchone()[0]
+                    stock_nuevo = stock_ant - int(item["cantidad"])
+                    cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (stock_nuevo, item["id"]))
+                    registrar_movimiento_inventario(
+                        cursor,
+                        item["id"],
+                        'Salida',
+                        -int(item["cantidad"]),
+                        motivo_venta,
+                        stock_ant,
+                        stock_nuevo,
+                        usuario_id,
+                    )
+
+            # 4. Si es Fiado, crear cuenta por cobrar
+            if metodo_pago == "Fiado":
+                nota_fiado = f"Mesa: {mesa_nombre}" if mesa_nombre else "Venta mostrador"
+                cursor.execute("""
+                    INSERT INTO cuentas_cobrar (cliente_nombre, venta_id, monto_total, saldo_pendiente, estado, cliente_telefono, notas)
+                    VALUES (?, ?, ?, ?, 'Pendiente', ?, ?)
+                """, (cliente_nombre, venta_ids[0] if venta_ids else None, total_cobrado, total_cobrado, cliente_telefono, nota_fiado))
+
+            conn.commit()
+            return True, "Venta registrada con éxito.", {
+                "ticket_grupo": ticket_grupo,
+                "venta_ids": venta_ids,
+                "total_cobrado": total_cobrado,
+                "subtotal_bruto": subtotal_bruto,
+                "turno_id": turno_id_val,
+            }
+        except Exception as e:
+            conn.rollback()
+            return False, f"Error al procesar la venta: {str(e)}", {}
+
+
+def registrar_venta(producto_id, cantidad, precio_unitario, metodo_pago, cliente_nombre="", cliente_identificacion="", impuestos=0.0, codigo_fiscal="", fiscal_qr_url=""):
+    """Compatibilidad con llamadas directas simples."""
+    prod = obtener_producto_por_id(producto_id)
+    if not prod:
+        return False, "Producto no encontrado."
+    item = {
+        "id": producto_id,
+        "codigo": prod[1] or "",
+        "nombre": prod[2],
+        "precio": precio_unitario,
+        "cantidad": cantidad,
+        "nota": "",
+    }
+    ok, msg, _ = procesar_venta_carrito(
+        carrito=[item],
+        metodo_pago=metodo_pago,
+        cliente_nombre=cliente_nombre,
+        cliente_identificacion=cliente_identificacion,
+        impuestos_total=impuestos,
+        codigo_fiscal=codigo_fiscal,
+        fiscal_qr_url=fiscal_qr_url,
+    )
+    return ok, msg
+
+
+# ==========================================
+# REPORTES Y ANALÍTICAS
+# ==========================================
+
+def _construir_condicion_fecha(alias, filtro_fecha="Todo", fecha_especifica=None):
+    pref = f"{alias}." if alias else ""
+    if fecha_especifica:
+        return f"WHERE date({pref}fecha) = ?", [fecha_especifica]
+    if filtro_fecha == "Hoy":
+        return f"WHERE date({pref}fecha) = date('now', 'localtime')", []
+    if filtro_fecha == "Últimos 7 días":
+        return f"WHERE date({pref}fecha) >= date('now', 'localtime', '-7 days')", []
+    if filtro_fecha == "Este Mes":
+        return f"WHERE strftime('%Y-%m', {pref}fecha) = strftime('%Y-%m', 'now', 'localtime')", []
+    return "", []
+
 
 def obtener_ventas_reporte(filtro_fecha="Todo", fecha_especifica=None):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
-        
-        condicion = ""
-        params = []
-        if fecha_especifica:
-            condicion = "WHERE date(v.fecha) = ?"
-            params = [fecha_especifica]
-        elif filtro_fecha == "Hoy":
-            condicion = "WHERE date(v.fecha) = date('now', 'localtime')"
-        elif filtro_fecha == "Últimos 7 días":
-            condicion = "WHERE date(v.fecha) >= date('now', 'localtime', '-7 days')"
-        elif filtro_fecha == "Este Mes":
-            condicion = "WHERE strftime('%Y-%m', v.fecha) = strftime('%Y-%m', 'now', 'localtime')"
-
+        condicion, params = _construir_condicion_fecha("v", filtro_fecha, fecha_especifica)
         query = f"""
-            SELECT v.id, p.codigo, p.nombre, v.cantidad, v.precio_unitario, v.total, v.fecha, v.metodo_pago, v.descuento, v.cliente_nombre, v.cliente_identificacion, v.impuestos, v.codigo_fiscal, v.fiscal_qr_url, v.es_cortesia, v.autorizado_por
+            SELECT v.id, p.codigo, p.nombre, v.cantidad, v.precio_unitario, v.total,
+                   v.fecha, v.metodo_pago, COALESCE(v.descuento, 0), v.cliente_nombre,
+                   v.cliente_identificacion, COALESCE(v.impuestos, 0), v.codigo_fiscal,
+                   v.fiscal_qr_url, COALESCE(v.es_cortesia, 0), v.autorizado_por,
+                   COALESCE(v.propina, 0), COALESCE(v.mesa_nombre, ''), COALESCE(v.ticket_grupo, '')
             FROM ventas v
             JOIN productos p ON v.producto_id = p.id
             {condicion}
-            ORDER BY v.fecha DESC
+            ORDER BY v.fecha DESC, v.id DESC
         """
         cursor.execute(query, params)
         return cursor.fetchall()
 
+
+def _calcular_desglose_pagos_cursor(cursor, where_clause, params):
+    """Desglosa ingresos exactos por medio de pago incluyendo las fracciones de ventas Mixto."""
+    desglose = {
+        "Efectivo": 0.0,
+        "Nequi": 0.0,
+        "Daviplata": 0.0,
+        "Transferencia": 0.0,
+        "Datáfono": 0.0,
+        "Fiado": 0.0,
+        "Otros": 0.0,
+    }
+
+    # Ventas con método directo (no Mixto)
+    cursor.execute(f"""
+        SELECT metodo_pago, COALESCE(SUM(total), 0)
+        FROM ventas
+        {where_clause}
+        GROUP BY metodo_pago
+    """, params)
+    for mp, monto in cursor.fetchall():
+        if mp == "Mixto":
+            continue
+        if mp in desglose:
+            desglose[mp] += float(monto)
+        elif mp in ("Tarjeta Débito", "Tarjeta Crédito"):
+            desglose["Datáfono"] += float(monto)
+        elif mp == "Billetera Virtual":
+            desglose["Nequi"] += float(monto)
+        else:
+            desglose["Otros"] += float(monto)
+
+    # Ventas Mixto (leer de ventas_pagos)
+    where_vp = where_clause.replace("WHERE ", "WHERE v.") if where_clause else ""
+    if where_vp:
+        where_vp = f"{where_vp} AND v.metodo_pago = 'Mixto'"
+    else:
+        where_vp = "WHERE v.metodo_pago = 'Mixto'"
+
+    cursor.execute(f"""
+        SELECT vp.metodo_pago, COALESCE(SUM(vp.monto), 0)
+        FROM ventas_pagos vp
+        JOIN ventas v ON vp.venta_id = v.id
+        {where_vp}
+        GROUP BY vp.metodo_pago
+    """, params)
+    for mp, monto in cursor.fetchall():
+        if mp in desglose:
+            desglose[mp] += float(monto)
+        elif mp in ("Tarjeta Débito", "Tarjeta Crédito"):
+            desglose["Datáfono"] += float(monto)
+        elif mp == "Billetera Virtual":
+            desglose["Nequi"] += float(monto)
+        else:
+            desglose["Otros"] += float(monto)
+
+    return desglose
+
+
 def obtener_resumen_ventas(filtro_fecha="Todo", fecha_especifica=None):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
-        
-        condicion = ""
-        params = []
-        if fecha_especifica:
-            condicion = "WHERE date(fecha) = ?"
-            params = [fecha_especifica]
-        elif filtro_fecha == "Hoy":
-            condicion = "WHERE date(fecha) = date('now', 'localtime')"
-        elif filtro_fecha == "Últimos 7 días":
-            condicion = "WHERE date(fecha) >= date('now', 'localtime', '-7 days')"
-        elif filtro_fecha == "Este Mes":
-            condicion = "WHERE strftime('%Y-%m', fecha) = strftime('%Y-%m', 'now', 'localtime')"
+        condicion, params = _construir_condicion_fecha("", filtro_fecha, fecha_especifica)
 
-        query = f"""
-            SELECT 
-                COALESCE(SUM(total), 0), 
+        cursor.execute(f"""
+            SELECT
+                COALESCE(SUM(total), 0),
                 COUNT(id),
-                COALESCE(SUM(CASE WHEN metodo_pago = 'Efectivo' THEN total ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN metodo_pago = 'Transferencia' THEN total ELSE 0 END), 0),
-                COALESCE(SUM(total - (cantidad * precio_costo_unitario)), 0)
+                COALESCE(SUM(COALESCE(descuento, 0)), 0),
+                COALESCE(SUM(COALESCE(propina, 0)), 0),
+                COALESCE(SUM((cantidad * precio_unitario - COALESCE(descuento, 0)) - (cantidad * precio_costo_unitario)), 0)
             FROM ventas
             {condicion}
-        """
-        cursor.execute(query, params)
+        """, params)
         res = cursor.fetchone()
+        desglose = _calcular_desglose_pagos_cursor(cursor, condicion, params)
+
+        digital_total = desglose["Nequi"] + desglose["Daviplata"] + desglose["Transferencia"] + desglose["Datáfono"]
         return {
-            "total": res[0], "cant": res[1], "efe": res[2], "tra": res[3], "utilidad": res[4]
+            "total": float(res[0]),
+            "cant": int(res[1]),
+            "descuentos": float(res[2]),
+            "propinas": float(res[3]),
+            "utilidad": float(res[4]),
+            "efe": desglose["Efectivo"],
+            "tra": digital_total,
+            "nequi": desglose["Nequi"],
+            "daviplata": desglose["Daviplata"],
+            "transferencia": desglose["Transferencia"],
+            "datafono": desglose["Datáfono"],
+            "fiado": desglose["Fiado"],
+            "otros": desglose["Otros"],
+            "desglose": desglose,
         }
+
+
+def obtener_ventas_por_ticket(ticket_grupo):
+    if not ticket_grupo:
+        return []
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT v.id, p.codigo, p.nombre, v.cantidad, v.precio_unitario, v.total,
+                   v.fecha, v.metodo_pago, COALESCE(v.descuento, 0), v.cliente_nombre,
+                   v.cliente_identificacion, COALESCE(v.impuestos, 0), v.codigo_fiscal,
+                   v.fiscal_qr_url, COALESCE(v.es_cortesia, 0), v.autorizado_por,
+                   COALESCE(v.propina, 0), COALESCE(v.mesa_nombre, ''), COALESCE(v.monto_recibido, 0),
+                   COALESCE(v.cambio, 0), COALESCE(v.valor_domicilio, 0)
+            FROM ventas v
+            JOIN productos p ON v.producto_id = p.id
+            WHERE v.ticket_grupo = ?
+            ORDER BY v.id ASC
+        """, (ticket_grupo,))
+        return cursor.fetchall()
+
+
+def obtener_pagos_mixtos_venta(venta_ids):
+    if not venta_ids:
+        return []
+    placeholders = ",".join("?" for _ in venta_ids)
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute(f"""
+            SELECT metodo_pago, SUM(monto)
+            FROM ventas_pagos
+            WHERE venta_id IN ({placeholders})
+            GROUP BY metodo_pago
+        """, venta_ids)
+        return cursor.fetchall()
+
 
 def obtener_alertas_stock():
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) FROM productos WHERE stock <= stock_minimo")
+        cursor.execute("SELECT COUNT(*) FROM productos WHERE COALESCE(es_combo, 0) = 0 AND stock <= stock_minimo")
         return cursor.fetchone()[0]
 
-def obtener_top_productos(filtro_fecha="Todo", fecha_especifica=None):
+
+def obtener_top_productos(filtro_fecha="Todo", fecha_especifica=None, limite=3):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
-        
-        condicion = ""
-        params = []
-        if fecha_especifica:
-            condicion = "WHERE date(v.fecha) = ?"
-            params = [fecha_especifica]
-        elif filtro_fecha == "Hoy":
-            condicion = "WHERE date(v.fecha) = date('now', 'localtime')"
-        elif filtro_fecha == "Últimos 7 días":
-            condicion = "WHERE date(v.fecha) >= date('now', 'localtime', '-7 days')"
-        elif filtro_fecha == "Este Mes":
-            condicion = "WHERE strftime('%Y-%m', v.fecha) = strftime('%Y-%m', 'now', 'localtime')"
-
+        condicion, params = _construir_condicion_fecha("v", filtro_fecha, fecha_especifica)
         query = f"""
             SELECT p.nombre, SUM(v.cantidad) as total_vendido
             FROM ventas v
@@ -603,75 +1343,62 @@ def obtener_top_productos(filtro_fecha="Todo", fecha_especifica=None):
             {condicion}
             GROUP BY v.producto_id
             ORDER BY total_vendido DESC
-            LIMIT 3
+            LIMIT ?
         """
-        cursor.execute(query, params)
+        cursor.execute(query, params + [limite])
         return cursor.fetchall()
 
-def anular_venta(venta_id):
+
+def anular_venta(venta_id, usuario_id=1):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
-            # Obtener el producto_id y cantidad para reponer
             cursor.execute("SELECT producto_id, cantidad FROM ventas WHERE id = ?", (venta_id,))
             res = cursor.fetchone()
             if not res:
                 return False, "Registro de venta no encontrado."
             producto_id, cantidad = res
-            
-            # Obtener stock anterior
-            cursor.execute("SELECT stock FROM productos WHERE id = ?", (producto_id,))
-            res_stock = cursor.fetchone()
-            stock_anterior = res_stock[0] if res_stock else 0
-            stock_nuevo = stock_anterior + cantidad
-            
-            # Devolver el stock del producto
-            cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (stock_nuevo, producto_id))
-            
-            # Eliminar el registro de venta
+
+            cursor.execute("SELECT nombre, stock, COALESCE(es_combo, 0) FROM productos WHERE id = ?", (producto_id,))
+            res_p = cursor.fetchone()
+            if res_p:
+                p_nombre, stock_anterior, es_combo = res_p
+                if es_combo == 1:
+                    cursor.execute("SELECT producto_id, cantidad FROM combos_detalle WHERE combo_id = ?", (producto_id,))
+                    for cid, c_cant in cursor.fetchall():
+                        dev = c_cant * cantidad
+                        cursor.execute("SELECT stock FROM productos WHERE id = ?", (cid,))
+                        cs_ant = cursor.fetchone()[0]
+                        cs_nue = cs_ant + dev
+                        cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (cs_nue, cid))
+                        registrar_movimiento_inventario(cursor, cid, 'Entrada', dev, f'Anulación Combo: {p_nombre}', cs_ant, cs_nue, usuario_id)
+                else:
+                    stock_nuevo = stock_anterior + cantidad
+                    cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (stock_nuevo, producto_id))
+                    registrar_movimiento_inventario(cursor, producto_id, 'Entrada', cantidad, 'Anulación Venta', stock_anterior, stock_nuevo, usuario_id)
+
             cursor.execute("DELETE FROM ventas WHERE id = ?", (venta_id,))
-            
-            # Registrar movimiento
-            registrar_movimiento_inventario(cursor, producto_id, 'Entrada', cantidad, 'Anulación Venta', stock_anterior, stock_nuevo)
-            
             conn.commit()
             return True, "Venta anulada con éxito. Unidades devueltas al inventario."
         except Exception as e:
             conn.rollback()
             return False, f"Error al anular: {str(e)}"
 
-def obtener_top_productos(filtro_fecha="Todo", fecha_especifica=None):
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        
-        condicion = ""
-        params = []
-        if fecha_especifica:
-            condicion = "WHERE date(v.fecha) = ?"
-            params = [fecha_especifica]
-        elif filtro_fecha == "Hoy":
-            condicion = "WHERE date(v.fecha) = date('now', 'localtime')"
-        elif filtro_fecha == "Últimos 7 días":
-            condicion = "WHERE date(v.fecha) >= date('now', 'localtime', '-7 days')"
-        elif filtro_fecha == "Este Mes":
-            condicion = "WHERE strftime('%Y-%m', v.fecha) = strftime('%Y-%m', 'now', 'localtime')"
 
-        query = f"""
-            SELECT p.nombre, SUM(v.cantidad) as total_vendido
-            FROM ventas v
-            JOIN productos p ON v.producto_id = p.id
-            {condicion}
-            GROUP BY v.producto_id
-            ORDER BY total_vendido DESC
-            LIMIT 3
-        """
-        cursor.execute(query, params)
-        return cursor.fetchall()
+# ==========================================
+# CONFIGURACIÓN Y USUARIOS
+# ==========================================
 
 def obtener_configuracion():
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT nombre_empresa, propietario, telefono, direccion, mensaje_ticket, impresora_ticket, pais_operacion, supabase_url, supabase_key, tema FROM configuracion WHERE id = 1")
+        cursor.execute("""
+            SELECT nombre_empresa, propietario, telefono, direccion, mensaje_ticket,
+                   impresora_ticket, pais_operacion, supabase_url, supabase_key, tema,
+                   COALESCE(whatsapp_dueno, ''), COALESCE(propina_porcentaje, 10.0),
+                   COALESCE(tipo_negocio, 'Estanco / Resto-bar')
+            FROM configuracion WHERE id = 1
+        """)
         res = cursor.fetchone()
         if res:
             return {
@@ -681,30 +1408,63 @@ def obtener_configuracion():
                 "direccion": res[3] or "",
                 "mensaje_ticket": res[4] or "¡Gracias por su compra!",
                 "impresora_ticket": res[5] or "",
-                "pais_operacion": res[6] or "Otro / Ninguno (Solo local)",
+                "pais_operacion": res[6] or "Colombia",
                 "supabase_url": res[7] or "",
                 "supabase_key": res[8] or "",
-                "tema": res[9] or "System"
+                "tema": res[9] or "System",
+                "whatsapp_dueno": res[10] or "",
+                "propina_porcentaje": float(res[11] if res[11] is not None else 10.0),
+                "tipo_negocio": res[12] or "Estanco / Resto-bar",
             }
         return None
 
-def guardar_configuracion(nombre_empresa, propietario, telefono, direccion, mensaje_ticket, impresora_ticket="", pais_operacion="Otro / Ninguno (Solo local)", supabase_url="", supabase_key="", tema="System"):
+
+def guardar_configuracion(
+    nombre_empresa,
+    propietario,
+    telefono,
+    direccion,
+    mensaje_ticket,
+    impresora_ticket="",
+    pais_operacion="Colombia",
+    supabase_url="",
+    supabase_key="",
+    tema="System",
+    whatsapp_dueno="",
+    propina_porcentaje=10.0,
+    tipo_negocio="Estanco / Resto-bar",
+):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT COUNT(*) FROM configuracion WHERE id = 1")
         existe = cursor.fetchone()[0] > 0
-        
+
         if existe:
             cursor.execute("""
-                UPDATE configuracion 
-                SET nombre_empresa = ?, propietario = ?, telefono = ?, direccion = ?, mensaje_ticket = ?, impresora_ticket = ?, pais_operacion = ?, supabase_url = ?, supabase_key = ?, tema = ?
+                UPDATE configuracion
+                SET nombre_empresa = ?, propietario = ?, telefono = ?, direccion = ?,
+                    mensaje_ticket = ?, impresora_ticket = ?, pais_operacion = ?,
+                    supabase_url = ?, supabase_key = ?, tema = ?,
+                    whatsapp_dueno = ?, propina_porcentaje = ?, tipo_negocio = ?
                 WHERE id = 1
-            """, (nombre_empresa, propietario, telefono, direccion, mensaje_ticket, impresora_ticket, pais_operacion, supabase_url, supabase_key, tema))
+            """, (
+                nombre_empresa, propietario, telefono, direccion, mensaje_ticket,
+                impresora_ticket, pais_operacion, supabase_url, supabase_key, tema,
+                whatsapp_dueno, float(propina_porcentaje), tipo_negocio,
+            ))
         else:
             cursor.execute("""
-                INSERT INTO configuracion (id, nombre_empresa, propietario, telefono, direccion, mensaje_ticket, impresora_ticket, pais_operacion, supabase_url, supabase_key, tema)
-                VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (nombre_empresa, propietario, telefono, direccion, mensaje_ticket, impresora_ticket, pais_operacion, supabase_url, supabase_key, tema))
+                INSERT INTO configuracion (
+                    id, nombre_empresa, propietario, telefono, direccion, mensaje_ticket,
+                    impresora_ticket, pais_operacion, supabase_url, supabase_key, tema,
+                    whatsapp_dueno, propina_porcentaje, tipo_negocio
+                )
+                VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                nombre_empresa, propietario, telefono, direccion, mensaje_ticket,
+                impresora_ticket, pais_operacion, supabase_url, supabase_key, tema,
+                whatsapp_dueno, float(propina_porcentaje), tipo_negocio,
+            ))
         conn.commit()
 
 
@@ -714,8 +1474,10 @@ def eliminar_configuracion():
         cursor.execute("DELETE FROM configuracion WHERE id = 1")
         conn.commit()
 
+
 def hash_clave(clave):
     return hashlib.sha256(clave.encode('utf-8')).hexdigest()
+
 
 def crear_usuario(usuario, clave, rol='Administrador', nombre=""):
     with sqlite3.connect(DB_NAME) as conn:
@@ -725,25 +1487,27 @@ def crear_usuario(usuario, clave, rol='Administrador', nombre=""):
             cursor.execute("""
                 INSERT INTO usuarios (nombre, usuario, clave, rol)
                 VALUES (?, ?, ?, ?)
-            """, (nombre, usuario.strip(), clave_hash, rol))
+            """, (nombre or usuario.strip(), usuario.strip(), clave_hash, rol))
             conn.commit()
             return True
         except sqlite3.IntegrityError:
             return False
+
 
 def verificar_usuario(usuario, clave):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         clave_hash = hash_clave(clave)
         cursor.execute("""
-            SELECT id, usuario, rol 
-            FROM usuarios 
+            SELECT id, usuario, rol, COALESCE(nombre, usuario)
+            FROM usuarios
             WHERE usuario = ? AND clave = ?
         """, (usuario.strip(), clave_hash))
         res = cursor.fetchone()
         if res:
-            return {"id": res[0], "usuario": res[1], "rol": res[2]}
+            return {"id": res[0], "usuario": res[1], "rol": res[2], "nombre": res[3]}
         return None
+
 
 def eliminar_usuarios():
     with sqlite3.connect(DB_NAME) as conn:
@@ -751,43 +1515,65 @@ def eliminar_usuarios():
         cursor.execute("DELETE FROM usuarios")
         conn.commit()
 
+
 def obtener_cantidad_usuarios():
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT COUNT(*) FROM usuarios")
         return cursor.fetchone()[0]
 
-# ==========================================
-# FASE 3: PROVEEDORES Y CATEGORÍAS
-# ==========================================
 
-def obtener_categorias():
+def obtener_usuarios():
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT id, nombre, descripcion, color_hex, orden FROM categorias ORDER BY orden, nombre")
+        cursor.execute("SELECT id, usuario, rol, COALESCE(nombre, usuario) FROM usuarios ORDER BY id")
         return cursor.fetchall()
 
-def insertar_categoria(nombre, descripcion="", color_hex="#E2E8F0", orden=0):
-    if isinstance(color_hex, (tuple, list)):
-        color_hex = ",".join(color_hex)
+
+def eliminar_usuario(usuario_id):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
-        try:
-            cursor.execute("INSERT INTO categorias (nombre, descripcion, color_hex, orden) VALUES (?, ?, ?, ?)",
-                           (nombre.strip(), descripcion, color_hex, orden))
-            conn.commit()
-            return True, "Categoría agregada exitosamente."
-        except sqlite3.IntegrityError:
-            return False, "Ya existe una categoría con ese nombre."
+        cursor.execute("SELECT COUNT(*) FROM usuarios")
+        total = cursor.fetchone()[0]
+        if total <= 1:
+            return False, "No se puede eliminar el único usuario del sistema."
+        cursor.execute("DELETE FROM usuarios WHERE id = ?", (usuario_id,))
+        conn.commit()
+        return True, "Usuario eliminado."
+
+
+def cambiar_clave_usuario(usuario_id, nueva_clave):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE usuarios SET clave = ? WHERE id = ?", (hash_clave(nueva_clave), usuario_id))
+        conn.commit()
+        return True, "Contraseña actualizada."
+
+
+def cambiar_rol_usuario(usuario_id, nuevo_rol):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE usuarios SET rol = ? WHERE id = ?", (nuevo_rol, usuario_id))
+        conn.commit()
+        return True, "Rol actualizado."
+
+
+# ==========================================
+# PROVEEDORES Y COMPRAS
+# ==========================================
 
 def obtener_proveedores(filtro=""):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         if filtro:
-            cursor.execute("SELECT id, nombre, contacto, telefono, email, direccion, notas FROM proveedores WHERE nombre LIKE ? OR contacto LIKE ?", (f"%{filtro}%", f"%{filtro}%"))
+            cursor.execute(
+                "SELECT id, nombre, contacto, telefono, email, direccion, notas FROM proveedores WHERE nombre LIKE ? OR contacto LIKE ? ORDER BY nombre",
+                (f"%{filtro}%", f"%{filtro}%"),
+            )
         else:
             cursor.execute("SELECT id, nombre, contacto, telefono, email, direccion, notas FROM proveedores ORDER BY nombre")
         return cursor.fetchall()
+
 
 def insertar_proveedor(nombre, contacto, telefono, email, direccion, notas):
     with sqlite3.connect(DB_NAME) as conn:
@@ -799,12 +1585,13 @@ def insertar_proveedor(nombre, contacto, telefono, email, direccion, notas):
         conn.commit()
         return True, "Proveedor agregado exitosamente."
 
+
 def actualizar_proveedor(proveedor_id, nombre, contacto, telefono, email, direccion, notas):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
             cursor.execute("""
-                UPDATE proveedores 
+                UPDATE proveedores
                 SET nombre=?, contacto=?, telefono=?, email=?, direccion=?, notas=?
                 WHERE id=?
             """, (nombre, contacto, telefono, email, direccion, notas, proveedor_id))
@@ -813,55 +1600,61 @@ def actualizar_proveedor(proveedor_id, nombre, contacto, telefono, email, direcc
         except Exception as e:
             return False, f"Error al actualizar: {str(e)}"
 
+
 def eliminar_proveedor(proveedor_id):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
-            # Limpiar referencia de proveedor en productos asociados
             cursor.execute("UPDATE productos SET proveedor_id = NULL WHERE proveedor_id = ?", (proveedor_id,))
-            # Eliminar el proveedor
             cursor.execute("DELETE FROM proveedores WHERE id = ?", (proveedor_id,))
             conn.commit()
             return True, "Proveedor eliminado exitosamente."
         except Exception as e:
             return False, f"Error al eliminar: {str(e)}"
 
+
 def registrar_compra(proveedor_id, usuario_id, total, notas, detalle_productos):
-    # detalle_productos es una lista de diccionarios: {"id", "cantidad", "precio_unitario"}
+    """detalle_productos: [{"id", "cantidad", "precio_unitario"}]"""
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
-            cursor.execute("INSERT INTO compras (proveedor_id, usuario_id, total, notas) VALUES (?, ?, ?, ?)",
-                           (proveedor_id, usuario_id, total, notas))
+            cursor.execute(
+                "INSERT INTO compras (proveedor_id, usuario_id, total, notas) VALUES (?, ?, ?, ?)",
+                (proveedor_id, usuario_id, total, notas),
+            )
             compra_id = cursor.lastrowid
-            
+
             for item in detalle_productos:
                 subtotal = item["cantidad"] * item["precio_unitario"]
                 cursor.execute("""
                     INSERT INTO compras_detalle (compra_id, producto_id, cantidad, precio_unitario, total)
                     VALUES (?, ?, ?, ?, ?)
                 """, (compra_id, item["id"], item["cantidad"], item["precio_unitario"], subtotal))
-                
-                # Obtener stock anterior
-                cursor.execute("SELECT stock FROM productos WHERE id = ?", (item["id"],))
+
+                cursor.execute("SELECT stock, precio_venta FROM productos WHERE id = ?", (item["id"],))
                 res_stock = cursor.fetchone()
                 stock_anterior = res_stock[0] if res_stock else 0
+                precio_venta = res_stock[1] if res_stock else 0
                 stock_nuevo = stock_anterior + item["cantidad"]
-                
-                # Actualizar stock y precio de costo del producto
-                cursor.execute("UPDATE productos SET stock = ?, precio_costo = ? WHERE id = ?", 
-                               (stock_nuevo, item["precio_unitario"], item["id"]))
-                
-                # Registrar movimiento de entrada
-                registrar_movimiento_inventario(cursor, item["id"], 'Entrada', item["cantidad"], 'Compra', stock_anterior, stock_nuevo, usuario_id)
-                
+                nuevo_costo = item["precio_unitario"]
+                nuevo_margen = ((precio_venta - nuevo_costo) / nuevo_costo * 100) if nuevo_costo > 0 else 0
+
+                cursor.execute(
+                    "UPDATE productos SET stock = ?, precio_costo = ?, margen_utilidad = ? WHERE id = ?",
+                    (stock_nuevo, nuevo_costo, nuevo_margen, item["id"]),
+                )
+                registrar_movimiento_inventario(
+                    cursor, item["id"], 'Entrada', item["cantidad"], f"Compra ({notas})", stock_anterior, stock_nuevo, usuario_id
+                )
+
             conn.commit()
             return True, "Compra registrada exitosamente y stock actualizado."
         except Exception as e:
             conn.rollback()
             return False, f"Error al registrar compra: {str(e)}"
 
-def registrar_merma(producto_id, cantidad, motivo, usuario_id):
+
+def registrar_merma(producto_id, cantidad, motivo, usuario_id=1):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
@@ -869,22 +1662,23 @@ def registrar_merma(producto_id, cantidad, motivo, usuario_id):
             res = cursor.fetchone()
             if not res or res[0] < cantidad:
                 return False, "Stock insuficiente para registrar esta merma."
-            
+
             stock_anterior = res[0]
             stock_nuevo = stock_anterior - cantidad
-            
-            cursor.execute("INSERT INTO mermas (producto_id, cantidad, motivo, usuario_id) VALUES (?, ?, ?, ?)",
-                           (producto_id, cantidad, motivo, usuario_id))
+
+            cursor.execute(
+                "INSERT INTO mermas (producto_id, cantidad, motivo, usuario_id) VALUES (?, ?, ?, ?)",
+                (producto_id, cantidad, motivo, usuario_id),
+            )
             cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (stock_nuevo, producto_id))
-            
-            # Registrar movimiento de salida
             registrar_movimiento_inventario(cursor, producto_id, 'Salida', -cantidad, f"Merma: {motivo}", stock_anterior, stock_nuevo, usuario_id)
-            
+
             conn.commit()
             return True, "Merma registrada y stock descontado."
         except Exception as e:
             conn.rollback()
             return False, f"Error al registrar merma: {str(e)}"
+
 
 def obtener_mermas():
     with sqlite3.connect(DB_NAME) as conn:
@@ -898,212 +1692,48 @@ def obtener_mermas():
         """)
         return cursor.fetchall()
 
+
 def eliminar_producto(producto_id):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
-            # Check si tiene ventas
             cursor.execute("SELECT COUNT(*) FROM ventas WHERE producto_id = ?", (producto_id,))
             if cursor.fetchone()[0] > 0:
-                return False, "No se puede eliminar el producto porque tiene ventas asociadas. Considérelo ponerlo inactivo o cambiar su stock a 0."
-            
+                return False, "No se puede eliminar el producto porque tiene ventas asociadas. Puedes dejar su stock en 0."
+
             cursor.execute("DELETE FROM productos WHERE id = ?", (producto_id,))
             conn.commit()
             return True, "Producto eliminado exitosamente."
         except Exception as e:
             return False, f"Error al eliminar: {str(e)}"
 
-def actualizar_producto(p_id, codigo, nombre, categoria, costo, venta, stock, min_stock, proveedor_id, unidad_medida):
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        try:
-            # Obtener stock anterior
-            cursor.execute("SELECT stock FROM productos WHERE id = ?", (p_id,))
-            res = cursor.fetchone()
-            stock_anterior = res[0] if res else 0
-            
-            margen = 0.0
-            if costo > 0:
-                margen = ((venta - costo) / costo) * 100
-                
-            cursor.execute("""
-                UPDATE productos 
-                SET codigo=?, nombre=?, categoria=?, precio_costo=?, precio_venta=?, stock=?, stock_minimo=?, proveedor_id=?, unidad_medida=?, margen_utilidad=?
-                WHERE id=?
-            """, (codigo, nombre, categoria, costo, venta, stock, min_stock, proveedor_id, unidad_medida, margen, p_id))
-            
-            # Si el stock cambió, registrar en el Kardex
-            if stock != stock_anterior:
-                diff = stock - stock_anterior
-                tipo_mov = 'Entrada' if diff >= 0 else 'Salida'
-                registrar_movimiento_inventario(cursor, p_id, tipo_mov, diff, 'Ajuste Manual', stock_anterior, stock)
-                
-            conn.commit()
-            return True, "Producto actualizado exitosamente."
-        except sqlite3.IntegrityError:
-            return False, "Error de integridad (el código ya existe)."
-        except Exception as e:
-            return False, f"Error: {str(e)}"
 
-# ==========================================
-# FASE 4: CAJA Y TURNOS
-# ==========================================
+def actualizar_producto(p_id, codigo, nombre, categoria, costo, venta, stock, min_stock, proveedor_id, unidad_medida, usuario_id=1):
+    return actualizar_producto_completo(p_id, codigo, nombre, categoria, costo, venta, stock, min_stock, None, unidad_medida, proveedor_id, usuario_id)
 
-def abrir_turno_caja(usuario_id, monto_apertura, caja_id=1):
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        # Insertar caja por defecto si no existe
-        cursor.execute("INSERT OR IGNORE INTO cajas (id, nombre, ubicacion) VALUES (1, 'Caja Principal', 'Mostrador')")
-        
-        # Verificar si hay turno abierto
-        cursor.execute("SELECT id FROM turnos_caja WHERE estado = 'Abierto' AND caja_id = ?", (caja_id,))
-        if cursor.fetchone():
-            return False, "Ya existe un turno abierto para esta caja."
-            
-        cursor.execute("INSERT INTO turnos_caja (caja_id, usuario_id, monto_apertura) VALUES (?, ?, ?)",
-                       (caja_id, usuario_id, monto_apertura))
-        turno_id = cursor.lastrowid
-        cursor.execute("INSERT INTO movimientos_caja (turno_id, tipo, monto, descripcion) VALUES (?, 'Ingreso', ?, 'Apertura de Turno')",
-                       (turno_id, monto_apertura))
-        conn.commit()
-        return True, "Turno abierto exitosamente."
-
-def cerrar_turno_caja(turno_id, monto_cierre_real):
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        # Obtener monto apertura y movimientos
-        cursor.execute("SELECT monto_apertura FROM turnos_caja WHERE id = ?", (turno_id,))
-        apertura = cursor.fetchone()[0]
-        
-        # TODO: Sumar ventas en efectivo durante este turno. Por simplicidad, tomaremos las ventas del día si el turno dura un día.
-        # En un sistema real de turnos, las ventas deben registrar el turno_id.
-        # Por ahora lo dejaremos simplificado.
-        
-        # Se requiere asociar ventas al turno en futuras mejoras.
-        
-        diferencia = monto_cierre_real - apertura # Simplificado
-        cursor.execute("""
-            UPDATE turnos_caja 
-            SET fecha_cierre = datetime('now', 'localtime'), monto_cierre_real = ?, diferencia = ?, estado = 'Cerrado'
-            WHERE id = ?
-        """, (monto_cierre_real, diferencia, turno_id))
-        cursor.execute("INSERT INTO movimientos_caja (turno_id, tipo, monto, descripcion) VALUES (?, 'Ingreso', ?, 'Cierre de Turno (Declarado)')",
-                       (turno_id, monto_cierre_real))
-        conn.commit()
-        return True, "Turno cerrado exitosamente."
-
-# --- FUNCIONES DE SINCRONIZACIÓN EN LA NUBE ---
-
-def obtener_ventas_no_sincronizadas():
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT v.id, p.codigo, p.nombre, v.cantidad, v.precio_unitario, v.total, v.fecha, v.metodo_pago, v.descuento, v.cliente_nombre, v.impuestos
-            FROM ventas v
-            JOIN productos p ON v.producto_id = p.id
-            WHERE v.sincronizado = 0
-        """)
-        return cursor.fetchall()
-
-def marcar_venta_sincronizada(venta_id):
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        cursor.execute("UPDATE ventas SET sincronizado = 1 WHERE id = ?", (venta_id,))
-        conn.commit()
-
-def obtener_todos_productos():
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT id, codigo, nombre, categoria, precio_venta, stock, stock_minimo FROM productos")
-        return cursor.fetchall()
-
-# ==========================================
-# FASE 5: CLIENTES RECURRENTES
-# ==========================================
-
-def obtener_clientes(filtro=""):
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        if filtro:
-            cursor.execute("SELECT id, nombre, identificacion, telefono, email FROM clientes WHERE nombre LIKE ? OR identificacion LIKE ? ORDER BY nombre", (f"%{filtro}%", f"%{filtro}%"))
-        else:
-            cursor.execute("SELECT id, nombre, identificacion, telefono, email FROM clientes ORDER BY nombre")
-        return cursor.fetchall()
-
-def insertar_cliente(nombre, identificacion="", telefono="", email="", direccion="", notas=""):
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        cursor.execute("INSERT INTO clientes (nombre, identificacion, telefono, email, direccion, notas) VALUES (?, ?, ?, ?, ?, ?)",
-                       (nombre, identificacion, telefono, email, direccion, notas))
-        conn.commit()
-        return True, "Cliente guardado."
-
-def buscar_clientes_autocompletar(texto):
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT nombre, identificacion FROM clientes WHERE nombre LIKE ? OR identificacion LIKE ? LIMIT 8", (f"%{texto}%", f"%{texto}%"))
-        return cursor.fetchall()
-
-# ==========================================
-# GESTIÓN DE USUARIOS
-# ==========================================
-
-def obtener_usuarios():
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT id, usuario, rol FROM usuarios ORDER BY id")
-        return cursor.fetchall()
-
-def eliminar_usuario(usuario_id):
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) FROM usuarios")
-        total = cursor.fetchone()[0]
-        if total <= 1:
-            return False, "No se puede eliminar el único usuario del sistema."
-        cursor.execute("DELETE FROM usuarios WHERE id = ?", (usuario_id,))
-        conn.commit()
-        return True, "Usuario eliminado."
-
-def cambiar_clave_usuario(usuario_id, nueva_clave):
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        cursor.execute("UPDATE usuarios SET clave = ? WHERE id = ?", (hash_clave(nueva_clave), usuario_id))
-        conn.commit()
-        return True, "Contraseña actualizada."
-
-def cambiar_rol_usuario(usuario_id, nuevo_rol):
-    with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.cursor()
-        cursor.execute("UPDATE usuarios SET rol = ? WHERE id = ?", (nuevo_rol, usuario_id))
-        conn.commit()
-        return True, "Rol actualizado."
-
-# ==========================================
-# HISTORIAL DE COMPRAS A PROVEEDORES
-# ==========================================
 
 def obtener_historial_compras(filtro_proveedor_id=None):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         if filtro_proveedor_id:
             cursor.execute("""
-                SELECT c.id, p.nombre, c.fecha, c.total, c.notas, u.usuario
+                SELECT c.id, p.nombre, c.fecha, c.total, c.notas, COALESCE(u.usuario, 'Admin')
                 FROM compras c
-                JOIN proveedores p ON c.proveedor_id = p.id
+                LEFT JOIN proveedores p ON c.proveedor_id = p.id
                 LEFT JOIN usuarios u ON c.usuario_id = u.id
                 WHERE c.proveedor_id = ?
                 ORDER BY c.fecha DESC
             """, (filtro_proveedor_id,))
         else:
             cursor.execute("""
-                SELECT c.id, p.nombre, c.fecha, c.total, c.notas, u.usuario
+                SELECT c.id, COALESCE(p.nombre, 'Sin proveedor'), c.fecha, c.total, COALESCE(c.notas, ''), COALESCE(u.usuario, 'Admin')
                 FROM compras c
-                JOIN proveedores p ON c.proveedor_id = p.id
+                LEFT JOIN proveedores p ON c.proveedor_id = p.id
                 LEFT JOIN usuarios u ON c.usuario_id = u.id
                 ORDER BY c.fecha DESC
             """)
         return cursor.fetchall()
+
 
 def obtener_detalle_compra(compra_id):
     with sqlite3.connect(DB_NAME) as conn:
@@ -1116,89 +1746,595 @@ def obtener_detalle_compra(compra_id):
         """, (compra_id,))
         return cursor.fetchall()
 
+
 # ==========================================
-# STOCK BAJO Y ALERTAS
+# CAJA, GASTOS Y TURNOS NOCTURNOS
 # ==========================================
 
-def obtener_productos_stock_bajo():
+def abrir_turno_caja(usuario_id, monto_apertura, caja_id=1):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT id, codigo, nombre, stock, stock_minimo FROM productos WHERE stock <= stock_minimo ORDER BY stock ASC")
-        return cursor.fetchall()
+        cursor.execute("INSERT OR IGNORE INTO cajas (id, nombre, ubicacion) VALUES (1, 'Caja Principal', 'Mostrador')")
 
-# ==========================================
-# CAJA Y TURNOS MEJORADO
-# ==========================================
+        cursor.execute("SELECT id FROM turnos_caja WHERE estado = 'Abierto' AND caja_id = ?", (caja_id,))
+        if cursor.fetchone():
+            return False, "Ya existe un turno abierto para esta caja."
+
+        cursor.execute(
+            "INSERT INTO turnos_caja (caja_id, usuario_id, monto_apertura, estado) VALUES (?, ?, ?, 'Abierto')",
+            (caja_id, usuario_id, float(monto_apertura)),
+        )
+        turno_id = cursor.lastrowid
+        if float(monto_apertura) > 0:
+            cursor.execute(
+                "INSERT INTO movimientos_caja (turno_id, tipo, monto, descripcion, metodo_pago) VALUES (?, 'Ingreso', ?, 'Apertura de Turno', 'Efectivo')",
+                (turno_id, float(monto_apertura)),
+            )
+        conn.commit()
+        return True, "Turno abierto exitosamente."
+
+
+def registrar_movimiento_caja(turno_id, tipo, monto, descripcion, metodo_pago="Efectivo"):
+    """Registra un ingreso extra o egreso/gasto en el turno de caja activo."""
+    if tipo not in ("Ingreso", "Egreso"):
+        return False, "Tipo de movimiento inválido."
+    if float(monto) <= 0:
+        return False, "El monto debe ser mayor a 0."
+
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT estado FROM turnos_caja WHERE id = ?", (turno_id,))
+        r = cursor.fetchone()
+        if not r or r[0] != "Abierto":
+            return False, "No hay un turno de caja abierto."
+
+        cursor.execute(
+            "INSERT INTO movimientos_caja (turno_id, tipo, monto, descripcion, metodo_pago) VALUES (?, ?, ?, ?, ?)",
+            (turno_id, tipo, float(monto), descripcion.strip(), metodo_pago),
+        )
+        conn.commit()
+        return True, f"{tipo} registrado por ${float(monto):,.0f}."
+
 
 def obtener_turno_abierto():
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT tc.id, tc.monto_apertura, tc.fecha_apertura, u.usuario
+            SELECT tc.id, tc.monto_apertura, tc.fecha_apertura, COALESCE(u.nombre, u.usuario, 'Admin'), tc.usuario_id
             FROM turnos_caja tc
             LEFT JOIN usuarios u ON tc.usuario_id = u.id
             WHERE tc.estado = 'Abierto'
+            ORDER BY tc.id DESC
+            LIMIT 1
         """)
         return cursor.fetchone()
 
+
 def obtener_resumen_turno(turno_id):
+    """Resumen completo del turno: ventas por medio de pago (incluyendo Mixto), egresos, abonos, propinas y efectivo esperado."""
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
-        # Ventas del turno
         cursor.execute("""
-            SELECT 
-                COUNT(id), 
+            SELECT tc.monto_apertura, tc.fecha_apertura, tc.fecha_cierre, tc.monto_cierre_real,
+                   tc.monto_cierre_esperado, tc.diferencia, tc.estado, COALESCE(u.nombre, u.usuario, 'Admin')
+            FROM turnos_caja tc
+            LEFT JOIN usuarios u ON tc.usuario_id = u.id
+            WHERE tc.id = ?
+        """, (turno_id,))
+        turno_info = cursor.fetchone()
+        apertura = float(turno_info[0]) if turno_info else 0.0
+
+        cursor.execute("""
+            SELECT
+                COUNT(id),
+                COUNT(DISTINCT CASE WHEN COALESCE(ticket_grupo, '') != '' THEN ticket_grupo ELSE CAST(id AS TEXT) END),
                 COALESCE(SUM(total), 0),
-                COALESCE(SUM(CASE WHEN metodo_pago = 'Efectivo' THEN total ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN metodo_pago = 'Transferencia' THEN total ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN metodo_pago NOT IN ('Efectivo', 'Transferencia') THEN total ELSE 0 END), 0),
-                COALESCE(SUM(total - (cantidad * precio_costo_unitario)), 0)
+                COALESCE(SUM(COALESCE(descuento, 0)), 0),
+                COALESCE(SUM(COALESCE(propina, 0)), 0),
+                COALESCE(SUM(CASE WHEN COALESCE(es_cortesia, 0) = 1 THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM((cantidad * precio_unitario - COALESCE(descuento, 0)) - (cantidad * precio_costo_unitario)), 0)
             FROM ventas
             WHERE turno_id = ?
         """, (turno_id,))
         res = cursor.fetchone()
+
+        desglose = _calcular_desglose_pagos_cursor(cursor, "WHERE turno_id = ?", [turno_id])
+
+        # Movimientos manuales del turno (excluyendo los asientos de apertura/cierre)
+        cursor.execute("""
+            SELECT
+                COALESCE(SUM(CASE WHEN tipo = 'Ingreso' AND COALESCE(metodo_pago, 'Efectivo') = 'Efectivo'
+                                   AND descripcion NOT IN ('Apertura de Turno', 'Monto base de apertura', 'Cierre de Turno (Declarado)')
+                             THEN monto ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN tipo = 'Egreso' AND COALESCE(metodo_pago, 'Efectivo') = 'Efectivo'
+                             THEN monto ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN tipo = 'Egreso' THEN monto ELSE 0 END), 0)
+            FROM movimientos_caja
+            WHERE turno_id = ?
+        """, (turno_id,))
+        mov_res = cursor.fetchone()
+        ingresos_extra_efe = float(mov_res[0])
+        egresos_efe = float(mov_res[1])
+        egresos_total = float(mov_res[2])
+
+        # Top 5 productos del turno
+        cursor.execute("""
+            SELECT p.nombre, SUM(v.cantidad) as qty, SUM(v.total) as tot
+            FROM ventas v
+            JOIN productos p ON v.producto_id = p.id
+            WHERE v.turno_id = ?
+            GROUP BY v.producto_id
+            ORDER BY qty DESC
+            LIMIT 5
+        """, (turno_id,))
+        top_turno = cursor.fetchall()
+
+        esperado_efectivo = apertura + desglose["Efectivo"] + ingresos_extra_efe - egresos_efe
+        digital_total = desglose["Nequi"] + desglose["Daviplata"] + desglose["Transferencia"] + desglose["Datáfono"]
+
         return {
-            "transacciones": res[0],
-            "total_ventas": res[1],
-            "efectivo": res[2],
-            "transferencia": res[3],
-            "otros": res[4],
-            "utilidad": res[5]
+            "turno_id": turno_id,
+            "apertura": apertura,
+            "fecha_apertura": turno_info[1] if turno_info else "",
+            "fecha_cierre": turno_info[2] if turno_info else "",
+            "cierre_real": turno_info[3] if turno_info else None,
+            "cierre_esperado": turno_info[4] if turno_info else None,
+            "diferencia": turno_info[5] if turno_info else None,
+            "estado": turno_info[6] if turno_info else "",
+            "cajero": turno_info[7] if turno_info else "",
+            "transacciones": int(res[1]),
+            "lineas": int(res[0]),
+            "total_ventas": float(res[2]),
+            "descuentos": float(res[3]),
+            "propinas": float(res[4]),
+            "cortesias": int(res[5]),
+            "utilidad": float(res[6]),
+            "efectivo": desglose["Efectivo"],
+            "nequi": desglose["Nequi"],
+            "daviplata": desglose["Daviplata"],
+            "transferencia": desglose["Transferencia"],
+            "datafono": desglose["Datáfono"],
+            "fiado": desglose["Fiado"],
+            "otros": desglose["Otros"],
+            "digital_total": digital_total,
+            "ingresos_extra_efectivo": ingresos_extra_efe,
+            "egresos_efectivo": egresos_efe,
+            "egresos_total": egresos_total,
+            "esperado_efectivo": esperado_efectivo,
+            "top_productos": top_turno,
         }
 
+
 def cerrar_turno_caja_mejorado(turno_id, monto_cierre_real):
+    resumen = obtener_resumen_turno(turno_id)
+    esperado = resumen["esperado_efectivo"]
+    diferencia = float(monto_cierre_real) - esperado
+
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT monto_apertura FROM turnos_caja WHERE id = ?", (turno_id,))
-        apertura = cursor.fetchone()[0]
-        
-        # Calcular esperado = apertura + ventas en efectivo del turno
         cursor.execute("""
-            SELECT COALESCE(SUM(total), 0) FROM ventas 
-            WHERE turno_id = ? AND metodo_pago = 'Efectivo'
-        """, (turno_id,))
-        ventas_efectivo = cursor.fetchone()[0]
-        
-        esperado = apertura + ventas_efectivo
-        diferencia = monto_cierre_real - esperado
-        
-        cursor.execute("""
-            UPDATE turnos_caja 
-            SET fecha_cierre = datetime('now', 'localtime'), 
+            UPDATE turnos_caja
+            SET fecha_cierre = datetime('now', 'localtime'),
                 monto_cierre_esperado = ?,
-                monto_cierre_real = ?, 
-                diferencia = ?, 
+                monto_cierre_real = ?,
+                diferencia = ?,
                 estado = 'Cerrado'
             WHERE id = ?
-        """, (esperado, monto_cierre_real, diferencia, turno_id))
+        """, (esperado, float(monto_cierre_real), diferencia, turno_id))
         conn.commit()
-        return True, "Turno cerrado exitosamente.", esperado, diferencia
+    return True, "Turno cerrado exitosamente.", esperado, diferencia
+
+
+def cerrar_turno_caja(turno_id, monto_cierre_real):
+    ok, msg, _esp, _dif = cerrar_turno_caja_mejorado(turno_id, monto_cierre_real)
+    return ok, msg
+
+
+def obtener_historial_turnos(limite=30):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT tc.id, COALESCE(u.nombre, u.usuario, 'Admin'), tc.fecha_apertura, tc.fecha_cierre,
+                   tc.monto_apertura, COALESCE(tc.monto_cierre_esperado, 0), COALESCE(tc.monto_cierre_real, 0),
+                   COALESCE(tc.diferencia, 0), tc.estado
+            FROM turnos_caja tc
+            LEFT JOIN usuarios u ON tc.usuario_id = u.id
+            ORDER BY tc.id DESC
+            LIMIT ?
+        """, (limite,))
+        return cursor.fetchall()
+
 
 # ==========================================
-# DEVOLUCIONES PARCIALES
+# CRÉDITOS / FIADOS Y ABONOS
 # ==========================================
 
-def devolucion_parcial(venta_id, cantidad_devolver):
+def obtener_cuentas_cobrar():
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, cliente_nombre, monto_total, saldo_pendiente, estado,
+                   fecha_registro, COALESCE(cliente_telefono, ''), COALESCE(notas, '')
+            FROM cuentas_cobrar
+            ORDER BY CASE WHEN estado = 'Pendiente' THEN 0 ELSE 1 END, fecha_registro DESC
+        """)
+        return cursor.fetchall()
+
+
+def registrar_abono_cuenta(cuenta_id, monto, metodo_pago="Efectivo"):
+    monto = float(monto)
+    if monto <= 0:
+        return False, "El monto del abono debe ser mayor a 0.", 0.0
+
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT cliente_nombre, saldo_pendiente, estado FROM cuentas_cobrar WHERE id = ?", (cuenta_id,))
+        res = cursor.fetchone()
+        if not res:
+            return False, "Cuenta no encontrada.", 0.0
+        cliente_nombre, saldo_actual, estado = res
+        if estado == "Pagado" or saldo_actual <= 0:
+            return False, "Esta cuenta ya está pagada.", 0.0
+
+        monto_aplicado = min(monto, saldo_actual)
+        nuevo_saldo = max(0.0, saldo_actual - monto_aplicado)
+        nuevo_estado = "Pagado" if nuevo_saldo <= 0.01 else "Pendiente"
+        if nuevo_estado == "Pagado":
+            nuevo_saldo = 0.0
+
+        cursor.execute("INSERT INTO abonos (cuenta_id, monto, metodo_pago) VALUES (?, ?, ?)", (cuenta_id, monto_aplicado, metodo_pago))
+        cursor.execute("UPDATE cuentas_cobrar SET saldo_pendiente = ?, estado = ? WHERE id = ?", (nuevo_saldo, nuevo_estado, cuenta_id))
+
+        # Registrar ingreso en turno abierto si existe
+        cursor.execute("SELECT id FROM turnos_caja WHERE estado = 'Abierto' ORDER BY id DESC LIMIT 1")
+        res_turno = cursor.fetchone()
+        if res_turno:
+            cursor.execute(
+                "INSERT INTO movimientos_caja (turno_id, tipo, monto, descripcion, metodo_pago) VALUES (?, 'Ingreso', ?, ?, ?)",
+                (res_turno[0], monto_aplicado, f"Abono fiado #{cuenta_id} ({cliente_nombre}) [{metodo_pago}]", metodo_pago),
+            )
+        conn.commit()
+        return True, f"Abono de ${monto_aplicado:,.0f} ({metodo_pago}) registrado.", nuevo_saldo
+
+
+def obtener_abonos_cuenta(cuenta_id):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT id, fecha, monto, metodo_pago FROM abonos WHERE cuenta_id = ? ORDER BY fecha DESC",
+            (cuenta_id,),
+        )
+        return cursor.fetchall()
+
+
+# ==========================================
+# MESAS, BARRA Y DOMICILIOS (CUENTAS ABIERTAS)
+# ==========================================
+
+def obtener_mesas(tipo=None):
+    """Retorna lista de dicts con estado, cantidad de ítems y subtotal acumulado de cada mesa/barra/domicilio."""
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        params = []
+        where_sql = ""
+        if tipo and tipo != "Todas":
+            where_sql = "WHERE m.tipo = ?"
+            params.append(tipo)
+
+        cursor.execute(f"""
+            SELECT m.id, m.nombre, m.tipo, m.estado, COALESCE(m.cliente_nombre, ''),
+                   COALESCE(m.cliente_telefono, ''), COALESCE(m.direccion, ''),
+                   COALESCE(m.domiciliario, ''), COALESCE(m.costo_domicilio, 0.0),
+                   COALESCE(m.mesero, ''), m.fecha_apertura, COALESCE(m.notas, ''),
+                   COALESCE(SUM(mi.cantidad), 0) AS total_items,
+                   COALESCE(SUM(mi.precio * mi.cantidad), 0.0) AS subtotal,
+                   COALESCE(SUM(CASE WHEN mi.impreso_comanda = 0 THEN mi.cantidad ELSE 0 END), 0) AS pendientes_comanda
+            FROM mesas m
+            LEFT JOIN mesa_items mi ON mi.mesa_id = m.id
+            {where_sql}
+            GROUP BY m.id
+            ORDER BY
+                CASE m.tipo WHEN 'Mesa' THEN 1 WHEN 'Barra' THEN 2 ELSE 3 END,
+                CASE m.estado WHEN 'Ocupada' THEN 0 ELSE 1 END,
+                m.id ASC
+        """, params)
+        rows = cursor.fetchall()
+        return [
+            {
+                "id": r[0],
+                "nombre": r[1],
+                "tipo": r[2],
+                "estado": r[3],
+                "cliente_nombre": r[4],
+                "cliente_telefono": r[5],
+                "direccion": r[6],
+                "domiciliario": r[7],
+                "costo_domicilio": float(r[8]),
+                "mesero": r[9],
+                "fecha_apertura": r[10],
+                "notas": r[11],
+                "total_items": int(r[12]),
+                "subtotal": float(r[13]),
+                "pendientes_comanda": int(r[14]),
+            }
+            for r in rows
+        ]
+
+
+def obtener_mesa_por_id(mesa_id):
+    mesas = obtener_mesas()
+    return next((m for m in mesas if m["id"] == mesa_id), None)
+
+
+def crear_mesa(nombre, tipo="Mesa"):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        try:
+            cursor.execute("INSERT INTO mesas (nombre, tipo, estado) VALUES (?, ?, 'Libre')", (nombre.strip(), tipo))
+            conn.commit()
+            return True, f"{tipo} '{nombre}' creada.", cursor.lastrowid
+        except sqlite3.IntegrityError:
+            return False, f"Ya existe una mesa/espacio llamado '{nombre}'.", None
+
+
+def eliminar_mesa(mesa_id):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT estado FROM mesas WHERE id = ?", (mesa_id,))
+        r = cursor.fetchone()
+        if not r:
+            return False, "Mesa no encontrada."
+        if r[0] == "Ocupada":
+            return False, "No puedes eliminar una mesa ocupada. Cóbrala o libérala primero."
+        cursor.execute("DELETE FROM mesas WHERE id = ?", (mesa_id,))
+        conn.commit()
+        return True, "Mesa eliminada."
+
+
+def abrir_mesa(mesa_id, cliente_nombre="", mesero="", cliente_telefono="", direccion="", domiciliario="", costo_domicilio=0.0, notas=""):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            UPDATE mesas
+            SET estado = 'Ocupada',
+                cliente_nombre = ?,
+                mesero = ?,
+                cliente_telefono = ?,
+                direccion = ?,
+                domiciliario = ?,
+                costo_domicilio = ?,
+                notas = ?,
+                fecha_apertura = COALESCE(fecha_apertura, datetime('now', 'localtime'))
+            WHERE id = ?
+        """, (cliente_nombre.strip(), mesero.strip(), cliente_telefono.strip(), direccion.strip(), domiciliario.strip(), float(costo_domicilio or 0), notas.strip(), mesa_id))
+        conn.commit()
+        return True
+
+
+def crear_domicilio(cliente_nombre, cliente_telefono, direccion, domiciliario="", costo_domicilio=0.0, notas=""):
+    """Crea una cuenta abierta de tipo Domicilio para seguimiento hasta el regreso del domiciliario."""
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM mesas WHERE tipo = 'Domicilio'")
+        seq = cursor.fetchone()[0] + 1
+        etiqueta = f"Dom #{seq} - {cliente_nombre.strip()[:14]}" if cliente_nombre.strip() else f"Domicilio #{seq}"
+        # Garantizar nombre único
+        cursor.execute("SELECT id FROM mesas WHERE nombre = ?", (etiqueta,))
+        if cursor.fetchone():
+            etiqueta = f"{etiqueta} ({uuid.uuid4().hex[:3].upper()})"
+
+        cursor.execute("""
+            INSERT INTO mesas (nombre, tipo, estado, cliente_nombre, cliente_telefono, direccion, domiciliario, costo_domicilio, fecha_apertura, notas)
+            VALUES (?, 'Domicilio', 'Ocupada', ?, ?, ?, ?, ?, datetime('now', 'localtime'), ?)
+        """, (etiqueta, cliente_nombre.strip(), cliente_telefono.strip(), direccion.strip(), domiciliario.strip(), float(costo_domicilio or 0), notas.strip()))
+        mesa_id = cursor.lastrowid
+        conn.commit()
+        return True, etiqueta, mesa_id
+
+
+def obtener_items_mesa(mesa_id):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, producto_id, codigo, nombre, precio, cantidad, COALESCE(nota, ''), COALESCE(impreso_comanda, 0), fecha_agregado
+            FROM mesa_items
+            WHERE mesa_id = ?
+            ORDER BY id ASC
+        """, (mesa_id,))
+        return [
+            {
+                "item_id": r[0],
+                "id": r[1],
+                "codigo": r[2] or "",
+                "nombre": r[3],
+                "precio": float(r[4]),
+                "cantidad": int(r[5]),
+                "nota": r[6],
+                "impreso_comanda": int(r[7]),
+                "fecha_agregado": r[8],
+            }
+            for r in cursor.fetchall()
+        ]
+
+
+def agregar_item_mesa(mesa_id, producto_id, codigo, nombre, precio, cantidad=1, nota=""):
+    cantidad = int(cantidad)
+    if cantidad <= 0:
+        return False, "La cantidad debe ser mayor a 0."
+
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        disponible = obtener_stock_disponible_producto(producto_id, cursor)
+        cursor.execute("SELECT COALESCE(SUM(cantidad), 0) FROM mesa_items WHERE mesa_id = ? AND producto_id = ?", (mesa_id, producto_id))
+        en_mesa = int(cursor.fetchone()[0])
+        if en_mesa + cantidad > disponible:
+            return False, f"Stock insuficiente para '{nombre}'. Disponible: {disponible}."
+
+        # Asegurar mesa marcada como Ocupada
+        cursor.execute("""
+            UPDATE mesas
+            SET estado = 'Ocupada', fecha_apertura = COALESCE(fecha_apertura, datetime('now', 'localtime'))
+            WHERE id = ?
+        """, (mesa_id,))
+
+        nota_clean = (nota or "").strip()
+        # Si existe una línea sin comandar con mismo producto, precio y nota, sumar cantidad
+        cursor.execute("""
+            SELECT id, cantidad FROM mesa_items
+            WHERE mesa_id = ? AND producto_id = ? AND precio = ? AND COALESCE(nota, '') = ? AND impreso_comanda = 0
+            LIMIT 1
+        """, (mesa_id, producto_id, float(precio), nota_clean))
+        existente = cursor.fetchone()
+        if existente:
+            cursor.execute("UPDATE mesa_items SET cantidad = ? WHERE id = ?", (existente[1] + cantidad, existente[0]))
+        else:
+            cursor.execute("""
+                INSERT INTO mesa_items (mesa_id, producto_id, codigo, nombre, precio, cantidad, nota, impreso_comanda)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+            """, (mesa_id, producto_id, codigo or "", nombre, float(precio), cantidad, nota_clean))
+
+        conn.commit()
+        return True, "Ítem agregado a la cuenta."
+
+
+def actualizar_cantidad_item_mesa(item_id, nueva_cantidad):
+    nueva_cantidad = int(nueva_cantidad)
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        if nueva_cantidad <= 0:
+            cursor.execute("DELETE FROM mesa_items WHERE id = ?", (item_id,))
+        else:
+            cursor.execute("SELECT producto_id, nombre FROM mesa_items WHERE id = ?", (item_id,))
+            r = cursor.fetchone()
+            if not r:
+                return False, "Ítem no encontrado."
+            disponible = obtener_stock_disponible_producto(r[0], cursor)
+            if nueva_cantidad > disponible:
+                return False, f"Stock insuficiente ({disponible} disponibles)."
+            cursor.execute("UPDATE mesa_items SET cantidad = ? WHERE id = ?", (nueva_cantidad, item_id))
+        conn.commit()
+        return True, "Cantidad actualizada."
+
+
+def eliminar_item_mesa(item_id):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM mesa_items WHERE id = ?", (item_id,))
+        conn.commit()
+        return True
+
+
+def marcar_comanda_impresa(mesa_id):
+    """Obtiene los ítems pendientes de comanda (impreso_comanda = 0) y los marca como impresos."""
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, nombre, cantidad, COALESCE(nota, '')
+            FROM mesa_items
+            WHERE mesa_id = ? AND impreso_comanda = 0
+            ORDER BY id ASC
+        """, (mesa_id,))
+        pendientes = cursor.fetchall()
+        if pendientes:
+            cursor.execute("UPDATE mesa_items SET impreso_comanda = 1 WHERE mesa_id = ? AND impreso_comanda = 0", (mesa_id,))
+            conn.commit()
+        return pendientes
+
+
+def mover_o_unir_mesa(origen_id, destino_id):
+    """Mueve todos los ítems de origen_id a destino_id (sirve para cambiar de mesa o unir dos cuentas)."""
+    if origen_id == destino_id:
+        return False, "La mesa origen y destino son iguales."
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT cliente_nombre, mesero, fecha_apertura FROM mesas WHERE id = ?", (origen_id,))
+        orig = cursor.fetchone()
+        if not orig:
+            return False, "Mesa origen no encontrada."
+
+        cursor.execute("UPDATE mesa_items SET mesa_id = ? WHERE mesa_id = ?", (destino_id, origen_id))
+        cursor.execute("""
+            UPDATE mesas
+            SET estado = 'Ocupada',
+                cliente_nombre = CASE WHEN COALESCE(cliente_nombre, '') = '' THEN ? ELSE cliente_nombre END,
+                mesero = CASE WHEN COALESCE(mesero, '') = '' THEN ? ELSE mesero END,
+                fecha_apertura = COALESCE(fecha_apertura, ?, datetime('now', 'localtime'))
+            WHERE id = ?
+        """, (orig[0] or "", orig[1] or "", orig[2], destino_id))
+        cursor.execute("""
+            UPDATE mesas
+            SET estado = 'Libre', cliente_nombre = '', cliente_telefono = '', direccion = '',
+                domiciliario = '', costo_domicilio = 0.0, mesero = '', fecha_apertura = NULL, notas = ''
+            WHERE id = ?
+        """, (origen_id,))
+        conn.commit()
+        return True, "Cuenta transferida correctamente."
+
+
+def liberar_mesa(mesa_id):
+    """Limpia los ítems y libera la mesa (si es Domicilio, la elimina al cerrarse)."""
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT tipo FROM mesas WHERE id = ?", (mesa_id,))
+        r = cursor.fetchone()
+        if not r:
+            return
+        cursor.execute("DELETE FROM mesa_items WHERE mesa_id = ?", (mesa_id,))
+        if r[0] == "Domicilio":
+            cursor.execute("DELETE FROM mesas WHERE id = ?", (mesa_id,))
+        else:
+            cursor.execute("""
+                UPDATE mesas
+                SET estado = 'Libre', cliente_nombre = '', cliente_telefono = '', direccion = '',
+                    domiciliario = '', costo_domicilio = 0.0, mesero = '', fecha_apertura = NULL, notas = ''
+                WHERE id = ?
+            """, (mesa_id,))
+        conn.commit()
+
+
+# ==========================================
+# SINCRONIZACIÓN NUBE, CLIENTES, DEVOLUCIONES Y KARDEX
+# ==========================================
+
+def obtener_ventas_no_sincronizadas():
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT v.id, p.codigo, p.nombre, v.cantidad, v.precio_unitario, v.total, v.fecha, v.metodo_pago, COALESCE(v.descuento, 0), v.cliente_nombre, COALESCE(v.impuestos, 0)
+            FROM ventas v
+            JOIN productos p ON v.producto_id = p.id
+            WHERE v.sincronizado = 0
+        """)
+        return cursor.fetchall()
+
+
+def marcar_venta_sincronizada(venta_id):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE ventas SET sincronizado = 1 WHERE id = ?", (venta_id,))
+        conn.commit()
+
+
+def obtener_todos_productos():
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, codigo, nombre, categoria, precio_venta, stock, stock_minimo FROM productos")
+        return cursor.fetchall()
+
+
+def obtener_productos_stock_bajo():
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, codigo, nombre, stock, stock_minimo
+            FROM productos
+            WHERE COALESCE(es_combo, 0) = 0 AND stock <= stock_minimo
+            ORDER BY stock ASC
+        """)
+        return cursor.fetchall()
+
+
+def devolucion_parcial(venta_id, cantidad_devolver, usuario_id=1):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
@@ -1206,73 +2342,80 @@ def devolucion_parcial(venta_id, cantidad_devolver):
             res = cursor.fetchone()
             if not res:
                 return False, "Venta no encontrada."
-            
-            producto_id, cant_original, precio_unit, total_original = res
-            
+
+            producto_id, cant_original, precio_unit, _total_original = res
             if cantidad_devolver >= cant_original:
                 return False, f"Para devolver todo ({cant_original} unidades), usa 'Anular Venta'."
-            
             if cantidad_devolver <= 0:
                 return False, "La cantidad a devolver debe ser mayor a 0."
-            
-            # Obtener stock anterior
-            cursor.execute("SELECT stock FROM productos WHERE id = ?", (producto_id,))
-            res_stock = cursor.fetchone()
-            stock_anterior = res_stock[0] if res_stock else 0
-            stock_nuevo = stock_anterior + cantidad_devolver
-            
-            # Actualizar la venta con la nueva cantidad
+
+            cursor.execute("SELECT nombre, stock, COALESCE(es_combo, 0) FROM productos WHERE id = ?", (producto_id,))
+            res_p = cursor.fetchone()
+            p_nombre, stock_anterior, es_combo = res_p
+
             nueva_cantidad = cant_original - cantidad_devolver
             nuevo_total = nueva_cantidad * precio_unit
-            
-            cursor.execute("""
-                UPDATE ventas SET cantidad = ?, total = ? WHERE id = ?
-            """, (nueva_cantidad, nuevo_total, venta_id))
-            
-            # Devolver stock
-            cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (stock_nuevo, producto_id))
-            
-            # Registrar movimiento
-            registrar_movimiento_inventario(cursor, producto_id, 'Entrada', cantidad_devolver, 'Devolución Parcial', stock_anterior, stock_nuevo)
-            
+            cursor.execute("UPDATE ventas SET cantidad = ?, total = ? WHERE id = ?", (nueva_cantidad, nuevo_total, venta_id))
+
+            if es_combo == 1:
+                cursor.execute("SELECT producto_id, cantidad FROM combos_detalle WHERE combo_id = ?", (producto_id,))
+                for cid, c_cant in cursor.fetchall():
+                    dev = c_cant * cantidad_devolver
+                    cursor.execute("SELECT stock FROM productos WHERE id = ?", (cid,))
+                    cs_ant = cursor.fetchone()[0]
+                    cs_nue = cs_ant + dev
+                    cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (cs_nue, cid))
+                    registrar_movimiento_inventario(cursor, cid, 'Entrada', dev, f'Devolución Parcial Combo: {p_nombre}', cs_ant, cs_nue, usuario_id)
+            else:
+                stock_nuevo = stock_anterior + cantidad_devolver
+                cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (stock_nuevo, producto_id))
+                registrar_movimiento_inventario(cursor, producto_id, 'Entrada', cantidad_devolver, 'Devolución Parcial', stock_anterior, stock_nuevo, usuario_id)
+
             conn.commit()
             return True, f"Devolución parcial exitosa: {cantidad_devolver} unidades devueltas al inventario."
         except Exception as e:
             conn.rollback()
             return False, f"Error: {str(e)}"
 
-# ==========================================
-# CLIENTES RECURRENTES
-# ==========================================
 
 def obtener_clientes(filtro=""):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         if filtro:
             q = f"%{filtro}%"
-            cursor.execute("SELECT id, nombre, identificacion, telefono, email, direccion FROM clientes WHERE nombre LIKE ? OR identificacion LIKE ? ORDER BY nombre", (q, q))
+            cursor.execute("SELECT id, nombre, identificacion, telefono, email, direccion FROM clientes WHERE nombre LIKE ? OR identificacion LIKE ? OR telefono LIKE ? ORDER BY nombre", (q, q, q))
         else:
             cursor.execute("SELECT id, nombre, identificacion, telefono, email, direccion FROM clientes ORDER BY nombre")
         return cursor.fetchall()
 
-def guardar_cliente(nombre, identificacion, telefono, email, direccion):
+
+def insertar_cliente(nombre, identificacion="", telefono="", email="", direccion="", notas=""):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
-        try:
-            cursor.execute("""
-                INSERT INTO clientes (nombre, identificacion, telefono, email, direccion)
-                VALUES (?, ?, ?, ?, ?)
-            """, (nombre, identificacion, telefono, email, direccion))
-            conn.commit()
-            return True, "Cliente guardado exitosamente."
-        except Exception as e:
-            return False, str(e)
+        cursor.execute(
+            "INSERT INTO clientes (nombre, identificacion, telefono, email, direccion, notas) VALUES (?, ?, ?, ?, ?, ?)",
+            (nombre, identificacion, telefono, email, direccion, notas),
+        )
+        conn.commit()
+        return True, "Cliente guardado."
+
+
+def guardar_cliente(nombre, identificacion, telefono, email, direccion):
+    return insertar_cliente(nombre, identificacion, telefono, email, direccion, "")
+
 
 def buscar_cliente_por_identificacion(identificacion):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT id, nombre, identificacion, telefono, email, direccion FROM clientes WHERE identificacion = ?", (identificacion,))
         return cursor.fetchone()
+
+
+def buscar_clientes_autocompletar(texto):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT nombre, identificacion FROM clientes WHERE nombre LIKE ? OR identificacion LIKE ? LIMIT 8", (f"%{texto}%", f"%{texto}%"))
+        return cursor.fetchall()
 
 
 # --- KARDEX DE INVENTARIO ---
@@ -1298,10 +2441,10 @@ def obtener_kardex_producto(producto_id):
         """, (producto_id,))
         return cursor.fetchall()
 
+
 def modificar_codigo_producto(producto_id, nuevo_codigo):
     """Modifica el código de un producto en la base de datos."""
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         cursor.execute("UPDATE productos SET codigo = ? WHERE id = ?", (nuevo_codigo, producto_id))
         conn.commit()
-
