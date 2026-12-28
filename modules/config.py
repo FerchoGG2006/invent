@@ -30,6 +30,17 @@ TIPOS_NEGOCIO = [
 ]
 
 
+def _traer_al_frente(win):
+    """Asegura que la ventana aparezca al frente en Windows 11 aunque root esté oculto."""
+    try:
+        win.lift()
+        win.attributes("-topmost", True)
+        win.focus_force()
+        win.after(350, lambda: win.attributes("-topmost", False) if win.winfo_exists() else None)
+    except Exception:
+        pass
+
+
 def solicitar_autorizacion_admin(app, motivo="Esta acción requiere autorización de Administrador"):
     """
     Si el usuario actual ya es Administrador, autoriza de inmediato.
@@ -119,6 +130,7 @@ def mostrar_configuracion_inicial(app):
     x = (setup_win.winfo_screenwidth() // 2) - 255
     y = max(20, (setup_win.winfo_screenheight() // 2) - 380)
     setup_win.geometry(f"+{x}+{y}")
+    _traer_al_frente(setup_win)
 
     def on_close():
         app.root.destroy()
@@ -285,6 +297,7 @@ def mostrar_registro_administrador(app):
     x = (reg_win.winfo_screenwidth() // 2) - 210
     y = (reg_win.winfo_screenheight() // 2) - 245
     reg_win.geometry(f"+{x}+{y}")
+    _traer_al_frente(reg_win)
 
     def on_close():
         app.root.destroy()
@@ -351,6 +364,7 @@ def mostrar_login(app):
     x = (login_win.winfo_screenwidth() // 2) - 210
     y = (login_win.winfo_screenheight() // 2) - 260
     login_win.geometry(f"+{x}+{y}")
+    _traer_al_frente(login_win)
 
     def on_close():
         app.root.destroy()
@@ -396,6 +410,7 @@ def mostrar_login(app):
             app.usuario_actual_id = usuario_autenticado["id"]
             login_win.destroy()
             app.root.deiconify()
+            _traer_al_frente(app.root)
             if hasattr(app, "aplicar_permisos_rol"):
                 app.aplicar_permisos_rol()
         else:
@@ -622,6 +637,8 @@ def mostrar_splash(app, config):
     x = (splash.winfo_screenwidth() // 2) - (width // 2)
     y = (splash.winfo_screenheight() // 2) - (height // 2)
     splash.geometry(f"{width}x{height}+{x}+{y}")
+    splash.attributes("-topmost", True)
+    splash.lift()
 
     frame_content = ctk.CTkFrame(splash, fg_color=BRAND_DARK, corner_radius=0)
     frame_content.pack(expand=True, fill=tk.BOTH, padx=32, pady=24)

@@ -203,7 +203,10 @@ class InventarioApp:
 
     def verificar_conexion_async(self):
         def on_result(conectado):
-            self.root.after(0, lambda: self.actualizar_indicador_conexion(conectado))
+            try:
+                self.root.after(0, lambda: self.actualizar_indicador_conexion(conectado))
+            except (RuntimeError, tk.TclError):
+                pass
         verificar_conexion_async(on_result)
 
     def actualizar_indicador_conexion(self, conectado):

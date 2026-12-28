@@ -1197,8 +1197,10 @@ def obtener_ventas_reporte(filtro_fecha="Todo", fecha_especifica=None):
         return cursor.fetchall()
 
 
-def _calcular_desglose_pagos_cursor(cursor, where_clause, params):
-    """Desglosa ingresos exactos por medio de pago incluyendo las fracciones de ventas Mixto."""
+def _calcular_desglose_pagos_cursor(cursor, where_clause_v, params):
+    """Desglosa ingresos exactos por medio de pago incluyendo las fracciones de ventas Mixto.
+    where_clause_v debe referenciar la tabla ventas con alias 'v' (ej: 'WHERE v.turno_id = ?' o 'WHERE date(v.fecha) = ...').
+    """
     desglose = {
         "Efectivo": 0.0,
         "Nequi": 0.0,
@@ -1211,10 +1213,10 @@ def _calcular_desglose_pagos_cursor(cursor, where_clause, params):
 
     # Ventas con método directo (no Mixto)
     cursor.execute(f"""
-        SELECT metodo_pago, COALESCE(SUM(total), 0)
-        FROM ventas
-        {where_clause}
-        GROUP BY metodo_pago
+        SELECT v.metodo_pago, COALESCE(SUM(v.total), 0)
+        FROM ventas v
+        {where_clause_v}
+        GROUP BY v.metodo_pago
     """, params)
     for mp, monto in cursor.fetchall():
         if mp == "Mixto":
@@ -1229,9 +1231,8 @@ def _calcular_desglose_pagos_cursor(cursor, where_clause, params):
             desglose["Otros"] += float(monto)
 
     # Ventas Mixto (leer de ventas_pagos)
-    where_vp = where_clause.replace("WHERE ", "WHERE v.") if where_clause else ""
-    if where_vp:
-        where_vp = f"{where_vp} AND v.metodo_pago = 'Mixto'"
+    if where_clause_v:
+        where_vp = f"{where_clause_v} AND v.metodo_pago = 'Mixto'"
     else:
         where_vp = "WHERE v.metodo_pago = 'Mixto'"
 
@@ -1258,20 +1259,20 @@ def _calcular_desglose_pagos_cursor(cursor, where_clause, params):
 def obtener_resumen_ventas(filtro_fecha="Todo", fecha_especifica=None):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
-        condicion, params = _construir_condicion_fecha("", filtro_fecha, fecha_especifica)
+        condicion_v, params = _construir_condicion_fecha("v", filtro_fecha, fecha_especifica)
 
         cursor.execute(f"""
             SELECT
-                COALESCE(SUM(total), 0),
-                COUNT(id),
-                COALESCE(SUM(COALESCE(descuento, 0)), 0),
-                COALESCE(SUM(COALESCE(propina, 0)), 0),
-                COALESCE(SUM((cantidad * precio_unitario - COALESCE(descuento, 0)) - (cantidad * precio_costo_unitario)), 0)
-            FROM ventas
-            {condicion}
+                COALESCE(SUM(v.total), 0),
+                COUNT(v.id),
+                COALESCE(SUM(COALESCE(v.descuento, 0)), 0),
+                COALESCE(SUM(COALESCE(v.propina, 0)), 0),
+                COALESCE(SUM((v.cantidad * v.precio_unitario - COALESCE(v.descuento, 0)) - (v.cantidad * v.precio_costo_unitario)), 0)
+            FROM ventas v
+            {condicion_v}
         """, params)
         res = cursor.fetchone()
-        desglose = _calcular_desglose_pagos_cursor(cursor, condicion, params)
+        desglose = _calcular_desglose_pagos_cursor(cursor, condicion_v, params)
 
         digital_total = desglose["Nequi"] + desglose["Daviplata"] + desglose["Transferencia"] + desglose["Datáfono"]
         return {
@@ -1840,7 +1841,7 @@ def obtener_resumen_turno(turno_id):
         """, (turno_id,))
         res = cursor.fetchone()
 
-        desglose = _calcular_desglose_pagos_cursor(cursor, "WHERE turno_id = ?", [turno_id])
+        desglose = _calcular_desglose_pagos_cursor(cursor, "WHERE v.turno_id = ?", [turno_id])
 
         # Movimientos manuales del turno (excluyendo los asientos de apertura/cierre)
         cursor.execute("""
