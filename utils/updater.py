@@ -12,7 +12,7 @@ from tkinter import messagebox
 
 VERSION_URL = "https://raw.githubusercontent.com/FerchoGG2006/invent/main/version.json"
 RELEASES_URL = "https://github.com/FerchoGG2006/invent/releases/latest"
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 
 
 def _parse_version(ver_str):
@@ -31,7 +31,7 @@ def buscar_actualizaciones(app):
     """Consulta version.json en segundo plano sin bloquear el arranque ni escribir archivos en TEMP."""
     def check():
         try:
-            req = urllib.request.Request(VERSION_URL, headers={"User-Agent": "RondaDesktop/1.4"})
+            req = urllib.request.Request(VERSION_URL, headers={"User-Agent": "RondaDesktop/1.5"})
             with urllib.request.urlopen(req, timeout=5) as response:
                 data = json.loads(response.read().decode("utf-8"))
 

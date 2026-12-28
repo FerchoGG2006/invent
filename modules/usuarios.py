@@ -8,6 +8,7 @@ import customtkinter as ctk
 import database
 from utils.branding import BRAND_DARK, BRAND_GOLD_LIGHT
 from utils import theme as T
+from utils.ui_components import crear_dialogo, RondaEntry, RondaSelect
 
 
 def mostrar_gestion_usuarios(app):
@@ -17,31 +18,21 @@ def mostrar_gestion_usuarios(app):
         if not ok_admin:
             return
 
-    win = ctk.CTkToplevel(app.root)
-    win.title("Gestión de Usuarios y Roles")
-    win.geometry("560x520")
-    win.configure(fg_color=T.CANVAS_BG)
-    win.resizable(False, False)
-    win.grab_set()
-
-    win.update_idletasks()
-    x = (win.winfo_screenwidth() // 2) - 280
-    y = (win.winfo_screenheight() // 2) - 260
-    win.geometry(f"+{x}+{y}")
+    win = crear_dialogo(app.root, "Gestión de Usuarios y Roles", width=580, height=540)
 
     frame_header = ctk.CTkFrame(win, fg_color=BRAND_DARK, corner_radius=0, height=58)
     frame_header.pack(fill=tk.X)
     frame_header.pack_propagate(False)
-    ctk.CTkLabel(frame_header, text="GESTIÓN DE USUARIOS Y PERMISOS", font=("Segoe UI", 12, "bold"), text_color=BRAND_GOLD_LIGHT).pack(pady=16)
+    ctk.CTkLabel(frame_header, text="GESTIÓN DE USUARIOS Y PERMISOS", font=T.font(12, "bold"), text_color=BRAND_GOLD_LIGHT).pack(pady=16)
 
     ctk.CTkLabel(
         win,
         text="• Administrador: Acceso total (costos, utilidades, anulaciones, cierre completo).\n"
              "• Cajero / Mesero: Solo ventas, mesas, caja ciega y fiados (sin ver costos ni borrar).",
-        font=("Segoe UI", 9), text_color=T.TEXT_MUTED, justify=tk.LEFT
+        font=T.font(10), text_color=T.TEXT_MUTED, justify=tk.LEFT
     ).pack(anchor=tk.W, padx=22, pady=(10, 4))
 
-    frame_content = ctk.CTkFrame(win, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12)
+    frame_content = ctk.CTkFrame(win, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_PANEL)
     frame_content.pack(fill=tk.BOTH, expand=True, padx=20, pady=(4, 18))
 
     frame_tabla = ctk.CTkFrame(frame_content, fg_color="transparent")
@@ -68,32 +59,29 @@ def mostrar_gestion_usuarios(app):
     frame_botones.pack(fill=tk.X, padx=15, pady=12)
 
     def nuevo_usuario():
-        win_nuevo = ctk.CTkToplevel(win)
-        win_nuevo.title("Nuevo Usuario")
-        win_nuevo.geometry("360x420")
-        win_nuevo.configure(fg_color=T.CANVAS_BG)
-        win_nuevo.grab_set()
+        win_nuevo = crear_dialogo(win, "Nuevo Usuario", width=380, height=440)
 
-        ctk.CTkLabel(win_nuevo, text="NUEVO USUARIO", font=("Segoe UI", 12, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=15)
+        ctk.CTkLabel(win_nuevo, text="NUEVO USUARIO", font=T.font(13, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=15)
 
         frame_form = ctk.CTkFrame(win_nuevo, fg_color="transparent")
         frame_form.pack(fill=tk.BOTH, expand=True, padx=22)
 
-        ctk.CTkLabel(frame_form, text="Nombre Completo:", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor="w")
-        ent_nombre = ctk.CTkEntry(frame_form)
-        ent_nombre.pack(fill=tk.X, pady=(0, 10))
+        ctk.CTkLabel(frame_form, text="Nombre Completo:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor="w")
+        ent_nombre = RondaEntry(frame_form, height=36)
+        ent_nombre.pack(fill=tk.X, pady=(2, 10))
+        ent_nombre.focus_set()
 
-        ctk.CTkLabel(frame_form, text="Usuario (Login):", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor="w")
-        ent_usuario = ctk.CTkEntry(frame_form)
-        ent_usuario.pack(fill=tk.X, pady=(0, 10))
+        ctk.CTkLabel(frame_form, text="Usuario (Login):", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor="w")
+        ent_usuario = RondaEntry(frame_form, height=36)
+        ent_usuario.pack(fill=tk.X, pady=(2, 10))
 
-        ctk.CTkLabel(frame_form, text="Contraseña / PIN:", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor="w")
-        ent_pass = ctk.CTkEntry(frame_form, show="*")
-        ent_pass.pack(fill=tk.X, pady=(0, 10))
+        ctk.CTkLabel(frame_form, text="Contraseña / PIN:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor="w")
+        ent_pass = RondaEntry(frame_form, height=36, show="•")
+        ent_pass.pack(fill=tk.X, pady=(2, 10))
 
-        ctk.CTkLabel(frame_form, text="Rol:", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor="w")
-        combo_rol = ctk.CTkComboBox(frame_form, values=["Cajero", "Mesero", "Administrador"])
-        combo_rol.pack(fill=tk.X, pady=(0, 18))
+        ctk.CTkLabel(frame_form, text="Rol:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor="w")
+        combo_rol = RondaSelect(frame_form, values=["Cajero", "Mesero", "Administrador"], height=36)
+        combo_rol.pack(fill=tk.X, pady=(2, 16))
         combo_rol.set("Cajero")
 
         def guardar_usr():
@@ -111,7 +99,7 @@ def mostrar_gestion_usuarios(app):
             else:
                 messagebox.showerror("Error", "El nombre de usuario ya existe.", parent=win_nuevo)
 
-        ctk.CTkButton(win_nuevo, text="Guardar", fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=("Segoe UI", 10, "bold"), height=36, corner_radius=8, command=guardar_usr).pack(pady=14, padx=22, fill=tk.X)
+        ctk.CTkButton(win_nuevo, text="Guardar", fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=T.font(11, "bold"), height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, command=guardar_usr).pack(pady=14, padx=22, fill=tk.X)
 
     def cambiar_clave():
         sel = tabla.selection()
@@ -150,6 +138,6 @@ def mostrar_gestion_usuarios(app):
             else:
                 messagebox.showerror("Error", msg, parent=win)
 
-    ctk.CTkButton(frame_botones, text="+ Nuevo", font=("Segoe UI", 10, "bold"), fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=34, corner_radius=8, width=100, command=nuevo_usuario).pack(side=tk.LEFT, padx=4)
-    ctk.CTkButton(frame_botones, text="Cambiar Clave", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=34, corner_radius=8, width=115, command=cambiar_clave).pack(side=tk.LEFT, padx=4)
-    ctk.CTkButton(frame_botones, text="Eliminar", font=("Segoe UI", 10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=34, corner_radius=8, width=95, command=eliminar_usuario).pack(side=tk.RIGHT, padx=4)
+    ctk.CTkButton(frame_botones, text="+ Nuevo", font=T.font(10, "bold"), fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=38, corner_radius=T.RADIUS_CONTROL, width=104, command=nuevo_usuario).pack(side=tk.LEFT, padx=4)
+    ctk.CTkButton(frame_botones, text="Cambiar Clave", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=38, corner_radius=T.RADIUS_CONTROL, width=124, command=cambiar_clave).pack(side=tk.LEFT, padx=4)
+    ctk.CTkButton(frame_botones, text="Eliminar", font=T.font(10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=38, corner_radius=T.RADIUS_CONTROL, width=96, command=eliminar_usuario).pack(side=tk.RIGHT, padx=4)

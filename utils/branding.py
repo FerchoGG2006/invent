@@ -9,9 +9,9 @@ import unicodedata
 
 APP_NAME = "Ronda"
 APP_TAGLINE = "Estancos & Resto-bares"
-BRAND_DARK = "#111318"
-BRAND_GOLD = "#F59E0B"
-BRAND_GOLD_LIGHT = "#FBBF24"
+BRAND_DARK = "#101114"
+BRAND_GOLD = "#FFAD00"
+BRAND_GOLD_LIGHT = "#FFCA33"
 
 _ICON_CACHE = {}
 _PRODUCT_IMG_CACHE = {}

@@ -15,6 +15,7 @@ import database
 from utils.tickets import generar_texto_comanda, generar_texto_precuenta, abrir_whatsapp
 from utils.branding import BRAND_DARK, BRAND_GOLD_LIGHT
 from utils import theme as T
+from utils.ui_components import aplicar_tags_treeview, crear_dialogo
 from modules.cobro_modal import mostrar_modal_cobro
 
 
@@ -35,143 +36,153 @@ class MesasTab:
         # ============================================
         frame_izq = ctk.CTkFrame(
             self.tab, fg_color=T.SURFACE_BG,
-            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12
+            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_PANEL
         )
-        frame_izq.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(10, 6), pady=10)
+        frame_izq.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(16, 8), pady=16)
 
         # Barra superior de acciones
         top_izq = ctk.CTkFrame(frame_izq, fg_color="transparent")
-        top_izq.pack(fill=tk.X, padx=14, pady=(12, 6))
+        top_izq.pack(fill=tk.X, padx=16, pady=(14, 8))
 
-        ctk.CTkLabel(top_izq, text="MESAS, BARRA Y DOMICILIOS", font=("Segoe UI", 12, "bold"), text_color=T.TEXT_PRIMARY).pack(side=tk.LEFT)
+        ctk.CTkLabel(top_izq, text="Mesas y barra", font=T.font(20, "bold"), text_color=T.TEXT_PRIMARY).pack(side=tk.LEFT)
 
         ctk.CTkButton(
-            top_izq, text="+ Domicilio", width=102, height=30, corner_radius=8,
-            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
-            text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=self.modal_nuevo_domicilio
+            top_izq, text="+ Domicilio", width=106, height=34, corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1,
+            text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.modal_nuevo_domicilio
         ).pack(side=tk.RIGHT, padx=(4, 0))
 
         ctk.CTkButton(
-            top_izq, text="+ Mesa/Barra", width=104, height=30, corner_radius=8,
-            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
-            text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=self.modal_nueva_mesa
+            top_izq, text="+ Mesa / Barra", width=112, height=34, corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1,
+            text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.modal_nueva_mesa
         ).pack(side=tk.RIGHT, padx=4)
 
         # Filtros por tipo
         frame_filtros = ctk.CTkFrame(frame_izq, fg_color="transparent")
-        frame_filtros.pack(fill=tk.X, padx=14, pady=(0, 8))
+        frame_filtros.pack(fill=tk.X, padx=16, pady=(0, 8))
 
         self.btns_filtro = {}
         for clave, texto in [("Todas", "Todas"), ("Mesa", "Mesas"), ("Barra", "Barra"), ("Domicilio", "Domicilios")]:
             b = ctk.CTkButton(
-                frame_filtros, text=texto, height=28, width=82, corner_radius=14, font=("Segoe UI", 10, "bold"),
-                border_width=1, command=lambda c=clave: self.cambiar_filtro(c)
+                frame_filtros, text=texto, height=32, width=84, corner_radius=T.RADIUS_PILL, font=T.font(10, "bold"),
+                border_width=0, command=lambda c=clave: self.cambiar_filtro(c)
             )
-            b.pack(side=tk.LEFT, padx=(0, 5))
+            b.pack(side=tk.LEFT, padx=(0, 6))
             self.btns_filtro[clave] = b
 
-        self.lbl_resumen_mesas = ctk.CTkLabel(frame_filtros, text="", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_MUTED)
+        self.lbl_resumen_mesas = ctk.CTkLabel(frame_filtros, text="", font=T.font(10, "bold"), text_color=T.TEXT_MUTED)
         self.lbl_resumen_mesas.pack(side=tk.RIGHT)
 
         # Grid scrollable de tarjetas de mesas
-        self.frame_cards = ctk.CTkScrollableFrame(frame_izq, fg_color=T.SURFACE_SUBTLE, corner_radius=10)
-        self.frame_cards.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 14))
+        self.frame_cards = ctk.CTkScrollableFrame(frame_izq, fg_color=T.SURFACE_SUBTLE, corner_radius=12)
+        self.frame_cards.pack(fill=tk.BOTH, expand=True, padx=16, pady=(0, 16))
         for c in range(3):
-            self.frame_cards.columnconfigure(c, weight=1)
+            self.frame_cards.columnconfigure(c, weight=1, uniform="mesacol")
 
         # ============================================
         # PANEL DERECHO: DETALLE DE CUENTA ABIERTA
         # ============================================
         frame_der = ctk.CTkFrame(
             self.tab, fg_color=T.SURFACE_BG,
-            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12, width=520
+            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_PANEL, width=520
         )
-        frame_der.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(6, 10), pady=10)
+        frame_der.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(8, 16), pady=16)
 
-        # Encabezado cuenta seleccionada
-        hdr_der = ctk.CTkFrame(frame_der, fg_color=T.SURFACE_SUBTLE, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=10)
-        hdr_der.pack(fill=tk.X, padx=12, pady=(12, 6))
+        # Encabezado cuenta seleccionada (diferencia ver cuenta vs cargar pedido)
+        hdr_der = ctk.CTkFrame(frame_der, fg_color=T.SURFACE_SUBTLE, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12)
+        hdr_der.pack(fill=tk.X, padx=14, pady=(14, 8))
 
         hdr_top = ctk.CTkFrame(hdr_der, fg_color="transparent")
-        hdr_top.pack(fill=tk.X, padx=12, pady=(8, 2))
-        self.lbl_mesa_titulo = ctk.CTkLabel(hdr_top, text="Selecciona una Mesa o Domicilio", font=("Segoe UI", 13, "bold"), text_color=T.TEXT_PRIMARY)
+        hdr_top.pack(fill=tk.X, padx=12, pady=(10, 2))
+        self.lbl_mesa_titulo = ctk.CTkLabel(hdr_top, text="Selecciona una Mesa o Domicilio", font=T.font(15, "bold"), text_color=T.TEXT_PRIMARY)
         self.lbl_mesa_titulo.pack(side=tk.LEFT)
 
         self.btn_editar_mesa = ctk.CTkButton(
-            hdr_top, text="Datos", width=68, height=26, corner_radius=7,
-            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
-            text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 9, "bold"), command=self.modal_editar_datos_mesa
+            hdr_top, text="Datos", width=70, height=30, corner_radius=8,
+            fg_color=T.SURFACE_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_STRONG, border_width=1,
+            text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.modal_editar_datos_mesa
         )
         self.btn_editar_mesa.pack(side=tk.RIGHT)
 
-        self.lbl_mesa_sub = ctk.CTkLabel(hdr_der, text="Haz clic en una tarjeta a la izquierda para abrir o cargar rondas.", font=("Segoe UI", 10), text_color=T.TEXT_MUTED)
-        self.lbl_mesa_sub.pack(anchor=tk.W, padx=12, pady=(0, 8))
+        self.lbl_mesa_sub = ctk.CTkLabel(hdr_der, text="Haz clic en una tarjeta a la izquierda para consultar o cargar rondas.", font=T.font(10), text_color=T.TEXT_MUTED)
+        self.lbl_mesa_sub.pack(anchor=tk.W, padx=12, pady=(0, 10))
 
-        # Buscador rápido y nota para agregar productos a la cuenta
+        # Buscador rápido y nota para agregar productos a la cuenta activa
         frame_add = ctk.CTkFrame(frame_der, fg_color="transparent")
-        frame_add.pack(fill=tk.X, padx=12, pady=4)
+        frame_add.pack(fill=tk.X, padx=14, pady=4)
 
-        self.entry_busca_mesa = ctk.CTkEntry(frame_add, placeholder_text="Código de barras o nombre del producto...", height=32, corner_radius=8)
+        self.entry_busca_mesa = ctk.CTkEntry(
+            frame_add, placeholder_text="Cargar producto a esta cuenta (código o nombre)...", height=36,
+            corner_radius=T.RADIUS_CONTROL, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY
+        )
         self.entry_busca_mesa.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
         self.entry_busca_mesa.bind("<KeyRelease>", lambda e: self.actualizar_botones_rapidos_mesa(self.entry_busca_mesa.get()))
         self.entry_busca_mesa.bind("<Return>", self.agregar_por_enter_mesa)
 
-        self.entry_cant_mesa = ctk.CTkEntry(frame_add, width=48, height=32, justify="center", corner_radius=8)
+        self.entry_cant_mesa = ctk.CTkEntry(
+            frame_add, width=50, height=36, justify="center", corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY
+        )
         self.entry_cant_mesa.insert(0, "1")
         self.entry_cant_mesa.pack(side=tk.LEFT, padx=(0, 5))
 
-        self.entry_nota_mesa = ctk.CTkEntry(frame_add, width=135, height=32, placeholder_text="Nota (ej: bien fría)", corner_radius=8)
+        self.entry_nota_mesa = ctk.CTkEntry(
+            frame_add, width=138, height=36, placeholder_text="Nota (ej: bien fría)", corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY
+        )
         self.entry_nota_mesa.pack(side=tk.RIGHT)
 
         # Botones rápidos de productos (1 clic suma a la mesa)
-        self.frame_quick_mesa = ctk.CTkScrollableFrame(frame_der, height=92, fg_color=T.SURFACE_SUBTLE, corner_radius=8)
-        self.frame_quick_mesa.pack(fill=tk.X, padx=12, pady=(2, 6))
+        self.frame_quick_mesa = ctk.CTkScrollableFrame(frame_der, height=96, fg_color=T.SURFACE_SUBTLE, corner_radius=10)
+        self.frame_quick_mesa.pack(fill=tk.X, padx=14, pady=(2, 6))
         for c in range(3):
-            self.frame_quick_mesa.columnconfigure(c, weight=1)
+            self.frame_quick_mesa.columnconfigure(c, weight=1, uniform="qmesa")
 
         # Tabla de ítems consumidos en la cuenta
         frame_tbl = ctk.CTkFrame(frame_der, fg_color="transparent")
-        frame_tbl.pack(fill=tk.BOTH, expand=True, padx=12, pady=4)
+        frame_tbl.pack(fill=tk.BOTH, expand=True, padx=14, pady=4)
 
         cols = ("item_id", "cmd", "nombre", "cant", "precio", "subtotal", "nota")
         self.tabla_items = ttk.Treeview(frame_tbl, columns=cols, show="headings", height=9)
-        hdrs = [("ID", 35), ("Cmd", 38), ("Producto", 150), ("Cant", 45), ("Unit.", 68), ("Total", 75), ("Nota", 90)]
+        hdrs = [("ID", 36), ("Cmd", 42), ("Producto", 150), ("Cant", 46), ("Unit.", 74), ("Total", 82), ("Nota", 90)]
         for c, (t, w) in zip(cols, hdrs):
             self.tabla_items.heading(c, text=t)
-            self.tabla_items.column(c, width=w, anchor=tk.CENTER if c not in ("nombre", "nota") else tk.W)
+            anc = tk.E if c in ("precio", "subtotal", "cant") else (tk.W if c in ("nombre", "nota") else tk.CENTER)
+            self.tabla_items.column(c, width=w, anchor=anc)
 
         scroll = ttk.Scrollbar(frame_tbl, orient=tk.VERTICAL, command=self.tabla_items.yview)
         self.tabla_items.configure(yscrollcommand=scroll.set)
         self.tabla_items.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scroll.pack(side=tk.RIGHT, fill=tk.Y)
 
-        self.tabla_items.tag_configure("nuevo", background="#FEF3C7", foreground="#92400E")
+        aplicar_tags_treeview(self.tabla_items)
 
         # Controles de línea (+1, -1, quitar) + Total en vivo
         fila_linea = ctk.CTkFrame(frame_der, fg_color="transparent")
-        fila_linea.pack(fill=tk.X, padx=12, pady=(4, 4))
+        fila_linea.pack(fill=tk.X, padx=14, pady=(4, 4))
 
-        ctk.CTkButton(fila_linea, text="+1", width=40, height=28, corner_radius=7, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=lambda: self.ajustar_item_sel(1)).pack(side=tk.LEFT, padx=(0, 3))
-        ctk.CTkButton(fila_linea, text="-1", width=40, height=28, corner_radius=7, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=lambda: self.ajustar_item_sel(-1)).pack(side=tk.LEFT, padx=3)
-        ctk.CTkButton(fila_linea, text="Quitar", width=66, height=28, corner_radius=7, fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, font=("Segoe UI", 10, "bold"), command=self.quitar_item_sel).pack(side=tk.LEFT, padx=3)
+        ctk.CTkButton(fila_linea, text="+1", width=44, height=34, corner_radius=8, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"), command=lambda: self.ajustar_item_sel(1)).pack(side=tk.LEFT, padx=(0, 4))
+        ctk.CTkButton(fila_linea, text="−1", width=44, height=34, corner_radius=8, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"), command=lambda: self.ajustar_item_sel(-1)).pack(side=tk.LEFT, padx=3)
+        ctk.CTkButton(fila_linea, text="Quitar", width=72, height=34, corner_radius=8, fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, font=T.font(10, "bold"), command=self.quitar_item_sel).pack(side=tk.LEFT, padx=3)
 
-        self.lbl_total_mesa = ctk.CTkLabel(fila_linea, text="TOTAL: $0", font=("Segoe UI", 18, "bold"), text_color=T.TEXT_PRIMARY)
+        self.lbl_total_mesa = ctk.CTkLabel(fila_linea, text="Total: $0", font=T.font(20, "bold"), text_color=T.TEXT_PRIMARY)
         self.lbl_total_mesa.pack(side=tk.RIGHT)
 
-        # Acciones operativas de mesa (todas neutras limpias, Liberar rojo suave, Cobrar dorado único)
+        # Acciones operativas de mesa
         fila_ops1 = ctk.CTkFrame(frame_der, fg_color="transparent")
-        fila_ops1.pack(fill=tk.X, padx=12, pady=3)
+        fila_ops1.pack(fill=tk.X, padx=14, pady=3)
 
-        ctk.CTkButton(fila_ops1, text="Comanda Bar/Cocina", height=32, corner_radius=8, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=self.enviar_comanda).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 3))
-        ctk.CTkButton(fila_ops1, text="Pre-cuenta", height=32, corner_radius=8, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=self.emitir_precuenta).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=3)
-        ctk.CTkButton(fila_ops1, text="Mover / Unir", height=32, corner_radius=8, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=self.modal_mover_unir).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(3, 0))
+        ctk.CTkButton(fila_ops1, text="Comanda Bar/Cocina", height=36, corner_radius=T.RADIUS_CONTROL, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.enviar_comanda).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 3))
+        ctk.CTkButton(fila_ops1, text="Pre-cuenta", height=36, corner_radius=T.RADIUS_CONTROL, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.emitir_precuenta).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=3)
+        ctk.CTkButton(fila_ops1, text="Mover / Unir", height=36, corner_radius=T.RADIUS_CONTROL, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.modal_mover_unir).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(3, 0))
 
         fila_ops2 = ctk.CTkFrame(frame_der, fg_color="transparent")
-        fila_ops2.pack(fill=tk.X, padx=12, pady=(3, 12))
+        fila_ops2.pack(fill=tk.X, padx=14, pady=(4, 14))
 
-        ctk.CTkButton(fila_ops2, text="Dividir / Parcial", width=124, height=38, corner_radius=8, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=self.modal_dividir_cuenta).pack(side=tk.LEFT, padx=(0, 4))
-        ctk.CTkButton(fila_ops2, text="Liberar", width=78, height=38, corner_radius=8, fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, font=("Segoe UI", 10, "bold"), command=self.cancelar_liberar_mesa).pack(side=tk.LEFT, padx=4)
-        ctk.CTkButton(fila_ops2, text="COBRAR CUENTA", height=38, corner_radius=9, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=("Segoe UI", 12, "bold"), command=self.cobrar_mesa_completa).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(4, 0))
+        ctk.CTkButton(fila_ops2, text="Dividir / Parcial", width=128, height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, fg_color=T.SURFACE_BG, hover_color=T.SURFACE_SUBTLE, border_color=T.BORDER_STRONG, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"), command=self.modal_dividir_cuenta).pack(side=tk.LEFT, padx=(0, 4))
+        ctk.CTkButton(fila_ops2, text="Liberar", width=82, height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, font=T.font(10, "bold"), command=self.cancelar_liberar_mesa).pack(side=tk.LEFT, padx=4)
+        ctk.CTkButton(fila_ops2, text="Cobrar cuenta  →  F12", height=T.HEIGHT_BUTTON, corner_radius=12, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=T.font(13, "bold"), command=self.cobrar_mesa_completa).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(4, 0))
 
         self.cambiar_filtro("Todas")
 
@@ -179,9 +190,9 @@ class MesasTab:
         self.filtro_tipo = tipo
         for k, b in self.btns_filtro.items():
             if k == tipo:
-                b.configure(fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT, border_color=T.ACTIVE_BG)
+                b.configure(fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT)
             else:
-                b.configure(fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, text_color=T.TEXT_SECONDARY, border_color=T.BORDER_SUBTLE)
+                b.configure(fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, text_color=T.TEXT_PRIMARY)
         self.cargar_tarjetas_mesas()
 
     def refrescar_todo(self):
@@ -209,11 +220,11 @@ class MesasTab:
         todas = database.obtener_mesas()
         ocupadas = [m for m in todas if m["estado"] == "Ocupada"]
         total_abierto = sum(m["subtotal"] + m["costo_domicilio"] for m in ocupadas)
-        self.lbl_resumen_mesas.configure(text=f"Ocupadas: {len(ocupadas)}/{len(todas)}  •  En cuentas: ${total_abierto:,.0f}")
+        self.lbl_resumen_mesas.configure(text=f"Ocupadas: {len(ocupadas)}/{len(todas)}  •  En cuentas: {T.fmt_cop(total_abierto)}")
 
         mesas = [m for m in todas if self.filtro_tipo == "Todas" or m["tipo"] == self.filtro_tipo]
         if not mesas:
-            ctk.CTkLabel(self.frame_cards, text="No hay cuentas en esta vista.", font=("Segoe UI", 11, "italic"), text_color=T.TEXT_MUTED).grid(row=0, column=0, columnspan=3, pady=30)
+            ctk.CTkLabel(self.frame_cards, text="No hay cuentas en esta vista.", font=T.font(11, "italic"), text_color=T.TEXT_MUTED).grid(row=0, column=0, columnspan=3, pady=30)
             return
 
         for idx, m in enumerate(mesas):
@@ -222,34 +233,35 @@ class MesasTab:
             seleccionada = (m["id"] == self.mesa_seleccionada_id)
 
             if m["estado"] == "Ocupada":
-                bg_card = T.ACCENT_SOFT_BG
-                border_col = T.ACTIVE_BG if seleccionada else T.ACCENT_SOFT_BORDER
+                bg_card = T.SELECTED_BG
+                border_col = T.FOCUS_RING if seleccionada else T.ACCENT_SOFT_BORDER
             else:
                 bg_card = T.SURFACE_BG
-                border_col = T.ACTIVE_BG if seleccionada else T.BORDER_SUBTLE
+                border_col = T.FOCUS_RING if seleccionada else T.BORDER_SUBTLE
 
             border_w = 2 if seleccionada else 1
 
-            card = ctk.CTkFrame(self.frame_cards, fg_color=bg_card, border_color=border_col, border_width=border_w, corner_radius=10)
+            card = ctk.CTkFrame(self.frame_cards, fg_color=bg_card, border_color=border_col, border_width=border_w, corner_radius=12)
             card.grid(row=r, column=c, padx=5, pady=5, sticky="nsew")
 
             prefijo = "Domicilio · " if m["tipo"] == "Domicilio" else ""
-            l1 = ctk.CTkLabel(card, text=f"{prefijo}{m['nombre']}", font=("Segoe UI", 11, "bold"), text_color=T.TEXT_PRIMARY)
-            l1.pack(anchor=tk.W, padx=10, pady=(8, 2))
+            l1 = ctk.CTkLabel(card, text=f"{prefijo}{m['nombre']}", font=T.font(14, "bold"), text_color=T.TEXT_PRIMARY)
+            l1.pack(anchor=tk.W, padx=12, pady=(10, 2))
 
             if m["estado"] == "Ocupada":
                 tot_m = m["subtotal"] + m["costo_domicilio"]
                 tiempo = self._tiempo_transcurrido(m["fecha_apertura"])
-                detalle_top = m["cliente_nombre"] or m["mesero"] or ("En ruta" if m["tipo"] == "Domicilio" else "Ocupada")
-                l2 = ctk.CTkLabel(card, text=f"${tot_m:,.0f}", font=("Segoe UI", 14, "bold"), text_color=T.ACCENT_SOFT_TEXT)
-                l2.pack(anchor=tk.W, padx=10)
+                estado_lbl = "En ruta" if m["tipo"] == "Domicilio" else "Ocupada"
+                detalle_top = m["cliente_nombre"] or m["mesero"] or estado_lbl
+                l2 = ctk.CTkLabel(card, text=T.fmt_cop(tot_m), font=T.font(15, "bold"), text_color=T.WARNING_TEXT)
+                l2.pack(anchor=tk.W, padx=12)
                 badge_cmd = f" · {m['pendientes_comanda']} sin cmd" if m["pendientes_comanda"] > 0 else ""
-                l3 = ctk.CTkLabel(card, text=f"{detalle_top[:16]} • {m['total_items']} uds • {tiempo}{badge_cmd}", font=("Segoe UI", 9), text_color=T.TEXT_SECONDARY)
-                l3.pack(anchor=tk.W, padx=10, pady=(0, 8))
+                l3 = ctk.CTkLabel(card, text=f"▲ {estado_lbl} · {detalle_top[:14]} · {m['total_items']} uds · {tiempo}{badge_cmd}", font=T.font(9), text_color=T.TEXT_SECONDARY)
+                l3.pack(anchor=tk.W, padx=12, pady=(2, 10))
                 widgets = (card, l1, l2, l3)
             else:
-                l2 = ctk.CTkLabel(card, text="● Libre", font=("Segoe UI", 10, "bold"), text_color=T.SUCCESS_TEXT)
-                l2.pack(anchor=tk.W, padx=10, pady=(2, 10))
+                l2 = ctk.CTkLabel(card, text="● Libre", font=T.font(10, "bold"), text_color=T.SUCCESS_TEXT)
+                l2.pack(anchor=tk.W, padx=12, pady=(2, 12))
                 widgets = (card, l1, l2)
 
             for w in widgets:
@@ -264,7 +276,7 @@ class MesasTab:
             self.lbl_mesa_sub.configure(text="")
             for it in self.tabla_items.get_children():
                 self.tabla_items.delete(it)
-            self.lbl_total_mesa.configure(text="TOTAL: $0")
+            self.lbl_total_mesa.configure(text="Total: $0")
             self.cargar_tarjetas_mesas()
             return
 
@@ -272,8 +284,9 @@ class MesasTab:
         self.mesa_actual = mesa
         self.items_mesa_actual = database.obtener_items_mesa(mesa_id)
 
-        icono = "🛵" if mesa["tipo"] == "Domicilio" else ("🍸" if mesa["tipo"] == "Barra" else "🪑")
-        self.lbl_mesa_titulo.configure(text=f"{icono} {mesa['nombre']}  [{mesa['estado'].upper()}]")
+        tiempo = self._tiempo_transcurrido(mesa["fecha_apertura"])
+        tiempo_txt = f"  ·  {tiempo}" if tiempo and mesa["estado"] == "Ocupada" else ""
+        self.lbl_mesa_titulo.configure(text=f"{mesa['nombre']}  ·  {mesa['estado'].upper()}{tiempo_txt}")
 
         info_partes = []
         if mesa["cliente_nombre"]:
@@ -286,8 +299,8 @@ class MesasTab:
             if mesa["domiciliario"]:
                 info_partes.append(f"Domiciliario: {mesa['domiciliario']}")
             if mesa["costo_domicilio"] > 0:
-                info_partes.append(f"Envío: ${mesa['costo_domicilio']:,.0f}")
-        self.lbl_mesa_sub.configure(text="  •  ".join(info_partes) if info_partes else "Sin datos adicionales (usa '✏️ Datos' para asignar cliente o mesero)")
+                info_partes.append(f"Envío: {T.fmt_cop(mesa['costo_domicilio'])}")
+        self.lbl_mesa_sub.configure(text="  •  ".join(info_partes) if info_partes else "Visualizando cuenta · Usa el buscador abajo para cargar nuevos productos.")
 
         for it in self.tabla_items.get_children():
             self.tabla_items.delete(it)
@@ -296,16 +309,16 @@ class MesasTab:
         for item in self.items_mesa_actual:
             sub = item["precio"] * item["cantidad"]
             subtotal += sub
-            cmd_txt = "✅" if item["impreso_comanda"] else "🆕"
+            cmd_txt = "OK" if item["impreso_comanda"] else "Nuevo"
             tag = "" if item["impreso_comanda"] else "nuevo"
             self.tabla_items.insert(
                 "", tk.END,
-                values=(item["item_id"], cmd_txt, item["nombre"], item["cantidad"], f"${item['precio']:,.0f}", f"${sub:,.0f}", item["nota"]),
+                values=(item["item_id"], cmd_txt, item["nombre"], item["cantidad"], T.fmt_cop(item["precio"]), T.fmt_cop(sub), item["nota"]),
                 tags=(tag,),
             )
 
         total_con_dom = subtotal + mesa["costo_domicilio"]
-        self.lbl_total_mesa.configure(text=f"TOTAL: ${total_con_dom:,.0f}")
+        self.lbl_total_mesa.configure(text=f"Total: {T.fmt_cop(total_con_dom)}")
         self.cargar_tarjetas_mesas()
 
     def actualizar_botones_rapidos_mesa(self, filtro=""):
@@ -320,19 +333,19 @@ class MesasTab:
             lista = [(p[0], p[1], p[2], p[4], p[5], p[6]) for p in prods]
 
         if not lista:
-            ctk.CTkLabel(self.frame_quick_mesa, text="Sin productos. Carga la plantilla en Inventario.", font=("Segoe UI", 9, "italic"), text_color="#94A3B8").grid(row=0, column=0, columnspan=3, pady=15)
+            ctk.CTkLabel(self.frame_quick_mesa, text="Sin productos. Carga el catálogo en Inventario.", font=T.font(10, "italic"), text_color=T.TEXT_MUTED).grid(row=0, column=0, columnspan=3, pady=15)
             return
 
         for idx, (pid, cod, nom, precio, stock, es_combo) in enumerate(lista):
             r = idx // 3
             c = idx % 3
-            nom_corto = (nom[:16] + "..") if len(nom) > 18 else nom
+            nom_corto = (nom[:16] + "…") if len(nom) > 17 else nom
             b = ctk.CTkButton(
                 self.frame_quick_mesa,
-                text=f"{nom_corto}\n${precio:,.0f}",
-                height=38, corner_radius=6, font=("Segoe UI", 9, "bold"),
-                fg_color=("#FFFFFF", "#1E293B"), hover_color=("#E0E7FF", "#334155"),
-                text_color=("#0F172A", "#F8FAFC"), border_color=("#CBD5E1", "#475569"), border_width=1,
+                text=f"{nom_corto}\n{T.fmt_cop(precio)}",
+                height=42, corner_radius=8, font=T.font(9, "bold"),
+                fg_color=T.SURFACE_BG, hover_color=T.SELECTED_BG,
+                text_color=T.TEXT_PRIMARY, border_color=T.BORDER_SUBTLE, border_width=1,
                 command=lambda p=(pid, cod, nom, precio): self.agregar_producto_a_mesa(*p)
             )
             b.grid(row=r, column=c, padx=3, pady=3, sticky="ew")
@@ -362,7 +375,6 @@ class MesasTab:
             cant = 1
         nota = self.entry_nota_mesa.get().strip()
 
-        # Si la mesa estaba libre, marcar mesero con usuario actual si existe
         if self.mesa_actual and self.mesa_actual["estado"] == "Libre":
             mesero = (self.app.current_user.get("nombre") or self.app.current_user.get("usuario")) if getattr(self.app, "current_user", None) else ""
             database.abrir_mesa(self.mesa_seleccionada_id, mesero=mesero)
@@ -384,11 +396,10 @@ class MesasTab:
             return
         vals = self.tabla_items.item(sel[0])["values"]
         item_id = int(vals[0])
-        comandado = (vals[1] == "✅")
+        comandado = (vals[1] == "OK")
         cant_actual = int(vals[3])
         nueva = cant_actual + delta
 
-        # Control antifraude: reducir o quitar un producto ya enviado a barra/cocina pide PIN de Admin
         if delta < 0 and comandado and hasattr(self.app, "es_admin") and not self.app.es_admin():
             ok_adm, _ = self.app.solicitar_autorizacion_admin(f"Reducir '{vals[2]}' (ya comandado) requiere autorización de Administrador.")
             if not ok_adm:
@@ -406,7 +417,7 @@ class MesasTab:
             return
         vals = self.tabla_items.item(sel[0])["values"]
         item_id = int(vals[0])
-        comandado = (vals[1] == "✅")
+        comandado = (vals[1] == "OK")
 
         if comandado and hasattr(self.app, "es_admin") and not self.app.es_admin():
             ok_adm, _ = self.app.solicitar_autorizacion_admin(f"Eliminar '{vals[2]}' (ya comandado) requiere autorización de Administrador.")
@@ -453,20 +464,16 @@ class MesasTab:
         )
 
     def _mostrar_preview_texto(self, titulo, texto, telefono_wa=""):
-        win = ctk.CTkToplevel(self.app.root)
-        win.title(titulo)
-        win.geometry("390x480")
-        win.configure(fg_color=("#F8FAFC", "#0F172A"))
-        win.grab_set()
+        win = crear_dialogo(self.app.root, titulo, 400, 490)
 
-        ctk.CTkLabel(win, text=titulo, font=("Segoe UI", 12, "bold"), text_color=("#0F172A", "#F8FAFC")).pack(pady=10)
-        txt = ctk.CTkTextbox(win, font=("Consolas", 10), fg_color=("#FFFFFF", "#1E293B"), text_color=("#0F172A", "#F8FAFC"))
-        txt.pack(fill=tk.BOTH, expand=True, padx=14, pady=6)
+        ctk.CTkLabel(win, text=titulo, font=T.font(13, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=12)
+        txt = ctk.CTkTextbox(win, font=("Consolas", 10), fg_color=T.SURFACE_BG, text_color=T.TEXT_PRIMARY, border_color=T.BORDER_SUBTLE, border_width=1)
+        txt.pack(fill=tk.BOTH, expand=True, padx=16, pady=6)
         txt.insert("1.0", texto)
         txt.configure(state="disabled")
 
         btns = ctk.CTkFrame(win, fg_color="transparent")
-        btns.pack(fill=tk.X, padx=14, pady=12)
+        btns.pack(fill=tk.X, padx=16, pady=12)
 
         def imprimir():
             imp = (self.app.config or {}).get("impresora_ticket", "")
@@ -477,7 +484,7 @@ class MesasTab:
             ok, m = enviar_impresion_directa(imp, texto)
             if ok:
                 messagebox.showinfo("Impreso", m, parent=win)
-                win.destroy()
+                win._cerrar_seguro()
             else:
                 messagebox.showerror("Error", m, parent=win)
 
@@ -486,27 +493,29 @@ class MesasTab:
             if tel:
                 abrir_whatsapp(tel, texto)
 
-        ctk.CTkButton(btns, text="Imprimir", corner_radius=8, fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT, font=("Segoe UI", 10, "bold"), command=imprimir).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
-        ctk.CTkButton(btns, text="WhatsApp", corner_radius=8, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=enviar_wa).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(4, 0))
+        ctk.CTkButton(btns, text="Imprimir", height=38, corner_radius=T.RADIUS_CONTROL, fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT, font=T.font(11, "bold"), command=imprimir).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
+        ctk.CTkButton(btns, text="WhatsApp", height=38, corner_radius=T.RADIUS_CONTROL, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"), command=enviar_wa).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(4, 0))
 
     def modal_nueva_mesa(self):
-        win = ctk.CTkToplevel(self.app.root)
-        win.title("Agregar Mesa o Barra")
-        win.geometry("350x240")
-        win.configure(fg_color=T.CANVAS_BG)
-        win.grab_set()
+        win = crear_dialogo(self.app.root, "Agregar Mesa o Barra", width=360, height=260)
 
-        ctk.CTkLabel(win, text="NUEVO ESPACIO", font=("Segoe UI", 12, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=14)
+        ctk.CTkLabel(win, text="NUEVO ESPACIO", font=T.font(13, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=14)
         body = ctk.CTkFrame(win, fg_color="transparent")
         body.pack(fill=tk.X, padx=22)
 
-        ctk.CTkLabel(body, text="Nombre (ej: Mesa 9, VIP 1, Terraza 2):", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W)
-        ent_nom = ctk.CTkEntry(body, height=32)
+        ctk.CTkLabel(body, text="Nombre (ej: Mesa 9, VIP 1, Terraza 2):", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W)
+        ent_nom = ctk.CTkEntry(body, height=34, corner_radius=T.RADIUS_CONTROL, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY, font=T.font(11))
         ent_nom.pack(fill=tk.X, pady=(2, 10))
         ent_nom.focus_set()
 
-        ctk.CTkLabel(body, text="Tipo:", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W)
-        combo_t = ctk.CTkComboBox(body, values=["Mesa", "Barra"], height=32)
+        ctk.CTkLabel(body, text="Tipo:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W)
+        combo_t = ctk.CTkComboBox(
+            body, values=["Mesa", "Barra"], height=34, corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY,
+            button_color=T.SURFACE_SUBTLE, button_hover_color=T.NEUTRAL_HOVER,
+            dropdown_fg_color=T.SURFACE_BG, dropdown_text_color=T.TEXT_PRIMARY, dropdown_hover_color=T.SELECTED_BG,
+            font=T.font(11),
+        )
         combo_t.pack(fill=tk.X, pady=(2, 14))
         combo_t.set("Mesa")
 
@@ -521,21 +530,16 @@ class MesasTab:
             else:
                 messagebox.showerror("Error", msg, parent=win)
 
-        ctk.CTkButton(body, text="Crear", fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=36, corner_radius=8, font=("Segoe UI", 11, "bold"), command=crear).pack(fill=tk.X)
+        ent_nom.bind("<Return>", lambda _e: crear())
+        ctk.CTkButton(body, text="Crear", fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, font=T.font(11, "bold"), command=crear).pack(fill=tk.X)
 
     def modal_nuevo_domicilio(self):
-        win = ctk.CTkToplevel(self.app.root)
-        win.title("Nuevo Pedido a Domicilio")
-        win.geometry("420x440")
-        win.configure(fg_color=T.CANVAS_BG)
-        win.grab_set()
-        win.update_idletasks()
-        win.geometry(f"+{(win.winfo_screenwidth() // 2) - 210}+{(win.winfo_screenheight() // 2) - 220}")
+        win = crear_dialogo(self.app.root, "Nuevo Pedido a Domicilio", width=430, height=480)
 
         hdr = ctk.CTkFrame(win, fg_color=BRAND_DARK, corner_radius=0, height=52)
         hdr.pack(fill=tk.X)
         hdr.pack_propagate(False)
-        ctk.CTkLabel(hdr, text="NUEVO DOMICILIO", font=("Segoe UI", 12, "bold"), text_color=BRAND_GOLD_LIGHT).pack(pady=14)
+        ctk.CTkLabel(hdr, text="NUEVO DOMICILIO", font=T.font(12, "bold"), text_color=BRAND_GOLD_LIGHT).pack(pady=14)
 
         body = ctk.CTkFrame(win, fg_color="transparent")
         body.pack(fill=tk.BOTH, expand=True, padx=22, pady=12)
@@ -550,12 +554,13 @@ class MesasTab:
         ]
         ents = {}
         for lbl, key, ph in campos:
-            ctk.CTkLabel(body, text=lbl, font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, pady=(4, 1))
-            e = ctk.CTkEntry(body, height=30, placeholder_text=ph)
+            ctk.CTkLabel(body, text=lbl, font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, pady=(4, 1))
+            e = ctk.CTkEntry(body, height=32, corner_radius=T.RADIUS_CONTROL, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY, placeholder_text=ph, placeholder_text_color=T.TEXT_MUTED, font=T.font(10))
             e.pack(fill=tk.X)
             if key == "costo":
                 e.insert(0, "5000")
             ents[key] = e
+        ents["cliente"].focus_set()
 
         def crear_dom():
             cli = ents["cliente"].get().strip()
@@ -573,20 +578,16 @@ class MesasTab:
                 self.cambiar_filtro("Domicilio")
                 self.seleccionar_mesa(mid)
 
-        ctk.CTkButton(body, text="Crear Cuenta de Domicilio", height=38, corner_radius=8, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=("Segoe UI", 11, "bold"), command=crear_dom).pack(fill=tk.X, pady=(14, 0))
+        ctk.CTkButton(body, text="Crear Cuenta de Domicilio", height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=T.font(11, "bold"), command=crear_dom).pack(fill=tk.X, pady=(14, 0))
 
     def modal_editar_datos_mesa(self):
         if not self.mesa_actual:
             messagebox.showwarning("Atención", "Selecciona una mesa primero.")
             return
         m = self.mesa_actual
-        win = ctk.CTkToplevel(self.app.root)
-        win.title(f"Datos de {m['nombre']}")
-        win.geometry("400x410")
-        win.configure(fg_color=T.CANVAS_BG)
-        win.grab_set()
+        win = crear_dialogo(self.app.root, f"Datos de {m['nombre']}", width=410, height=440)
 
-        ctk.CTkLabel(win, text=f"DATOS DE {m['nombre'].upper()}", font=("Segoe UI", 12, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=12)
+        ctk.CTkLabel(win, text=f"DATOS DE {m['nombre'].upper()}", font=T.font(12, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=12)
         body = ctk.CTkFrame(win, fg_color="transparent")
         body.pack(fill=tk.BOTH, expand=True, padx=22)
 
@@ -600,8 +601,8 @@ class MesasTab:
         ]
         ents = {}
         for lbl, key, val in campos:
-            ctk.CTkLabel(body, text=lbl, font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, pady=(4, 1))
-            e = ctk.CTkEntry(body, height=30)
+            ctk.CTkLabel(body, text=lbl, font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, pady=(4, 1))
+            e = ctk.CTkEntry(body, height=32, corner_radius=T.RADIUS_CONTROL, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY, font=T.font(10))
             e.pack(fill=tk.X)
             if val:
                 e.insert(0, val)
@@ -624,7 +625,7 @@ class MesasTab:
             win.destroy()
             self.seleccionar_mesa(m["id"])
 
-        ctk.CTkButton(body, text="Guardar Datos", height=36, corner_radius=8, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=("Segoe UI", 11, "bold"), command=guardar).pack(fill=tk.X, pady=14)
+        ctk.CTkButton(body, text="Guardar Datos", height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=T.font(11, "bold"), command=guardar).pack(fill=tk.X, pady=14)
 
     def modal_mover_unir(self):
         if not self.mesa_actual or self.mesa_actual["estado"] != "Ocupada":
@@ -634,15 +635,17 @@ class MesasTab:
         if not otras:
             return
 
-        win = ctk.CTkToplevel(self.app.root)
-        win.title("Mover o Unir Cuenta")
-        win.geometry("360x220")
-        win.configure(fg_color=T.CANVAS_BG)
-        win.grab_set()
+        win = crear_dialogo(self.app.root, "Mover o Unir Cuenta", width=370, height=230)
 
-        ctk.CTkLabel(win, text=f"Mover / Unir {self.mesa_actual['nombre']} hacia:", font=("Segoe UI", 12, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=16)
+        ctk.CTkLabel(win, text=f"Mover / Unir {self.mesa_actual['nombre']} hacia:", font=T.font(12, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=16)
         opciones = [f"{m['id']} - {m['nombre']} ({m['estado']})" for m in otras]
-        combo = ctk.CTkComboBox(win, values=opciones, width=280, height=34)
+        combo = ctk.CTkComboBox(
+            win, values=opciones, width=290, height=36, corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY,
+            button_color=T.SURFACE_SUBTLE, button_hover_color=T.NEUTRAL_HOVER,
+            dropdown_fg_color=T.SURFACE_BG, dropdown_text_color=T.TEXT_PRIMARY, dropdown_hover_color=T.SELECTED_BG,
+            font=T.font(11),
+        )
         combo.pack(pady=8)
         combo.set(opciones[0])
 
@@ -656,52 +659,48 @@ class MesasTab:
             else:
                 messagebox.showerror("Error", msg, parent=win)
 
-        ctk.CTkButton(win, text="Confirmar Traslado / Unión", fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=36, corner_radius=8, font=("Segoe UI", 11, "bold"), command=confirmar).pack(pady=16)
+        ctk.CTkButton(win, text="Confirmar Traslado / Unión", fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, font=T.font(11, "bold"), command=confirmar).pack(pady=16, padx=22, fill=tk.X)
 
     def modal_dividir_cuenta(self):
         if not self.mesa_actual or not self.items_mesa_actual:
             messagebox.showwarning("Cuenta Vacía", "No hay ítems para dividir.")
             return
 
-        win = ctk.CTkToplevel(self.app.root)
-        win.title(f"Dividir Cuenta - {self.mesa_actual['nombre']}")
-        win.geometry("480x500")
-        win.configure(fg_color=T.CANVAS_BG)
-        win.grab_set()
+        win = crear_dialogo(self.app.root, f"Dividir Cuenta - {self.mesa_actual['nombre']}", width=490, height=520)
 
         total_mesa = self.mesa_actual["subtotal"] + self.mesa_actual["costo_domicilio"]
-        ctk.CTkLabel(win, text=f"DIVIDIR CUENTA: {self.mesa_actual['nombre'].upper()}", font=("Segoe UI", 12, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=(14, 4))
-        ctk.CTkLabel(win, text=f"Total actual de la cuenta: ${total_mesa:,.0f}", font=("Segoe UI", 11, "bold"), text_color=T.TEXT_SECONDARY).pack(pady=(0, 8))
+        ctk.CTkLabel(win, text=f"DIVIDIR CUENTA: {self.mesa_actual['nombre'].upper()}", font=T.font(12, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=(14, 4))
+        ctk.CTkLabel(win, text=f"Total actual de la cuenta: {T.fmt_cop(total_mesa)}", font=T.font(11, "bold"), text_color=T.TEXT_SECONDARY).pack(pady=(0, 8))
 
         # Opción 1: Partes iguales
-        f_eq = ctk.CTkFrame(win, fg_color=T.SURFACE_BG, corner_radius=8, border_color=T.BORDER_SUBTLE, border_width=1)
+        f_eq = ctk.CTkFrame(win, fg_color=T.SURFACE_BG, corner_radius=T.RADIUS_CONTROL, border_color=T.BORDER_SUBTLE, border_width=1)
         f_eq.pack(fill=tk.X, padx=18, pady=6)
-        ctk.CTkLabel(f_eq, text="1. Calculadora en partes iguales:", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, padx=12, pady=(8, 4))
+        ctk.CTkLabel(f_eq, text="1. Calculadora en partes iguales:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, padx=12, pady=(8, 4))
         row_eq = ctk.CTkFrame(f_eq, fg_color="transparent")
         row_eq.pack(fill=tk.X, padx=12, pady=(0, 10))
-        ctk.CTkLabel(row_eq, text="Personas:", font=("Segoe UI", 10)).pack(side=tk.LEFT)
-        ent_pers = ctk.CTkEntry(row_eq, width=55, justify="center")
+        ctk.CTkLabel(row_eq, text="Personas:", font=T.font(10), text_color=T.TEXT_PRIMARY).pack(side=tk.LEFT)
+        ent_pers = ctk.CTkEntry(row_eq, width=58, height=30, justify="center", fg_color=T.SURFACE_SUBTLE, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"))
         ent_pers.insert(0, "2")
         ent_pers.pack(side=tk.LEFT, padx=8)
-        lbl_por_pers = ctk.CTkLabel(row_eq, text=f"Cada uno: ${total_mesa / 2:,.0f}", font=("Segoe UI", 11, "bold"), text_color=T.TEXT_PRIMARY)
+        lbl_por_pers = ctk.CTkLabel(row_eq, text=f"Cada uno: {T.fmt_cop(total_mesa / 2)}", font=T.font(11, "bold"), text_color=T.TEXT_PRIMARY)
         lbl_por_pers.pack(side=tk.RIGHT)
 
         def calc_pers(_e=None):
             try:
                 n = max(1, int(ent_pers.get() or 1))
-                lbl_por_pers.configure(text=f"Cada uno: ${total_mesa / n:,.0f}")
+                lbl_por_pers.configure(text=f"Cada uno: {T.fmt_cop(total_mesa / n)}")
             except ValueError:
                 pass
         ent_pers.bind("<KeyRelease>", calc_pers)
 
         # Opción 2: Cobro parcial por ítems (el cliente que se va paga solo lo suyo)
-        ctk.CTkLabel(win, text="2. O selecciona productos para cobrar ahora (cobro parcial):", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, padx=18, pady=(10, 4))
+        ctk.CTkLabel(win, text="2. O selecciona productos para cobrar ahora (cobro parcial):", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, padx=18, pady=(10, 4))
 
-        scroll_it = ctk.CTkScrollableFrame(win, height=210, fg_color=T.SURFACE_BG)
+        scroll_it = ctk.CTkScrollableFrame(win, height=210, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_CONTROL)
         scroll_it.pack(fill=tk.BOTH, expand=True, padx=18, pady=4)
 
         controles_parcial = []
-        lbl_sub_parcial = ctk.CTkLabel(win, text="Total parcial seleccionado: $0", font=("Segoe UI", 12, "bold"), text_color=T.TEXT_PRIMARY)
+        lbl_sub_parcial = ctk.CTkLabel(win, text="Total parcial seleccionado: $0", font=T.font(12, "bold"), text_color=T.TEXT_PRIMARY)
 
         def recalc_parcial(*_a):
             tot_p = 0.0
@@ -711,14 +710,14 @@ class MesasTab:
                 except ValueError:
                     q = 0
                 tot_p += q * item["precio"]
-            lbl_sub_parcial.configure(text=f"Total parcial seleccionado: ${tot_p:,.0f}")
+            lbl_sub_parcial.configure(text=f"Total parcial seleccionado: {T.fmt_cop(tot_p)}")
 
         for item in self.items_mesa_actual:
             f_i = ctk.CTkFrame(scroll_it, fg_color="transparent")
             f_i.pack(fill=tk.X, pady=3)
-            ctk.CTkLabel(f_i, text=f"{item['nombre']} (x{item['cantidad']} @ ${item['precio']:,.0f})", font=("Segoe UI", 10), text_color=T.TEXT_PRIMARY).pack(side=tk.LEFT)
-            ctk.CTkLabel(f_i, text="Cobrar:", font=("Segoe UI", 9), text_color=T.TEXT_MUTED).pack(side=tk.RIGHT, padx=(4, 2))
-            eq = ctk.CTkEntry(f_i, width=48, height=26, justify="center")
+            ctk.CTkLabel(f_i, text=f"{item['nombre']} (x{item['cantidad']} @ {T.fmt_cop(item['precio'])})", font=T.font(10), text_color=T.TEXT_PRIMARY).pack(side=tk.LEFT)
+            ctk.CTkLabel(f_i, text="Cobrar:", font=T.font(9), text_color=T.TEXT_MUTED).pack(side=tk.RIGHT, padx=(4, 2))
+            eq = ctk.CTkEntry(f_i, width=52, height=28, justify="center", fg_color=T.SURFACE_SUBTLE, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY, font=T.font(10))
             eq.insert(0, "0")
             eq.pack(side=tk.RIGHT)
             eq.bind("<KeyRelease>", recalc_parcial)
@@ -762,7 +761,7 @@ class MesasTab:
                     self.mesa_seleccionada_id = None
                 self.refrescar_todo()
 
-        ctk.CTkButton(win, text="Cobrar Ítems Seleccionados", height=38, corner_radius=9, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=("Segoe UI", 11, "bold"), command=cobrar_parcial).pack(fill=tk.X, padx=18, pady=(4, 14))
+        ctk.CTkButton(win, text="Cobrar Ítems Seleccionados", height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=T.font(11, "bold"), command=cobrar_parcial).pack(fill=tk.X, padx=18, pady=(4, 14))
 
     def cobrar_mesa_completa(self):
         if not self.mesa_actual or not self.items_mesa_actual:

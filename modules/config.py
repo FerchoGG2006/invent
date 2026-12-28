@@ -1,15 +1,14 @@
 """
 Módulo de Configuración del Local, Autorización de Administrador y Control de Sesión de Ronda.
-Separación UX Cliente vs. Creador (estilo Kredia):
-  - El cliente edita únicamente los datos de su local, comprobante, impresora y tema.
-  - Licencias, códigos firmados, respaldos avanzados y Supabase viven exclusivamente en el
-    Panel Maestro del Creador (modules/creator_panel.py).
+Estilizado con tokens.json (utils/theme.py) y retorno automático de foco en diálogos.
 """
 import tkinter as tk
 from tkinter import messagebox
 import customtkinter as ctk
 import database
 from utils.branding import APP_NAME, BRAND_DARK, BRAND_GOLD_LIGHT, aplicar_icono_ventana
+from utils import theme as T
+from utils.ui_components import crear_dialogo
 
 
 PAISES_OPERACION = [
@@ -53,40 +52,29 @@ def solicitar_autorizacion_admin(app, motivo="Esta acción requiere autorizació
 
     resultado = {"ok": False, "admin": ""}
 
-    win = ctk.CTkToplevel(app.root)
-    win.title(f"{APP_NAME} — Autorización")
-    win.geometry("380x315")
-    win.configure(fg_color=("#F8FAFC", "#0F172A"))
-    win.resizable(False, False)
-    win.transient(app.root)
-    win.grab_set()
-    aplicar_icono_ventana(win)
+    win = crear_dialogo(app.root, f"{APP_NAME} — Autorización", 400, 335)
 
-    win.update_idletasks()
-    x = (win.winfo_screenwidth() // 2) - 190
-    y = (win.winfo_screenheight() // 2) - 157
-    win.geometry(f"+{x}+{y}")
-
-    header = ctk.CTkFrame(win, fg_color="#DC2626", corner_radius=0, height=55)
+    header = ctk.CTkFrame(win, fg_color=T.COAL, corner_radius=0, height=54)
     header.pack(fill=tk.X)
-    ctk.CTkLabel(header, text="🔐 AUTORIZACIÓN REQUERIDA", font=("Segoe UI", 12, "bold"), text_color="#FFFFFF").pack(pady=14)
+    header.pack_propagate(False)
+    ctk.CTkLabel(header, text="AUTORIZACIÓN DE ADMINISTRADOR", font=T.font(12, "bold"), text_color=T.GOLD).pack(pady=15)
 
     ctk.CTkLabel(
-        win, text=motivo, font=("Segoe UI", 10, "italic"),
-        text_color=("#475569", "#CBD5E1"), wraplength=340, justify=tk.CENTER
-    ).pack(pady=(12, 6), padx=15)
+        win, text=motivo, font=T.font(10, "italic"),
+        text_color=T.TEXT_SECONDARY, wraplength=350, justify=tk.CENTER
+    ).pack(pady=(12, 6), padx=16)
 
     frame_f = ctk.CTkFrame(win, fg_color="transparent")
-    frame_f.pack(fill=tk.X, padx=30)
+    frame_f.pack(fill=tk.X, padx=28)
 
-    ctk.CTkLabel(frame_f, text="Usuario Administrador:", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, pady=(4, 1))
-    ent_u = ctk.CTkEntry(frame_f, height=32, fg_color=("#FFFFFF", "#1E293B"), text_color=("#0F172A", "#F8FAFC"))
+    ctk.CTkLabel(frame_f, text="Usuario Administrador:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, pady=(4, 2))
+    ent_u = ctk.CTkEntry(frame_f, height=36, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
     ent_u.pack(fill=tk.X, pady=(0, 8))
     ent_u.focus_set()
 
-    ctk.CTkLabel(frame_f, text="Contraseña / PIN:", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W, pady=(2, 1))
-    ent_p = ctk.CTkEntry(frame_f, height=32, show="•", fg_color=("#FFFFFF", "#1E293B"), text_color=("#0F172A", "#F8FAFC"))
-    ent_p.pack(fill=tk.X, pady=(0, 14))
+    ctk.CTkLabel(frame_f, text="Contraseña / PIN:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, pady=(2, 2))
+    ent_p = ctk.CTkEntry(frame_f, height=36, show="•", fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
+    ent_p.pack(fill=tk.X, pady=(0, 16))
 
     def validar(_event=None):
         u = ent_u.get().strip()
@@ -102,22 +90,22 @@ def solicitar_autorizacion_admin(app, motivo="Esta acción requiere autorizació
             return
         resultado["ok"] = True
         resultado["admin"] = usr["usuario"]
-        win.destroy()
+        win._cerrar_seguro()
 
     ent_u.bind("<Return>", lambda _e: ent_p.focus_set())
     ent_p.bind("<Return>", validar)
 
     btns = ctk.CTkFrame(frame_f, fg_color="transparent")
     btns.pack(fill=tk.X)
-    ctk.CTkButton(btns, text="Cancelar", width=110, fg_color="#64748B", hover_color="#475569", text_color="#FFFFFF", command=win.destroy).pack(side=tk.LEFT)
-    ctk.CTkButton(btns, text="Autorizar", width=160, fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", font=("Segoe UI", 10, "bold"), command=validar).pack(side=tk.RIGHT)
+    ctk.CTkButton(btns, text="Cancelar", width=114, height=40, corner_radius=T.RADIUS_CONTROL, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"), command=win._cerrar_seguro).pack(side=tk.LEFT)
+    ctk.CTkButton(btns, text="Autorizar", width=168, height=40, corner_radius=T.RADIUS_CONTROL, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=T.font(11, "bold"), command=validar).pack(side=tk.RIGHT)
 
     app.root.wait_window(win)
     return resultado["ok"], resultado["admin"]
 
 
 def mostrar_configuracion_inicial(app):
-    """Compatibilidad: dirige a la vista principal de acceso (sin formularios bloqueantes)."""
+    """Compatibilidad: dirige a la vista principal de acceso."""
     app.mostrar_vista_login()
 
 
@@ -132,7 +120,7 @@ def mostrar_login(app):
 
 
 def mostrar_splash(app, _config=None):
-    """Compatibilidad: abre directo la vista de Login sin demoras ni popups ocultos."""
+    """Compatibilidad: abre directo la vista de Login sin demoras."""
     app.mostrar_vista_login()
 
 
@@ -145,46 +133,31 @@ def cerrar_sesion(app):
 
 
 def mostrar_editar_configuracion(app):
-    """
-    Ventana compacta de configuración del local para el dueño/Administrador.
-    Solo muestra datos comerciales del negocio (sin Supabase ni herramientas de creador).
-    """
+    """Ventana compacta de configuración del local para el dueño/Administrador."""
     ok_admin, _ = solicitar_autorizacion_admin(app, "Modificar la configuración del local requiere permisos de Administrador.")
     if not ok_admin:
         return
 
     from utils.printer import obtener_impresoras_sistema
 
-    edit_win = ctk.CTkToplevel(app.root)
-    edit_win.title(f"{APP_NAME} — Configuración del Local")
-    edit_win.geometry("620x540")
-    edit_win.configure(fg_color=("#F3F7FA", "#0F172A"))
-    edit_win.resizable(False, False)
-    edit_win.transient(app.root)
-    edit_win.grab_set()
-    aplicar_icono_ventana(edit_win)
+    edit_win = crear_dialogo(app.root, f"{APP_NAME} — Configuración del Local", 640, 570)
 
-    edit_win.update_idletasks()
-    x = (edit_win.winfo_screenwidth() // 2) - 310
-    y = max(24, (edit_win.winfo_screenheight() // 2) - 270)
-    edit_win.geometry(f"+{x}+{y}")
-
-    # Header compacto
+    # Header carbón + oro
     frame_header = ctk.CTkFrame(edit_win, fg_color=BRAND_DARK, corner_radius=0, height=56)
     frame_header.pack(fill=tk.X)
     frame_header.pack_propagate(False)
     ctk.CTkLabel(
-        frame_header, text=f"⚙️  {APP_NAME.upper()}  •  CONFIGURACIÓN DEL LOCAL",
-        font=("Segoe UI", 12, "bold"), text_color=BRAND_GOLD_LIGHT,
-    ).pack(side=tk.LEFT, padx=18, pady=15)
+        frame_header, text=f"{APP_NAME.upper()}  •  CONFIGURACIÓN DEL LOCAL",
+        font=T.font(13, "bold"), text_color=BRAND_GOLD_LIGHT,
+    ).pack(side=tk.LEFT, padx=20, pady=15)
 
-    # Footer fijo abajo (siempre visible sin scroll)
-    footer = ctk.CTkFrame(edit_win, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=0, height=58)
+    # Footer fijo abajo
+    footer = ctk.CTkFrame(edit_win, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=0, height=62)
     footer.pack(side=tk.BOTTOM, fill=tk.X)
     footer.pack_propagate(False)
 
-    # Contenido principal en 2 columnas limpias (cero desborde vertical)
-    card = ctk.CTkFrame(edit_win, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=12)
+    # Contenido principal en 2 columnas limpias
+    card = ctk.CTkFrame(edit_win, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_PANEL)
     card.pack(fill=tk.BOTH, expand=True, padx=18, pady=14)
 
     grid = ctk.CTkFrame(card, fg_color="transparent")
@@ -196,56 +169,53 @@ def mostrar_editar_configuracion(app):
 
     def crear_campo(row, col, label_txt, valor_inicial, placeholder=""):
         px = (0, 8) if col == 0 else (8, 0)
-        ctk.CTkLabel(grid, text=label_txt, font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).grid(row=row * 2, column=col, sticky="w", padx=px, pady=(4, 2))
+        ctk.CTkLabel(grid, text=label_txt, font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=row * 2, column=col, sticky="w", padx=px, pady=(4, 2))
         ent = ctk.CTkEntry(
-            grid, placeholder_text=placeholder, height=32, corner_radius=8,
-            fg_color=("#F8FAFC", "#0F172A"), text_color=("#0F172A", "#F8FAFC"),
-            border_color=("#CBD5E1", "#475569"), font=("Segoe UI", 10),
+            grid, placeholder_text=placeholder, height=34, corner_radius=8,
+            fg_color=T.SURFACE_BG, text_color=T.TEXT_PRIMARY,
+            border_color=T.BORDER_STRONG, font=T.font(10),
         )
         ent.grid(row=row * 2 + 1, column=col, sticky="ew", padx=px, pady=(0, 6))
         if valor_inicial:
             ent.insert(0, valor_inicial)
         return ent
 
-    ent_nombre = crear_campo(0, 0, "Nombre del Negocio *", cfg.get("nombre_empresa", ""), "Ej. Estanco La 33")
+    ent_nombre = crear_campo(0, 0, "Nombre del Negocio *", cfg.get("nombre_empresa", ""), "Ej. Estanco La 23")
     ent_prop = crear_campo(0, 1, "Propietario", cfg.get("propietario", ""), "Nombre del dueño")
     ent_tel = crear_campo(1, 0, "Teléfono del Local", cfg.get("telefono", ""), "Ej. 300 123 4567")
     ent_wpp = crear_campo(1, 1, "WhatsApp del Dueño (cierres)", cfg.get("whatsapp_dueno", ""), "300 123 4567")
     ent_dir = crear_campo(2, 0, "Dirección del Local", cfg.get("direccion", ""), "Ej. Cra 33 # 45-12")
     ent_propina = crear_campo(2, 1, "Propina Sugerida en Mesas (%)", str(int(cfg.get("propina_porcentaje", 10))), "10")
 
-    # Fila 3: Mensaje comprobante (ancho completo)
-    ctk.CTkLabel(grid, text="Mensaje al Pie del Comprobante", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).grid(row=6, column=0, columnspan=2, sticky="w", pady=(4, 2))
+    ctk.CTkLabel(grid, text="Mensaje al Pie del Comprobante", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=6, column=0, columnspan=2, sticky="w", pady=(4, 2))
     ent_msg = ctk.CTkEntry(
-        grid, placeholder_text="¡Gracias por su visita!", height=32, corner_radius=8,
-        fg_color=("#F8FAFC", "#0F172A"), text_color=("#0F172A", "#F8FAFC"),
-        border_color=("#CBD5E1", "#475569"), font=("Segoe UI", 10),
+        grid, placeholder_text="¡Gracias por su visita!", height=34, corner_radius=8,
+        fg_color=T.SURFACE_BG, text_color=T.TEXT_PRIMARY,
+        border_color=T.BORDER_STRONG, font=T.font(10),
     )
     ent_msg.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(0, 6))
     ent_msg.insert(0, cfg.get("mensaje_ticket", "¡Gracias por su visita!"))
 
-    # Fila 4: Tipo de negocio + País/Régimen
-    ctk.CTkLabel(grid, text="Tipo de Negocio", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).grid(row=8, column=0, sticky="w", padx=(0, 8), pady=(4, 2))
-    ctk.CTkLabel(grid, text="País / Régimen Fiscal", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).grid(row=8, column=1, sticky="w", padx=(8, 0), pady=(4, 2))
+    ctk.CTkLabel(grid, text="Tipo de Negocio", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=8, column=0, sticky="w", padx=(0, 8), pady=(4, 2))
+    ctk.CTkLabel(grid, text="País / Régimen Fiscal", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=8, column=1, sticky="w", padx=(8, 0), pady=(4, 2))
 
-    combo_tipo = ctk.CTkComboBox(grid, values=TIPOS_NEGOCIO, font=("Segoe UI", 10), height=32, corner_radius=8)
+    combo_tipo = ctk.CTkComboBox(grid, values=TIPOS_NEGOCIO, font=T.font(10), height=34, corner_radius=8, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
     combo_tipo.grid(row=9, column=0, sticky="ew", padx=(0, 8), pady=(0, 6))
     combo_tipo.set(cfg.get("tipo_negocio", "Estanco / Resto-bar"))
 
-    combo_pais = ctk.CTkComboBox(grid, values=PAISES_OPERACION, font=("Segoe UI", 10), height=32, corner_radius=8)
+    combo_pais = ctk.CTkComboBox(grid, values=PAISES_OPERACION, font=T.font(10), height=34, corner_radius=8, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
     combo_pais.grid(row=9, column=1, sticky="ew", padx=(8, 0), pady=(0, 6))
     pais_actual = cfg.get("pais_operacion", "Colombia")
     combo_pais.set(pais_actual if pais_actual in PAISES_OPERACION else "Colombia")
 
-    # Fila 5: Impresora térmica + Tema visual
-    ctk.CTkLabel(grid, text="Impresora Térmica", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).grid(row=10, column=0, sticky="w", padx=(0, 8), pady=(4, 2))
-    ctk.CTkLabel(grid, text="Tema Visual del Espacio de Trabajo", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).grid(row=10, column=1, sticky="w", padx=(8, 0), pady=(4, 2))
+    ctk.CTkLabel(grid, text="Impresora Térmica", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=10, column=0, sticky="w", padx=(0, 8), pady=(4, 2))
+    ctk.CTkLabel(grid, text="Tema Visual del Espacio de Trabajo", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=10, column=1, sticky="w", padx=(8, 0), pady=(4, 2))
 
     imp_box = ctk.CTkFrame(grid, fg_color="transparent")
     imp_box.grid(row=11, column=0, sticky="ew", padx=(0, 8), pady=(0, 4))
 
     impresoras = obtener_impresoras_sistema()
-    combo_impresora = ctk.CTkComboBox(imp_box, values=impresoras if impresoras else ["Ninguna"], font=("Segoe UI", 10), height=32, corner_radius=8)
+    combo_impresora = ctk.CTkComboBox(imp_box, values=impresoras if impresoras else ["Ninguna"], font=T.font(10), height=34, corner_radius=8, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
     combo_impresora.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
     imp_actual = cfg.get("impresora_ticket", "")
     if imp_actual in impresoras:
@@ -268,13 +238,14 @@ def mostrar_editar_configuracion(app):
             messagebox.showerror("Error", f"No se pudo imprimir:\n{msg}", parent=edit_win)
 
     ctk.CTkButton(
-        imp_box, text="🖨️ Probar", width=78, height=32, corner_radius=8,
-        fg_color=("#E2E8F0", "#334155"), hover_color=("#CBD5E1", "#475569"),
-        text_color=("#0F172A", "#F8FAFC"), font=("Segoe UI", 10, "bold"),
+        imp_box, text="Probar", width=78, height=34, corner_radius=8,
+        fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER,
+        border_color=T.BORDER_SUBTLE, border_width=1,
+        text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"),
         command=probar_impresora,
     ).pack(side=tk.RIGHT)
 
-    combo_tema = ctk.CTkComboBox(grid, values=["Light", "Dark", "System"], font=("Segoe UI", 10), height=32, corner_radius=8)
+    combo_tema = ctk.CTkComboBox(grid, values=["Light", "Dark", "System"], font=T.font(10), height=34, corner_radius=8, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
     combo_tema.grid(row=11, column=1, sticky="ew", padx=(8, 0), pady=(0, 4))
     combo_tema.set(cfg.get("tema", "Light"))
 
@@ -282,6 +253,8 @@ def mostrar_editar_configuracion(app):
         ctk.set_appearance_mode(tema)
         if hasattr(app, "actualizar_estilos_treeview"):
             app.actualizar_estilos_treeview()
+        if hasattr(app, "_sincronizar_switch_tema"):
+            app._sincronizar_switch_tema()
 
     combo_tema.configure(command=cambiar_tema)
 
@@ -299,7 +272,6 @@ def mostrar_editar_configuracion(app):
         if impresora == "Ninguna":
             impresora = ""
 
-        # Preservar intactos supabase_url y supabase_key administrados desde el Panel del Creador
         database.guardar_configuracion(
             nombre_empresa=nombre,
             propietario=ent_prop.get().strip(),
@@ -319,18 +291,19 @@ def mostrar_editar_configuracion(app):
         app.actualizar_labels_facturacion()
         if hasattr(app, "actualizar_titulo_ventana"):
             app.actualizar_titulo_ventana()
-        edit_win.destroy()
+        edit_win._cerrar_seguro()
         messagebox.showinfo("Éxito", "Configuración actualizada correctamente.")
 
     ctk.CTkButton(
-        footer, text="Cancelar", width=110, height=36, corner_radius=8,
-        fg_color=("#E2E8F0", "#334155"), hover_color=("#CBD5E1", "#475569"),
-        text_color=("#0F172A", "#F8FAFC"), font=("Segoe UI", 10, "bold"),
-        command=edit_win.destroy,
+        footer, text="Cancelar", width=116, height=40, corner_radius=T.RADIUS_CONTROL,
+        fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER,
+        border_color=T.BORDER_SUBTLE, border_width=1,
+        text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
+        command=edit_win._cerrar_seguro,
     ).pack(side=tk.LEFT, padx=18, pady=11)
 
     ctk.CTkButton(
-        footer, text="💾 Guardar Cambios", width=180, height=36, corner_radius=8,
-        fg_color="#D97706", hover_color="#B45309", text_color="#FFFFFF", font=("Segoe UI", 11, "bold"),
+        footer, text="Guardar Cambios", width=190, height=40, corner_radius=T.RADIUS_CONTROL,
+        fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=T.font(12, "bold"),
         command=guardar,
     ).pack(side=tk.RIGHT, padx=18, pady=11)

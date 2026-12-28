@@ -331,14 +331,18 @@ def mostrar_modal_cobro(
     ent_recibido.bind("<KeyRelease>", recalcular_todo)
     seleccionar_metodo(metodo_var.get())
 
-    # Botón Confirmar Cobro
+    procesando = {"activo": False}
+
+    # Botón Confirmar Cobro (protegido contra doble envío)
     def confirmar_cobro(event=None):
+        if procesando["activo"]:
+            return
         tot, descuento, propina = get_total_actual()
         mp = metodo_var.get()
 
         # Control antifraude: si el cajero aplica descuento > 0, pedir PIN de Admin
         if descuento > 0 and hasattr(app, "es_admin") and not app.es_admin():
-            ok_adm, _ = app.solicitar_autorizacion_admin(f"Aplicar descuento de ${descuento:,.0f} requiere autorización de Administrador.")
+            ok_adm, _ = app.solicitar_autorizacion_admin(f"Aplicar descuento de {T.fmt_cop(descuento)} requiere autorización de Administrador.")
             if not ok_adm:
                 return
 
@@ -357,7 +361,7 @@ def mostrar_modal_cobro(
                     messagebox.showerror("Error", "Monto recibido inválido.", parent=win)
                     return
                 if monto_recibido < tot - 0.01:
-                    messagebox.showerror("Efectivo Insuficiente", f"El monto recibido (${monto_recibido:,.0f}) es menor al total (${tot:,.0f}).", parent=win)
+                    messagebox.showerror("Efectivo Insuficiente", f"El monto recibido ({T.fmt_cop(monto_recibido)}) es menor al total ({T.fmt_cop(tot)}).", parent=win)
                     return
                 cambio = max(0.0, monto_recibido - tot)
             else:
@@ -375,7 +379,7 @@ def mostrar_modal_cobro(
                     pagos_mixtos.append((k, v))
                     suma += v
             if abs(suma - tot) > 1.0:
-                messagebox.showerror("Pago Mixto", f"La suma (${suma:,.0f}) debe coincidir con el total (${tot:,.0f}).", parent=win)
+                messagebox.showerror("Pago Mixto", f"La suma ({T.fmt_cop(suma)}) debe coincidir con el total ({T.fmt_cop(tot)}).", parent=win)
                 return
 
         elif mp == "Fiado":
@@ -386,54 +390,68 @@ def mostrar_modal_cobro(
                 ent_fiado_nom.focus_set()
                 return
 
-        pais = (app.config or {}).get("pais_operacion", "Colombia")
-        _neto, iva_calc, _tasa = calcular_impuestos(tot, pais)
-        cod_fiscal, qr_url = generar_codigo_fiscal(pais, tot)
-        uid = app.current_user["id"] if getattr(app, "current_user", None) else 1
+        procesando["activo"] = True
+        btn_confirmar.configure(state=tk.DISABLED, text="Procesando cobro…")
+        win.update_idletasks()
 
-        ok, msg, res = database.procesar_venta_carrito(
-            carrito=items,
-            metodo_pago=mp,
-            descuento=descuento,
-            propina=propina,
-            pagos_mixtos=pagos_mixtos,
-            cliente_nombre=cli_nom,
-            cliente_identificacion=cliente_identificacion,
-            cliente_telefono=cli_tel,
-            impuestos_total=iva_calc,
-            codigo_fiscal=cod_fiscal,
-            fiscal_qr_url=qr_url,
-            es_cortesia=0,
-            autorizado_por="",
-            mesa_nombre=mesa_nombre,
-            tipo_servicio=tipo_servicio,
-            domiciliario=domiciliario,
-            valor_domicilio=valor_domicilio,
-            monto_recibido=monto_recibido,
-            cambio=cambio,
-            usuario_id=uid,
-        )
-        if not ok:
-            messagebox.showerror("Error al Cobrar", msg, parent=win)
-            return
+        try:
+            pais = (app.config or {}).get("pais_operacion", "Colombia")
+            _neto, iva_calc, _tasa = calcular_impuestos(tot, pais)
+            cod_fiscal, qr_url = generar_codigo_fiscal(pais, tot)
+            uid = app.current_user["id"] if getattr(app, "current_user", None) else 1
 
-        estado["exito"] = True
-        estado["resultado"] = res
-        win.destroy()
+            ok, msg, res = database.procesar_venta_carrito(
+                carrito=items,
+                metodo_pago=mp,
+                descuento=descuento,
+                propina=propina,
+                pagos_mixtos=pagos_mixtos,
+                cliente_nombre=cli_nom,
+                cliente_identificacion=cliente_identificacion,
+                cliente_telefono=cli_tel,
+                impuestos_total=iva_calc,
+                codigo_fiscal=cod_fiscal,
+                fiscal_qr_url=qr_url,
+                es_cortesia=0,
+                autorizado_por="",
+                mesa_nombre=mesa_nombre,
+                tipo_servicio=tipo_servicio,
+                domiciliario=domiciliario,
+                valor_domicilio=valor_domicilio,
+                monto_recibido=monto_recibido,
+                cambio=cambio,
+                usuario_id=uid,
+            )
+            if not ok:
+                messagebox.showerror("Error al Cobrar", msg, parent=win)
+                return
 
-        _mostrar_post_venta(
-            app, items, mp, subtotal, descuento, propina, valor_domicilio, iva_calc,
-            pagos_mixtos, monto_recibido, cambio, cli_nom, cliente_identificacion,
-            cli_tel, mesa_nombre, domiciliario, direccion_domicilio,
-            res.get("ticket_grupo", ""), False, ""
-        )
+            estado["exito"] = True
+            estado["resultado"] = res
+            win.destroy()
+
+            _mostrar_post_venta(
+                app, items, mp, subtotal, descuento, propina, valor_domicilio, iva_calc,
+                pagos_mixtos, monto_recibido, cambio, cli_nom, cliente_identificacion,
+                cli_tel, mesa_nombre, domiciliario, direccion_domicilio,
+                res.get("ticket_grupo", ""), False, ""
+            )
+        finally:
+            procesando["activo"] = False
+            try:
+                if win.winfo_exists():
+                    btn_confirmar.configure(state=tk.NORMAL, text="Confirmar Cobro (Enter)")
+            except Exception:
+                pass
 
     ent_recibido.bind("<Return>", confirmar_cobro)
+    win.bind("<Escape>", lambda _e: win.destroy())
 
     frame_foot = ctk.CTkFrame(win, fg_color="transparent")
     frame_foot.pack(fill=tk.X, padx=18, pady=(0, 14))
-    ctk.CTkButton(frame_foot, text="Cancelar", width=110, height=42, corner_radius=9, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=win.destroy).pack(side=tk.LEFT)
-    ctk.CTkButton(frame_foot, text="CONFIRMAR COBRO (Enter)", height=42, corner_radius=9, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=("Segoe UI", 12, "bold"), command=confirmar_cobro).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(10, 0))
+    ctk.CTkButton(frame_foot, text="Cancelar", width=114, height=48, corner_radius=T.RADIUS_CONTROL, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"), command=win.destroy).pack(side=tk.LEFT)
+    btn_confirmar = ctk.CTkButton(frame_foot, text="Confirmar Cobro (Enter)", height=48, corner_radius=12, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=T.font(13, "bold"), command=confirmar_cobro)
+    btn_confirmar.pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(10, 0))
 
     app.root.wait_window(win)
     return estado["exito"], estado["resultado"]

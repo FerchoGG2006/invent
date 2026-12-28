@@ -1,10 +1,12 @@
 """
-Módulo de Venta Rápida (Mostrador) adaptado a Estancos y Resto-bares:
-- Catálogo visual en tarjetas de 3 columnas con ilustración/foto, presentación, stock y botón +
-- Buscador unificado con lector de código de barras (Enter) y atajo F2 + vista Tabla opcional
-- Toast flotante de confirmación ("Producto agregado") y resaltado dorado del último ítem
-- Panel derecho "Pedido actual" con filas visuales, steppers (- qty +), notas, dividir cuenta,
-  cliente desplegable, descuento, propina +10%, métodos de pago seleccionables y CTA Cobrar (F12)
+Módulo de Venta Rápida (Mostrador) adaptado a Estancos y Resto-bares según tokens.json:
+- Catálogo visual responsivo (3 o 2 columnas) con foto real o ilustración de categoría,
+  presentación, umbrales reales de stock del negocio, tooltip de nombre completo y botón +
+- Buscador unificado con lector de código de barras (Enter), atajo F2 y vista Tabla clásica
+- Toast flotante agrupado para escaneos rápidos y resaltado breve con insignia +1 (contraste onGold)
+- Panel derecho "Pedido actual" con filas visuales, detalle por línea (ID, Ref, nota, quitar),
+  steppers (- qty +), dividir cuenta, cliente desplegable, descuento, propina +10%,
+  métodos de pago configurados, adaptación a poca altura/ancho y CTA Cobrar de 60 px (F12)
 """
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
@@ -17,15 +19,12 @@ from utils.branding import (
     separar_nombre_presentacion,
 )
 from utils import theme as T
+from utils.ui_components import (
+    RondaTooltip,
+    aplicar_focus_ring,
+    crear_dialogo,
+)
 from modules.cobro_modal import mostrar_modal_cobro
-
-
-def _fmt_cop(valor):
-    """Formatea pesos colombianos con separador de miles por punto (ej. $6.500)."""
-    try:
-        return f"${float(valor):,.0f}".replace(",", ".")
-    except (TypeError, ValueError):
-        return "$0"
 
 
 class _PagoProxy:
@@ -52,85 +51,174 @@ class PosTab:
 
         self._ultimo_producto_id = None
         self._ultimo_carro_clave = None
+        self._badge_plus_activo = False
+        self._badge_after_id = None
         self._toast_after_id = None
+        self._toast_count = 0
+        self._toast_last_pid = None
         self._cliente_expandido = False
         self._panel_ajuste_activo = None  # None | 'descuento' | 'propina'
         self._nota_proxima = ""
+        self._procesando_cobro = False
+        self._grid_cols = 3
+        self._modo_pedido_drawer = False
+        self._drawer_abierto = False
+        self._opciones_compactas = False
+        self._opciones_expandidas = True
         self._pay_buttons = {}
-        self._pay_labels_map = {
-            "Efectivo": "Efectivo",
-            "Datáfono": "Tarjeta",
-            "Transferencia": "Transferencia",
-            "Nequi": "Nequi",
-            "Daviplata": "Daviplata",
-            "Mixto": "Mixto",
-            "Fiado": "Fiado",
-        }
 
         self.construir_tab()
 
     # ==========================================================
-    # CONSTRUCCIÓN DE LA INTERFAZ (DISEÑO RONDA v1.4)
+    # CONSTRUCCIÓN DE LA INTERFAZ (TOKENS.JSON + RESPONSIVA)
     # ==========================================================
     def construir_tab(self):
         self.tab.configure(fg_color=T.CANVAS_BG)
 
-        # ============================================
-        # PANEL DERECHO: PEDIDO ACTUAL (TARJETA FIJA 390px)
-        # ============================================
-        self.frame_pos_right = ctk.CTkFrame(
-            self.tab, width=390, fg_color=T.SURFACE_BG,
-            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=18
+        # Barra resumen inferior (solo visible en anchos muy estrechos < 860 px lógicos)
+        self.bar_resumen_movil = ctk.CTkFrame(
+            self.tab, height=54, fg_color=T.COAL, corner_radius=0
         )
-        self.frame_pos_right.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 14), pady=14)
+        self.lbl_resumen_movil = ctk.CTkLabel(
+            self.bar_resumen_movil, text="0 uds · $0", font=T.font(13, "bold"),
+            text_color=T.ON_COAL
+        )
+        self.lbl_resumen_movil.pack(side=tk.LEFT, padx=16, pady=12)
+        self.btn_toggle_drawer = ctk.CTkButton(
+            self.bar_resumen_movil, text="Ver pedido →", height=38, corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT,
+            font=T.font(12, "bold"), command=self._alternar_drawer_pedido
+        )
+        self.btn_toggle_drawer.pack(side=tk.RIGHT, padx=14, pady=8)
+
+        # Contenedor principal horizontal (Catálogo + Pedido actual)
+        self.main_split = ctk.CTkFrame(self.tab, fg_color="transparent", corner_radius=0)
+        self.main_split.pack(fill=tk.BOTH, expand=True)
+
+        # PANEL DERECHO: PEDIDO ACTUAL (380-400 px en escritorio, adaptable)
+        self.frame_pos_right = ctk.CTkFrame(
+            self.main_split, width=396, fg_color=T.SURFACE_BG,
+            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_PANEL
+        )
+        self.frame_pos_right.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 16), pady=16)
         self.frame_pos_right.pack_propagate(False)
 
         self._construir_panel_pedido()
 
-        # ============================================
         # PANEL CENTRAL: VENTA RÁPIDA (CATÁLOGO VISUAL)
-        # ============================================
-        self.frame_pos_left = ctk.CTkFrame(self.tab, fg_color="transparent", corner_radius=0)
-        self.frame_pos_left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(18, 14), pady=14)
+        self.frame_pos_left = ctk.CTkFrame(self.main_split, fg_color="transparent", corner_radius=0)
+        self.frame_pos_left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(20, 16), pady=16)
 
         self._construir_panel_catalogo()
         self.actualizar_categorias_rapidas()
 
+    def adaptar_viewport(self, avail_w, avail_h):
+        """Adapta columnas de catálogo, ancho de pedido y opciones secundarias según tamaño lógico real."""
+        # 1. ¿Modo drawer estrecho (< 820px de área útil)?
+        necesita_drawer = avail_w < 820
+        if necesita_drawer != self._modo_pedido_drawer:
+            self._modo_pedido_drawer = necesita_drawer
+            if necesita_drawer:
+                self._drawer_abierto = False
+                self.frame_pos_right.pack_forget()
+                self.bar_resumen_movil.pack(side=tk.BOTTOM, fill=tk.X)
+                if not self.frame_pos_left.winfo_ismapped():
+                    self.frame_pos_left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=14, pady=12)
+            else:
+                self.bar_resumen_movil.pack_forget()
+                if not self.frame_pos_left.winfo_ismapped():
+                    self.frame_pos_left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(20, 16), pady=16)
+                if not self.frame_pos_right.winfo_ismapped():
+                    self.frame_pos_right.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 16), pady=16)
+
+        if not self._modo_pedido_drawer:
+            target_right = 410 if avail_w >= 1180 else 364
+            self.frame_pos_right.configure(width=target_right)
+            cat_w = avail_w - target_right - 52
+        else:
+            cat_w = avail_w - 28
+
+        # 2. Número de columnas de la grilla de productos (3 en escritorio, 2 en compacto)
+        nuevas_cols = 3 if cat_w >= 540 else 2
+        if nuevas_cols != self._grid_cols:
+            self._grid_cols = nuevas_cols
+            for c in range(3):
+                self.frame_botonera.columnconfigure(c, weight=1 if c < nuevas_cols else 0, uniform="prodcol" if c < nuevas_cols else "")
+            if self.modo_vista == "botonera":
+                self._cargar_botonera(self.entry_busca_pos.get())
+
+        # 3. Altura reducida (< 640px lógicos, ej. 1366x768 al 125%-150%): agrupar opciones secundarias
+        necesita_compacto_h = avail_h < 640
+        if necesita_compacto_h != self._opciones_compactas:
+            self._opciones_compactas = necesita_compacto_h
+            if necesita_compacto_h:
+                self._opciones_expandidas = False
+                self.btn_toggle_opciones.pack(fill=tk.X, pady=(0, 6), before=self.row_tot)
+                self.secondary_options_wrap.pack_forget()
+                self.btn_toggle_opciones.configure(text="Opciones de cobro y pago  ⌄")
+            else:
+                self._opciones_expandidas = True
+                self.btn_toggle_opciones.pack_forget()
+                if not self.secondary_options_wrap.winfo_ismapped():
+                    self.secondary_options_wrap.pack(fill=tk.X, before=self.row_tot)
+
+    def _alternar_drawer_pedido(self):
+        if not self._modo_pedido_drawer:
+            return
+        self._drawer_abierto = not self._drawer_abierto
+        if self._drawer_abierto:
+            self.frame_pos_left.pack_forget()
+            self.frame_pos_right.pack(fill=tk.BOTH, expand=True, padx=14, pady=12)
+            self.btn_toggle_drawer.configure(text="← Volver al catálogo")
+        else:
+            self.frame_pos_right.pack_forget()
+            self.frame_pos_left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=14, pady=12)
+            self.btn_toggle_drawer.configure(text="Ver pedido →")
+
+    def _alternar_opciones_secundarias(self):
+        self._opciones_expandidas = not self._opciones_expandidas
+        if self._opciones_expandidas:
+            self.secondary_options_wrap.pack(fill=tk.X, before=self.row_tot)
+            self.btn_toggle_opciones.configure(text="Ocultar opciones  ⌃")
+        else:
+            self.secondary_options_wrap.pack_forget()
+            self.btn_toggle_opciones.configure(text="Opciones de cobro y pago  ⌄")
+
     def _construir_panel_catalogo(self):
-        # 1. Encabezado: "Venta rápida" + indicador "● En línea"
+        # 1. Encabezado: "Venta rápida" + estado real de red / sincronización
         hdr = ctk.CTkFrame(self.frame_pos_left, fg_color="transparent")
         hdr.pack(fill=tk.X, pady=(0, 12))
 
         ctk.CTkLabel(
-            hdr, text="Venta rápida", font=("Segoe UI", 24, "bold"),
+            hdr, text="Venta rápida", font=T.font(24, "bold"),
             text_color=T.TEXT_PRIMARY, anchor="w"
         ).pack(side=tk.LEFT)
 
         self.app.lbl_conexion_pos = ctk.CTkLabel(
-            hdr, text="● En línea", font=("Segoe UI", 12, "bold"),
+            hdr, text="● En línea", font=T.font(12, "bold"),
             text_color=T.SUCCESS_TEXT
         )
         self.app.lbl_conexion_pos.pack(side=tk.RIGHT, pady=(6, 0))
         self.app.verificar_conexion_async()
 
-        self.lbl_estado_nube = ctk.CTkLabel(hdr, text="", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_MUTED)
+        self.lbl_estado_nube = ctk.CTkLabel(hdr, text="", font=T.font(10, "bold"), text_color=T.TEXT_MUTED)
         self.lbl_estado_nube.pack(side=tk.RIGHT, padx=(0, 12), pady=(6, 0))
         self.actualizar_estado_nube()
 
-        # 2. Barra de búsqueda estilo píldora con ícono lupa, código de barras y badge F2
-        search_bar = ctk.CTkFrame(
-            self.frame_pos_left, height=46, fg_color=T.SURFACE_BG,
+        # 2. Barra de búsqueda estilo píldora con borde edge, lupa, lector/tabla y F2
+        self.search_bar = ctk.CTkFrame(
+            self.frame_pos_left, height=T.HEIGHT_TOUCH, fg_color=T.SURFACE_BG,
             border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=14
         )
-        search_bar.pack(fill=tk.X, pady=(0, 12))
-        search_bar.pack_propagate(False)
+        self.search_bar.pack(fill=tk.X, pady=(0, 12))
+        self.search_bar.pack_propagate(False)
 
         ico_search = cargar_icono_ctk("search", "muted", (18, 18))
         if ico_search:
-            ctk.CTkLabel(search_bar, text="", image=ico_search).pack(side=tk.LEFT, padx=(14, 6))
+            ctk.CTkLabel(self.search_bar, text="", image=ico_search).pack(side=tk.LEFT, padx=(14, 6))
 
         self.entry_busca_pos = ctk.CTkEntry(
-            search_bar, font=("Segoe UI", 13),
+            self.search_bar, font=T.font(12),
             fg_color="transparent", border_width=0,
             text_color=T.TEXT_PRIMARY,
             placeholder_text="Buscar producto o escanear código",
@@ -139,112 +227,123 @@ class PosTab:
         self.entry_busca_pos.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(2, 6), pady=4)
         self.entry_busca_pos.bind("<KeyRelease>", lambda e: self.pos_actualizar_lista_productos(self.entry_busca_pos.get()))
         self.entry_busca_pos.bind("<Return>", self.pos_on_busca_enter)
+        self.entry_busca_pos.bind("<FocusIn>", lambda _e: self.search_bar.configure(border_color=T.FOCUS_RING, border_width=2), add="+")
+        self.entry_busca_pos.bind("<FocusOut>", lambda _e: self.search_bar.configure(border_color=T.BORDER_SUBTLE, border_width=1), add="+")
 
-        ctk.CTkButton(
-            search_bar, text="F2", width=36, height=30, corner_radius=8,
+        btn_f2 = ctk.CTkButton(
+            self.search_bar, text="F2", width=38, height=32, corner_radius=8,
             fg_color=T.BADGE_KEY_BG, hover_color=T.NEUTRAL_HOVER,
-            text_color=T.BADGE_KEY_TEXT, font=("Segoe UI", 11, "bold"),
+            text_color=T.BADGE_KEY_TEXT, font=T.font(11, "bold"),
             command=self._enfocar_buscador
-        ).pack(side=tk.RIGHT, padx=(4, 10), pady=7)
+        )
+        btn_f2.pack(side=tk.RIGHT, padx=(4, 10), pady=8)
+        RondaTooltip(btn_f2, "Atajo F2: enfocar buscador o lector de códigos")
 
         ico_barcode = cargar_icono_ctk("barcode", "auto", (18, 18))
-        ctk.CTkButton(
-            search_bar, text="" if ico_barcode else "||||", image=ico_barcode,
-            width=36, height=30, corner_radius=8,
+        btn_bc = ctk.CTkButton(
+            self.search_bar, text="" if ico_barcode else "||||", image=ico_barcode,
+            width=38, height=32, corner_radius=8,
             fg_color=T.BADGE_KEY_BG, hover_color=T.NEUTRAL_HOVER,
             text_color=T.TEXT_PRIMARY, command=self._enfocar_buscador
-        ).pack(side=tk.RIGHT, padx=2, pady=7)
+        )
+        btn_bc.pack(side=tk.RIGHT, padx=2, pady=8)
+        RondaTooltip(btn_bc, "Escanear código de barras (Enter agrega al pedido)")
 
-        # 3. Barra de categorías en píldoras (★ Populares, Todas, Cervezas, Licores, Bebidas, Más ⌄)
+        # 3. Barra de categorías en píldoras
         self.frame_cats = ctk.CTkFrame(self.frame_pos_left, fg_color="transparent")
         self.frame_cats.pack(fill=tk.X, pady=(0, 10))
 
-        # 4. Contenedor principal del catálogo (cambia entre Tarjetas y Tabla)
+        # 4. Contenedor principal del catálogo (Tarjetas / Tabla)
         self.frame_catalogo_wrap = ctk.CTkFrame(self.frame_pos_left, fg_color="transparent")
         self.frame_catalogo_wrap.pack(fill=tk.BOTH, expand=True)
 
-        # -- VISTA 1: TARJETAS VISUALES (3 COLUMNAS)
+        # -- VISTA 1: TARJETAS VISUALES (3 o 2 COLUMNAS)
         self.frame_botonera = ctk.CTkScrollableFrame(
             self.frame_catalogo_wrap, fg_color="transparent", corner_radius=0,
-            scrollbar_button_color=("#D1D5DB", "#334155"),
-            scrollbar_button_hover_color=("#9CA3AF", "#475569"),
+            scrollbar_button_color=T.BORDER_SUBTLE,
+            scrollbar_button_hover_color=T.BORDER_STRONG,
         )
         for c in range(3):
             self.frame_botonera.columnconfigure(c, weight=1, uniform="prodcol")
 
-        # -- VISTA 2: TABLA CLÁSICA CON PRECIO/NOTA/FOTO (accesible desde menú •••)
+        # -- VISTA 2: TABLA CLÁSICA (acceso directo desde menú ••• o barra superior de tabla)
         self.frame_vista_tabla = ctk.CTkFrame(
             self.frame_catalogo_wrap, fg_color=T.SURFACE_BG,
-            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=14
+            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_PANEL
         )
 
         bar_tabla = ctk.CTkFrame(self.frame_vista_tabla, fg_color="transparent")
-        bar_tabla.pack(fill=tk.X, padx=12, pady=(10, 4))
+        bar_tabla.pack(fill=tk.X, padx=14, pady=(12, 6))
         ctk.CTkLabel(
-            bar_tabla, text="Vista tabla clásica (edición de precio y cantidad)",
-            font=("Segoe UI", 11, "bold"), text_color=T.TEXT_SECONDARY
+            bar_tabla, text="Vista tabla (ID, referencia, precio y nota personalizada)",
+            font=T.font(11, "bold"), text_color=T.TEXT_SECONDARY
         ).pack(side=tk.LEFT)
         self.btn_toggle_vista = ctk.CTkButton(
-            bar_tabla, text="← Volver a tarjetas", width=132, height=28, corner_radius=8,
+            bar_tabla, text="← Volver a tarjetas", width=138, height=34, corner_radius=T.RADIUS_CONTROL,
             fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER,
-            text_color=T.TEXT_PRIMARY, font=("Segoe UI", 10, "bold"),
+            border_color=T.BORDER_SUBTLE, border_width=1,
+            text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"),
             command=self.alternar_vista
         )
         self.btn_toggle_vista.pack(side=tk.RIGHT)
 
         columnas_prod = ("id", "codigo", "nombre", "precio", "stock")
         self.tabla_pos_prod = ttk.Treeview(self.frame_vista_tabla, columns=columnas_prod, show="headings")
-        headers_prod = [("ID", 38), ("Ref", 82), ("Nombre", 180), ("Precio", 84), ("Stock", 60)]
+        headers_prod = [("ID", 40), ("Ref", 92), ("Nombre", 190), ("Precio", 90), ("Stock", 64)]
         for col, (texto, ancho) in zip(columnas_prod, headers_prod):
             self.tabla_pos_prod.heading(col, text=texto)
-            self.tabla_pos_prod.column(col, width=ancho, anchor=tk.CENTER if col != "nombre" else tk.W)
-        self.tabla_pos_prod.pack(fill=tk.BOTH, expand=True, padx=12, pady=4)
+            anc = tk.E if col in ("precio", "stock") else (tk.W if col == "nombre" else tk.CENTER)
+            self.tabla_pos_prod.column(col, width=ancho, anchor=anc)
+        self.tabla_pos_prod.pack(fill=tk.BOTH, expand=True, padx=14, pady=4)
         self.tabla_pos_prod.bind("<<TreeviewSelect>>", self.pos_on_producto_select)
         self.tabla_pos_prod.bind("<Double-1>", lambda e: self.pos_agregar_al_carrito())
 
         frame_control_add = ctk.CTkFrame(self.frame_vista_tabla, fg_color="transparent")
-        frame_control_add.pack(fill=tk.X, padx=12, pady=(4, 4))
+        frame_control_add.pack(fill=tk.X, padx=14, pady=(6, 4))
 
-        ctk.CTkLabel(frame_control_add, text="Cant:", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=0, column=0, padx=2, sticky=tk.W)
-        self.entry_cant_pos = ctk.CTkEntry(frame_control_add, font=("Segoe UI", 10, "bold"), width=55, height=28, justify=tk.CENTER)
+        ctk.CTkLabel(frame_control_add, text="Cant:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=0, column=0, padx=2, sticky=tk.W)
+        self.entry_cant_pos = ctk.CTkEntry(frame_control_add, font=T.font(11, "bold"), width=58, height=34, justify=tk.CENTER, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
         self.entry_cant_pos.grid(row=0, column=1, padx=4, pady=2)
         self.entry_cant_pos.insert(0, "1")
         self.entry_cant_pos.bind("<Return>", self.pos_on_cant_enter)
+        aplicar_focus_ring(self.entry_cant_pos)
 
-        ctk.CTkLabel(frame_control_add, text="Precio ($):", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=0, column=2, padx=2, sticky=tk.W)
-        self.entry_precio_pos = ctk.CTkEntry(frame_control_add, font=("Segoe UI", 10, "bold"), width=88, height=28, justify=tk.CENTER)
+        ctk.CTkLabel(frame_control_add, text="Precio ($):", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=0, column=2, padx=2, sticky=tk.W)
+        self.entry_precio_pos = ctk.CTkEntry(frame_control_add, font=T.font(11, "bold"), width=92, height=34, justify=tk.RIGHT, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
         self.entry_precio_pos.grid(row=0, column=3, padx=4, pady=2)
         self.entry_precio_pos.bind("<Return>", self.pos_on_precio_enter)
+        aplicar_focus_ring(self.entry_precio_pos)
 
-        ctk.CTkLabel(frame_control_add, text="Nota:", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=1, column=0, padx=2, sticky=tk.W)
-        self.entry_nota_pos = ctk.CTkEntry(frame_control_add, font=("Segoe UI", 10), height=28, placeholder_text="Ej: bien fría, sin hielo...")
+        ctk.CTkLabel(frame_control_add, text="Nota:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=1, column=0, padx=2, sticky=tk.W)
+        self.entry_nota_pos = ctk.CTkEntry(frame_control_add, font=T.font(10), height=34, placeholder_text="Ej: bien fría, sin hielo...", fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
         self.entry_nota_pos.grid(row=1, column=1, columnspan=3, sticky=tk.EW, padx=4, pady=2)
         self.entry_nota_pos.bind("<Return>", self.pos_on_precio_enter)
+        aplicar_focus_ring(self.entry_nota_pos)
 
         ctk.CTkButton(
-            frame_control_add, text="+ Agregar", font=("Segoe UI", 10, "bold"),
-            fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=32, corner_radius=8,
+            frame_control_add, text="+ Agregar", font=T.font(11, "bold"),
+            fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT,
+            height=40, corner_radius=T.RADIUS_CONTROL,
             command=self.pos_agregar_al_carrito
         ).grid(row=0, column=4, rowspan=2, padx=8, sticky=tk.NS)
 
         frame_pos_preview = ctk.CTkFrame(self.frame_vista_tabla, fg_color="transparent")
-        frame_pos_preview.pack(fill=tk.X, padx=12, pady=(4, 10))
+        frame_pos_preview.pack(fill=tk.X, padx=14, pady=(4, 12))
         frame_pos_img_container = ctk.CTkFrame(
-            frame_pos_preview, fg_color=T.SURFACE_SUBTLE, border_color=T.BORDER_STRONG,
+            frame_pos_preview, fg_color=T.SURFACE_SUBTLE, border_color=T.BORDER_SUBTLE,
             border_width=1, width=160, height=78, corner_radius=8
         )
         frame_pos_img_container.pack(side=tk.LEFT)
         frame_pos_img_container.pack_propagate(False)
         self.lbl_pos_foto_preview = tk.Label(
-            frame_pos_img_container, text="Sin foto", font=("Segoe UI", 9, "italic"),
-            bg="#F1F3F5", fg="#94A3B8", compound="center"
+            frame_pos_img_container, text="Sin foto", font=T.font(9, "italic"),
+            bg=T.resolve(T.SURFACE_SUBTLE), fg=T.resolve(T.TEXT_MUTED), compound="center"
         )
         self.lbl_pos_foto_preview.pack(expand=True, fill=tk.BOTH)
 
-        # Mostrar tarjetas por defecto
         self.frame_botonera.pack(fill=tk.BOTH, expand=True)
 
-        # Toast flotante ("✓ Producto agregado") — oculto hasta que se agregue un producto
+        # Toast flotante agrupado ("✓ Producto agregado") — no intercepta ni roba foco
         self.toast_frame = ctk.CTkFrame(
             self.frame_catalogo_wrap, height=40, corner_radius=20,
             fg_color=T.TOAST_BG, border_color=T.TOAST_BORDER, border_width=2
@@ -253,8 +352,8 @@ class PosTab:
         if ico_check:
             ctk.CTkLabel(self.toast_frame, text="", image=ico_check).pack(side=tk.LEFT, padx=(14, 6), pady=8)
         self.lbl_toast = ctk.CTkLabel(
-            self.toast_frame, text="Producto agregado", font=("Segoe UI", 12, "bold"),
-            text_color="#FFFFFF"
+            self.toast_frame, text="Producto agregado", font=T.font(12, "bold"),
+            text_color=T.ON_COAL
         )
         self.lbl_toast.pack(side=tk.LEFT, padx=(2, 16), pady=8)
 
@@ -264,17 +363,18 @@ class PosTab:
         hdr_carro.pack(fill=tk.X, padx=18, pady=(16, 10))
 
         ctk.CTkLabel(
-            hdr_carro, text="Pedido actual", font=("Segoe UI", 18, "bold"),
+            hdr_carro, text="Pedido actual", font=T.font(18, "bold"),
             text_color=T.TEXT_PRIMARY, anchor="w"
         ).pack(side=tk.LEFT)
 
         self.btn_menu_pedido = ctk.CTkButton(
-            hdr_carro, text="•••", width=34, height=30, corner_radius=8,
+            hdr_carro, text="•••", width=36, height=34, corner_radius=T.RADIUS_CONTROL,
             fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
-            text_color=T.TEXT_PRIMARY, font=("Segoe UI", 13, "bold"),
+            text_color=T.TEXT_PRIMARY, font=T.font(13, "bold"),
             command=self._abrir_menu_pedido
         )
         self.btn_menu_pedido.pack(side=tk.RIGHT)
+        RondaTooltip(self.btn_menu_pedido, "Más opciones: Vista tabla, Cortesía, Vaciar pedido")
 
         # 2. Selector de servicio: [ Mostrador ]  [ Enviar a mesa ]
         row_serv = ctk.CTkFrame(self.frame_pos_right, fg_color="transparent")
@@ -285,30 +385,42 @@ class PosTab:
         ico_store = cargar_icono_ctk("store", "auto", (16, 16))
         ctk.CTkButton(
             row_serv, text=" Mostrador", image=ico_store, compound="left",
-            height=38, corner_radius=10,
+            height=40, corner_radius=T.RADIUS_CONTROL,
             fg_color=T.SURFACE_SUBTLE, hover_color=T.NEUTRAL_HOVER,
-            text_color=T.TEXT_PRIMARY, font=("Segoe UI", 12, "bold"),
+            text_color=T.TEXT_PRIMARY, font=T.font(12, "bold"),
             border_width=0, command=self._enfocar_buscador
         ).grid(row=0, column=0, sticky="ew", padx=(0, 5))
 
         ico_table = cargar_icono_ctk("table", "auto", (16, 16))
         ctk.CTkButton(
             row_serv, text=" Enviar a mesa", image=ico_table, compound="left",
-            height=38, corner_radius=10,
+            height=40, corner_radius=T.RADIUS_CONTROL,
             fg_color=T.SURFACE_BG, hover_color=T.SURFACE_SUBTLE,
             border_color=T.BORDER_STRONG, border_width=1,
-            text_color=T.TEXT_PRIMARY, font=("Segoe UI", 12, "bold"),
+            text_color=T.TEXT_PRIMARY, font=T.font(12, "bold"),
             command=self.enviar_carrito_a_mesa
         ).grid(row=0, column=1, sticky="ew", padx=(5, 0))
 
-        # 3. Pie fijo inferior (se empaqueta desde abajo para que la lista de ítems use el espacio central)
-        footer_wrap = ctk.CTkFrame(self.frame_pos_right, fg_color="transparent")
-        footer_wrap.pack(side=tk.BOTTOM, fill=tk.X, padx=16, pady=(4, 16))
+        # 3. Pie fijo inferior (Total + Cobrar 60 px SIEMPRE visibles; opciones colapsables en poca altura)
+        self.footer_wrap = ctk.CTkFrame(self.frame_pos_right, fg_color="transparent")
+        self.footer_wrap.pack(side=tk.BOTTOM, fill=tk.X, padx=16, pady=(4, 16))
+
+        ctk.CTkFrame(self.footer_wrap, height=1, fg_color=T.BORDER_SUBTLE, corner_radius=0).pack(fill=tk.X, pady=(0, 6))
+
+        # Botón colapsable de opciones (solo se muestra cuando altura < 640px)
+        self.btn_toggle_opciones = ctk.CTkButton(
+            self.footer_wrap, text="Opciones de cobro y pago  ⌄", height=32, corner_radius=8,
+            fg_color=T.SURFACE_SUBTLE, hover_color=T.NEUTRAL_HOVER,
+            text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"),
+            command=self._alternar_opciones_secundarias
+        )
+
+        # Contenedor de opciones secundarias (visible en altura normal, colapsable en pantallas bajas)
+        self.secondary_options_wrap = ctk.CTkFrame(self.footer_wrap, fg_color="transparent")
+        self.secondary_options_wrap.pack(fill=tk.X)
 
         # -- 3a. Fila Añadir nota | Dividir cuenta
-        ctk.CTkFrame(footer_wrap, height=1, fg_color=T.BORDER_SUBTLE, corner_radius=0).pack(fill=tk.X, pady=(0, 6))
-
-        row_actions = ctk.CTkFrame(footer_wrap, fg_color="transparent")
+        row_actions = ctk.CTkFrame(self.secondary_options_wrap, fg_color="transparent")
         row_actions.pack(fill=tk.X, pady=(0, 6))
         row_actions.columnconfigure(0, weight=1)
         row_actions.columnconfigure(1, weight=0)
@@ -317,8 +429,8 @@ class PosTab:
         ico_note = cargar_icono_ctk("note", "auto", (15, 15))
         ctk.CTkButton(
             row_actions, text=" Añadir nota", image=ico_note, compound="left",
-            height=32, corner_radius=8, fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
-            text_color=T.TEXT_PRIMARY, font=("Segoe UI", 11, "bold"),
+            height=34, corner_radius=8, fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
+            text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
             command=self._abrir_dialogo_nota
         ).grid(row=0, column=0, sticky="ew", padx=(0, 4))
 
@@ -327,39 +439,38 @@ class PosTab:
         ico_split = cargar_icono_ctk("split", "auto", (15, 15))
         ctk.CTkButton(
             row_actions, text=" Dividir cuenta", image=ico_split, compound="left",
-            height=32, corner_radius=8, fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
-            text_color=T.TEXT_PRIMARY, font=("Segoe UI", 11, "bold"),
+            height=34, corner_radius=8, fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
+            text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
             command=self.pos_dividir_cuenta
         ).grid(row=0, column=2, sticky="ew", padx=(4, 0))
 
         # -- 3b. Tarjeta desplegable "Agregar cliente ⌄"
         self.cliente_card = ctk.CTkFrame(
-            footer_wrap, fg_color=T.SURFACE_BG,
-            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=11
+            self.secondary_options_wrap, fg_color=T.SURFACE_BG,
+            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_CONTROL
         )
         self.cliente_card.pack(fill=tk.X, pady=(2, 6))
 
         ico_user = cargar_icono_ctk("user", "auto", (16, 16))
         self.btn_toggle_cliente = ctk.CTkButton(
             self.cliente_card, text="  Agregar cliente", image=ico_user, compound="left",
-            anchor="w", height=36, corner_radius=10,
+            anchor="w", height=36, corner_radius=T.RADIUS_CONTROL,
             fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
-            text_color=T.TEXT_PRIMARY, font=("Segoe UI", 11, "bold"),
+            text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
             command=self._alternar_panel_cliente
         )
         self.btn_toggle_cliente.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(4, 0))
 
         self.lbl_cliente_chevron = ctk.CTkLabel(
-            self.cliente_card, text="⌄", font=("Segoe UI", 14, "bold"),
+            self.cliente_card, text="⌄", font=T.font(14, "bold"),
             text_color=T.TEXT_MUTED, width=28
         )
         self.lbl_cliente_chevron.pack(side=tk.RIGHT, padx=(0, 6))
         self.lbl_cliente_chevron.bind("<Button-1>", lambda _e: self._alternar_panel_cliente())
 
-        # Contenedor colapsable para inputs de cliente (mantiene atributos app.entry_cliente_*)
         self.frame_cliente_body = ctk.CTkFrame(
-            footer_wrap, fg_color=T.SURFACE_SUBTLE,
-            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=10
+            self.secondary_options_wrap, fg_color=T.SURFACE_SUBTLE,
+            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_CONTROL
         )
         cli_grid = ctk.CTkFrame(self.frame_cliente_body, fg_color="transparent")
         cli_grid.pack(fill=tk.X, padx=8, pady=6)
@@ -368,31 +479,33 @@ class PosTab:
 
         c1 = ctk.CTkFrame(cli_grid, fg_color="transparent")
         c1.grid(row=0, column=0, padx=(0, 4), sticky="ew")
-        ctk.CTkLabel(c1, text="Nombre", font=("Segoe UI", 9, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W)
+        ctk.CTkLabel(c1, text="Nombre", font=T.font(9, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W)
         self.app.entry_cliente_nombre = ctk.CTkEntry(
-            c1, font=("Segoe UI", 10), height=28, corner_radius=6,
+            c1, font=T.font(10), height=30, corner_radius=6,
             fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY
         )
         self.app.entry_cliente_nombre.pack(fill=tk.X)
         self.app.entry_cliente_nombre.bind("<KeyRelease>", lambda _e: self._refrescar_label_cliente())
+        aplicar_focus_ring(self.app.entry_cliente_nombre)
 
         c2 = ctk.CTkFrame(cli_grid, fg_color="transparent")
         c2.grid(row=0, column=1, padx=(4, 0), sticky="ew")
         pais = self.app.config.get("pais_operacion", "Colombia") if self.app.config else "Colombia"
         self.app.lbl_cliente_identificacion = ctk.CTkLabel(
-            c2, text=obtener_label_id_fiscal(pais), font=("Segoe UI", 9, "bold"), text_color=T.TEXT_MUTED
+            c2, text=obtener_label_id_fiscal(pais), font=T.font(9, "bold"), text_color=T.TEXT_MUTED
         )
         self.app.lbl_cliente_identificacion.pack(anchor=tk.W)
         self.app.entry_cliente_identificacion = ctk.CTkEntry(
-            c2, font=("Segoe UI", 10), height=28, corner_radius=6,
+            c2, font=T.font(10), height=30, corner_radius=6,
             fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY
         )
         self.app.entry_cliente_identificacion.pack(fill=tk.X)
         self.app.entry_cliente_identificacion.bind("<Return>", self.pos_buscar_cliente_por_id)
         self.app.entry_cliente_identificacion.bind("<FocusOut>", self.pos_buscar_cliente_por_id)
+        aplicar_focus_ring(self.app.entry_cliente_identificacion)
 
         # -- 3c. Botones [ Descuento ] y [ Propina ] + editor inline compacto
-        self.row_adj = ctk.CTkFrame(footer_wrap, fg_color="transparent")
+        self.row_adj = ctk.CTkFrame(self.secondary_options_wrap, fg_color="transparent")
         self.row_adj.pack(fill=tk.X, pady=(0, 6))
         self.row_adj.columnconfigure(0, weight=1)
         self.row_adj.columnconfigure(1, weight=1)
@@ -400,10 +513,10 @@ class PosTab:
         ico_tag = cargar_icono_ctk("tag", "auto", (15, 15))
         self.btn_descuento = ctk.CTkButton(
             self.row_adj, text=" Descuento", image=ico_tag, compound="left",
-            height=36, corner_radius=11,
+            height=38, corner_radius=T.RADIUS_CONTROL,
             fg_color=T.SURFACE_BG, hover_color=T.SURFACE_SUBTLE,
             border_color=T.BORDER_SUBTLE, border_width=1,
-            text_color=T.TEXT_PRIMARY, font=("Segoe UI", 11, "bold"),
+            text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
             command=lambda: self._alternar_ajuste("descuento")
         )
         self.btn_descuento.grid(row=0, column=0, sticky="ew", padx=(0, 4))
@@ -411,62 +524,62 @@ class PosTab:
         ico_tip = cargar_icono_ctk("tip", "auto", (15, 15))
         self.btn_propina = ctk.CTkButton(
             self.row_adj, text=" Propina", image=ico_tip, compound="left",
-            height=36, corner_radius=11,
+            height=38, corner_radius=T.RADIUS_CONTROL,
             fg_color=T.SURFACE_BG, hover_color=T.SURFACE_SUBTLE,
             border_color=T.BORDER_SUBTLE, border_width=1,
-            text_color=T.TEXT_PRIMARY, font=("Segoe UI", 11, "bold"),
+            text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
             command=lambda: self._alternar_ajuste("propina")
         )
         self.btn_propina.grid(row=0, column=1, sticky="ew", padx=(4, 0))
 
-        # Panel inline de edición de descuento / propina (oculto por defecto)
         self.frame_ajuste_inline = ctk.CTkFrame(
-            footer_wrap, fg_color=T.SURFACE_SUBTLE,
-            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=10
+            self.secondary_options_wrap, fg_color=T.SURFACE_SUBTLE,
+            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_CONTROL
         )
         self.lbl_ajuste_titulo = ctk.CTkLabel(
-            self.frame_ajuste_inline, text="Descuento ($):", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY
+            self.frame_ajuste_inline, text="Descuento ($):", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY
         )
         self.lbl_ajuste_titulo.pack(side=tk.LEFT, padx=(10, 4), pady=6)
 
-        # Entradas persistentes para compatibilidad total (empacadas dinámicamente según modo)
         self.entry_descuento = ctk.CTkEntry(
-            self.frame_ajuste_inline, width=90, height=28, corner_radius=6,
+            self.frame_ajuste_inline, width=90, height=30, corner_radius=6,
             fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY,
-            font=("Segoe UI", 11, "bold")
+            font=T.font(11, "bold")
         )
         self.entry_descuento.insert(0, "0")
         self.entry_descuento.bind("<KeyRelease>", lambda _e: self.pos_actualizar_tabla_carrito())
+        aplicar_focus_ring(self.entry_descuento)
 
         self.entry_propina = ctk.CTkEntry(
-            self.frame_ajuste_inline, width=90, height=28, corner_radius=6,
+            self.frame_ajuste_inline, width=90, height=30, corner_radius=6,
             fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY,
-            font=("Segoe UI", 11, "bold")
+            font=T.font(11, "bold")
         )
         self.entry_propina.insert(0, "0")
         self.entry_propina.bind("<KeyRelease>", lambda _e: self.pos_actualizar_tabla_carrito())
+        aplicar_focus_ring(self.entry_propina)
 
         self.btn_propina_10 = ctk.CTkButton(
-            self.frame_ajuste_inline, text="+10%", width=48, height=28, corner_radius=7,
+            self.frame_ajuste_inline, text="+10%", width=48, height=30, corner_radius=7,
             fg_color=T.ACCENT_SOFT_BG, hover_color=T.ACCENT_SOFT_HOVER,
             border_color=T.ACCENT_SOFT_BORDER, border_width=1,
-            text_color=T.ACCENT_SOFT_TEXT, font=("Segoe UI", 10, "bold"),
+            text_color=T.ACCENT_SOFT_TEXT, font=T.font(10, "bold"),
             command=self.aplicar_propina_10
         )
         self.btn_ajuste_cero = ctk.CTkButton(
-            self.frame_ajuste_inline, text="Quitar", width=52, height=28, corner_radius=7,
+            self.frame_ajuste_inline, text="Quitar", width=54, height=30, corner_radius=7,
             fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER,
-            text_color=T.TEXT_MUTED, font=("Segoe UI", 10, "bold"),
+            text_color=T.TEXT_MUTED, font=T.font(10, "bold"),
             command=self._limpiar_ajuste_activo
         )
 
         # -- 3d. Sección "Método de pago" (3 tarjetas principales + chips Colombia)
         ctk.CTkLabel(
-            footer_wrap, text="Método de pago", font=("Segoe UI", 12, "bold"),
+            self.secondary_options_wrap, text="Método de pago", font=T.font(12, "bold"),
             text_color=T.TEXT_PRIMARY, anchor="w"
         ).pack(fill=tk.X, pady=(4, 6))
 
-        pay_main = ctk.CTkFrame(footer_wrap, fg_color="transparent")
+        pay_main = ctk.CTkFrame(self.secondary_options_wrap, fg_color="transparent")
         pay_main.pack(fill=tk.X, pady=(0, 5))
         for c in range(3):
             pay_main.columnconfigure(c, weight=1, uniform="paymain")
@@ -480,22 +593,22 @@ class PosTab:
             ico = cargar_icono_ctk(ico_nom, "auto", (15, 15))
             btn = ctk.CTkButton(
                 pay_main, text=f" {titulo}", image=ico, compound="left",
-                height=38, corner_radius=10,
-                font=("Segoe UI", 11, "bold"),
+                height=40, corner_radius=T.RADIUS_CONTROL,
+                font=T.font(11, "bold"),
                 command=lambda k=clave: self._seleccionar_metodo_pago(k)
             )
             btn.grid(row=0, column=idx, sticky="ew", padx=(0 if idx == 0 else 3, 0 if idx == 2 else 3))
             self._pay_buttons[clave] = btn
 
-        pay_extra = ctk.CTkFrame(footer_wrap, fg_color="transparent")
-        pay_extra.pack(fill=tk.X, pady=(0, 10))
+        pay_extra = ctk.CTkFrame(self.secondary_options_wrap, fg_color="transparent")
+        pay_extra.pack(fill=tk.X, pady=(0, 8))
         for c in range(4):
             pay_extra.columnconfigure(c, weight=1, uniform="payextra")
 
         for idx, clave in enumerate(("Nequi", "Daviplata", "Mixto", "Fiado")):
             btn = ctk.CTkButton(
-                pay_extra, text=clave, height=26, corner_radius=8,
-                font=("Segoe UI", 10, "bold"),
+                pay_extra, text=clave, height=28, corner_radius=8,
+                font=T.font(10, "bold"),
                 command=lambda k=clave: self._seleccionar_metodo_pago(k)
             )
             btn.grid(row=0, column=idx, sticky="ew", padx=(0 if idx == 0 else 2, 0 if idx == 3 else 2))
@@ -503,63 +616,65 @@ class PosTab:
 
         self._refrescar_botones_pago()
 
-        # -- 3e. Fila Total grande + Botón dorado Cobrar → [F12]
-        row_tot = ctk.CTkFrame(footer_wrap, fg_color="transparent")
-        row_tot.pack(fill=tk.X, pady=(2, 10))
+        # -- 3e. Fila Total grande + Botón dorado Cobrar → [F12] de 60 px (SIEMPRE visible)
+        self.row_tot = ctk.CTkFrame(self.footer_wrap, fg_color="transparent")
+        self.row_tot.pack(fill=tk.X, pady=(2, 10))
 
         ctk.CTkLabel(
-            row_tot, text="Total", font=("Segoe UI", 15, "bold"),
+            self.row_tot, text="Total", font=T.font(15, "bold"),
             text_color=T.TEXT_PRIMARY
         ).pack(side=tk.LEFT, anchor="s", pady=(0, 4))
 
         self.lbl_total_pos = ctk.CTkLabel(
-            row_tot, text="$0", font=("Segoe UI", 26, "bold"),
+            self.row_tot, text="$0", font=T.font(26, "bold"),
             text_color=T.TEXT_PRIMARY
         )
         self.lbl_total_pos.pack(side=tk.RIGHT)
 
-        # CTA Principal Dorado con insignia F12 integrada
+        # CTA Principal Dorado de 60 px (tokens.json height.checkout = 60) con insignia F12
         self.btn_cobrar_card = ctk.CTkFrame(
-            footer_wrap, height=52, corner_radius=14,
-            fg_color=T.PRIMARY_BG
+            self.footer_wrap, height=T.HEIGHT_CHECKOUT, corner_radius=14,
+            fg_color=T.PRIMARY_BG, border_color=T.AMBER, border_width=1
         )
         self.btn_cobrar_card.pack(fill=tk.X)
         self.btn_cobrar_card.pack_propagate(False)
 
-        badge_f12 = ctk.CTkFrame(
-            self.btn_cobrar_card, width=44, height=28, corner_radius=8,
-            fg_color="#D97706"
+        self.badge_f12 = ctk.CTkFrame(
+            self.btn_cobrar_card, width=46, height=30, corner_radius=8,
+            fg_color=T.AMBER
         )
-        badge_f12.place(relx=0.96, rely=0.5, anchor="e")
-        badge_f12.pack_propagate(False)
-        lbl_f12 = ctk.CTkLabel(
-            badge_f12, text="F12", font=("Segoe UI", 11, "bold"),
-            text_color=T.PRIMARY_TEXT
+        self.badge_f12.place(relx=0.96, rely=0.5, anchor="e")
+        self.badge_f12.pack_propagate(False)
+        self.lbl_f12 = ctk.CTkLabel(
+            self.badge_f12, text="F12", font=T.font(11, "bold"),
+            text_color=T.ON_GOLD
         )
-        lbl_f12.pack(expand=True)
+        self.lbl_f12.pack(expand=True)
 
-        lbl_cobrar = ctk.CTkLabel(
-            self.btn_cobrar_card, text="Cobrar  →", font=("Segoe UI", 16, "bold"),
-            text_color=T.PRIMARY_TEXT
+        self.lbl_cobrar = ctk.CTkLabel(
+            self.btn_cobrar_card, text="Cobrar  →", font=T.font(16, "bold"),
+            text_color=T.ON_GOLD
         )
-        lbl_cobrar.place(relx=0.47, rely=0.5, anchor="center")
+        self.lbl_cobrar.place(relx=0.47, rely=0.5, anchor="center")
 
         def _hover_in(_e):
-            self.btn_cobrar_card.configure(fg_color=T.PRIMARY_HOVER)
+            if not self._procesando_cobro:
+                self.btn_cobrar_card.configure(fg_color=T.PRIMARY_HOVER)
 
         def _hover_out(_e):
-            self.btn_cobrar_card.configure(fg_color=T.PRIMARY_BG)
+            if not self._procesando_cobro:
+                self.btn_cobrar_card.configure(fg_color=T.PRIMARY_BG)
 
-        for w in (self.btn_cobrar_card, lbl_cobrar, badge_f12, lbl_f12):
+        for w in (self.btn_cobrar_card, self.lbl_cobrar, self.badge_f12, self.lbl_f12):
             w.bind("<Button-1>", lambda _e: self.pos_procesar_venta())
             w.bind("<Enter>", _hover_in)
             w.bind("<Leave>", _hover_out)
 
-        # 4. Lista moderna scrolleable de ítems del pedido (ocupa el espacio central restante)
+        # 4. Lista moderna scrolleable de ítems del pedido (desplaza independiente del catálogo)
         self.frame_carro_items = ctk.CTkScrollableFrame(
             self.frame_pos_right, fg_color="transparent", corner_radius=0,
-            scrollbar_button_color=("#D1D5DB", "#334155"),
-            scrollbar_button_hover_color=("#9CA3AF", "#475569"),
+            scrollbar_button_color=T.BORDER_SUBTLE,
+            scrollbar_button_hover_color=T.BORDER_STRONG,
         )
         self.frame_carro_items.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 2))
         self.pos_actualizar_tabla_carrito()
@@ -572,7 +687,11 @@ class PosTab:
         self.entry_busca_pos.select_range(0, tk.END)
 
     def _abrir_menu_pedido(self):
-        menu = tk.Menu(self.frame_pos_right, tearoff=0)
+        menu = tk.Menu(
+            self.frame_pos_right, tearoff=0,
+            bg=T.resolve(T.SURFACE_BG), fg=T.resolve(T.TEXT_PRIMARY),
+            activebackground=T.resolve(T.SELECTED_BG), activeforeground=T.resolve(T.TEXT_PRIMARY),
+        )
         menu.add_command(
             label="Cambiar a vista Tabla" if self.modo_vista == "botonera" else "Cambiar a vista Tarjetas",
             command=self.alternar_vista,
@@ -670,19 +789,84 @@ class PosTab:
                     text_color=T.TEXT_PRIMARY if clave in ("Efectivo", "Datáfono", "Transferencia") else T.TEXT_SECONDARY,
                 )
 
+    def _abrir_detalle_linea(self, idx):
+        """Abre detalle completo de una línea del pedido: nombre completo, ID/Ref, cantidad, nota y quitar."""
+        if not (0 <= idx < len(self.app.carrito)):
+            return
+        item = self.app.carrito[idx]
+        win = crear_dialogo(self.app.root, "Detalle de línea del pedido", 420, 320, focus_restore=self.entry_busca_pos)
+
+        body = ctk.CTkFrame(win, fg_color="transparent")
+        body.pack(fill=tk.BOTH, expand=True, padx=22, pady=18)
+
+        ctk.CTkLabel(
+            body, text=item["nombre"], font=T.font(14, "bold"),
+            text_color=T.TEXT_PRIMARY, wraplength=370, justify=tk.LEFT, anchor="w"
+        ).pack(fill=tk.X)
+
+        ref_txt = item.get("codigo") or "---"
+        ctk.CTkLabel(
+            body,
+            text=f"ID #{item['id']}  ·  Ref: {ref_txt}  ·  Unitario: {T.fmt_cop(item['precio'])}",
+            font=T.font(10, "bold"), text_color=T.TEXT_MUTED, anchor="w"
+        ).pack(fill=tk.X, pady=(2, 12))
+
+        ctk.CTkLabel(body, text="Cantidad:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor="w")
+        ent_cant = ctk.CTkEntry(body, height=36, font=T.font(12, "bold"), fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
+        ent_cant.pack(fill=tk.X, pady=(2, 10))
+        ent_cant.insert(0, str(item["cantidad"]))
+        aplicar_focus_ring(ent_cant)
+
+        ctk.CTkLabel(body, text="Nota de preparación / barra:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor="w")
+        ent_nota = ctk.CTkEntry(body, height=36, font=T.font(11), placeholder_text="Ej: bien fría, sin hielo, limón aparte...", fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
+        ent_nota.pack(fill=tk.X, pady=(2, 16))
+        if item.get("nota"):
+            ent_nota.insert(0, item["nota"])
+        aplicar_focus_ring(ent_nota)
+        ent_nota.focus_set()
+
+        def guardar():
+            try:
+                nueva_c = int(ent_cant.get().strip())
+            except ValueError:
+                messagebox.showerror("Error", "Ingresa una cantidad entera válida.", parent=win)
+                return
+            if nueva_c <= 0:
+                self.app.carrito.pop(idx)
+            else:
+                disp = database.obtener_stock_disponible_producto(item["id"])
+                en_otros = sum(x["cantidad"] for j, x in enumerate(self.app.carrito) if x["id"] == item["id"] and j != idx)
+                if en_otros + nueva_c > disp:
+                    messagebox.showwarning("Sin stock", f"Stock máximo disponible: {disp}", parent=win)
+                    return
+                item["cantidad"] = nueva_c
+                item["nota"] = ent_nota.get().strip()
+            win._cerrar_seguro()
+            self.pos_actualizar_tabla_carrito()
+
+        def quitar():
+            if 0 <= idx < len(self.app.carrito):
+                self.app.carrito.pop(idx)
+            win._cerrar_seguro()
+            self.pos_actualizar_tabla_carrito()
+
+        row_b = ctk.CTkFrame(body, fg_color="transparent")
+        row_b.pack(fill=tk.X)
+        ctk.CTkButton(
+            row_b, text="Quitar línea", height=40, corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER,
+            border_color=T.DANGER_SOFT_BORDER, border_width=1,
+            text_color=T.DANGER_TEXT, font=T.font(11, "bold"), command=quitar
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
+        ctk.CTkButton(
+            row_b, text="Guardar cambios", height=40, corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER,
+            text_color=T.PRIMARY_TEXT, font=T.font(11, "bold"), command=guardar
+        ).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(6, 0))
+
     def _abrir_dialogo_nota(self):
         if self.app.carrito:
-            objetivo = self.app.carrito[-1]
-            actual = objetivo.get("nota", "")
-            nota = simpledialog.askstring(
-                "Añadir nota al producto",
-                f"Nota para '{objetivo['nombre']}' (ej: bien fría, sin hielo, limón aparte):",
-                initialvalue=actual,
-                parent=self.tab,
-            )
-            if nota is not None:
-                objetivo["nota"] = nota.strip()
-                self.pos_actualizar_tabla_carrito()
+            self._abrir_detalle_linea(len(self.app.carrito) - 1)
         else:
             nota = simpledialog.askstring(
                 "Nota rápida",
@@ -693,22 +877,48 @@ class PosTab:
             if nota is not None:
                 self._nota_proxima = nota.strip()
 
-    def _mostrar_toast(self, texto="Producto agregado"):
+    def _mostrar_toast(self, pid=None, texto_base="Producto agregado"):
+        """Muestra aviso breve y agrupa escaneos consecutivos sin robar foco al lector."""
         try:
             if self._toast_after_id:
                 self.app.root.after_cancel(self._toast_after_id)
                 self._toast_after_id = None
-            self.lbl_toast.configure(text=texto)
+            if pid is not None and pid == self._toast_last_pid and self._toast_count > 0:
+                self._toast_count += 1
+            else:
+                self._toast_last_pid = pid
+                self._toast_count = 1
+            txt = f"{texto_base} (×{self._toast_count})" if self._toast_count > 1 else texto_base
+            self.lbl_toast.configure(text=txt)
             self.toast_frame.place(relx=0.5, rely=0.96, anchor="s")
             self.toast_frame.lift()
-            self._toast_after_id = self.app.root.after(1600, self._ocultar_toast)
+            self._toast_after_id = self.app.root.after(1800, self._ocultar_toast)
         except Exception:
             pass
 
     def _ocultar_toast(self):
         self._toast_after_id = None
+        self._toast_count = 0
+        self._toast_last_pid = None
         try:
             self.toast_frame.place_forget()
+        except Exception:
+            pass
+
+    def _programar_fin_resaltado_plus(self):
+        try:
+            if self._badge_after_id:
+                self.app.root.after_cancel(self._badge_after_id)
+            self._badge_plus_activo = True
+            self._badge_after_id = self.app.root.after(2200, self._apagar_resaltado_plus)
+        except Exception:
+            pass
+
+    def _apagar_resaltado_plus(self):
+        self._badge_after_id = None
+        self._badge_plus_activo = False
+        try:
+            self.pos_actualizar_tabla_carrito()
         except Exception:
             pass
 
@@ -735,7 +945,6 @@ class PosTab:
         visibles = ["Populares", "Todas"] + db_cats[:3]
         ocultas = db_cats[3:]
 
-        # Si el usuario eligió una categoría de "Más ⌄", mostrarla visible en la barra
         if self.categoria_activa not in visibles and self.categoria_activa in ocultas:
             visibles = ["Populares", "Todas"] + db_cats[:2] + [self.categoria_activa]
             ocultas = [c for c in db_cats if c not in visibles]
@@ -746,26 +955,29 @@ class PosTab:
             activa = (cat_nom == self.categoria_activa)
             es_pop = (cat_nom == "Populares")
             label_corto = (cat_nom[:14] + "…") if len(cat_nom) > 15 else cat_nom
-            ctk.CTkButton(
+            b = ctk.CTkButton(
                 self.frame_cats,
                 text=f" {label_corto} " if (es_pop and ico_star) else f"  {label_corto}  ",
                 image=ico_star if es_pop else None,
                 compound="left",
-                height=35,
+                height=36,
                 width=24,
-                corner_radius=18,
-                font=("Segoe UI", 12, "bold"),
+                corner_radius=T.RADIUS_PILL,
+                font=T.font(12, "bold"),
                 fg_color=T.ACTIVE_BG if activa else T.NEUTRAL_BG,
                 hover_color=T.ACTIVE_HOVER if activa else T.NEUTRAL_HOVER,
                 text_color=T.ACTIVE_TEXT if activa else T.TEXT_PRIMARY,
                 border_width=0,
                 command=lambda cn=cat_nom: self._seleccionar_categoria(cn),
-            ).pack(side=tk.LEFT, padx=(0, 7))
+            )
+            b.pack(side=tk.LEFT, padx=(0, 7))
+            if len(cat_nom) > 15:
+                RondaTooltip(b, cat_nom)
 
         if ocultas:
             btn_mas = ctk.CTkButton(
-                self.frame_cats, text="  Más ⌄  ", height=35, width=74, corner_radius=18,
-                font=("Segoe UI", 12, "bold"),
+                self.frame_cats, text="  Más ⌄  ", height=36, width=74, corner_radius=T.RADIUS_PILL,
+                font=T.font(12, "bold"),
                 fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER,
                 text_color=T.TEXT_PRIMARY, border_width=0,
             )
@@ -773,7 +985,11 @@ class PosTab:
             btn_mas.pack(side=tk.LEFT, padx=(0, 4))
 
     def _abrir_menu_mas_categorias(self, boton, categorias_extra):
-        menu = tk.Menu(self.frame_cats, tearoff=0)
+        menu = tk.Menu(
+            self.frame_cats, tearoff=0,
+            bg=T.resolve(T.SURFACE_BG), fg=T.resolve(T.TEXT_PRIMARY),
+            activebackground=T.resolve(T.SELECTED_BG), activeforeground=T.resolve(T.TEXT_PRIMARY),
+        )
         for cat in categorias_extra:
             menu.add_command(label=cat, command=lambda c=cat: self._seleccionar_categoria(c))
         try:
@@ -795,7 +1011,7 @@ class PosTab:
             lista = [
                 (
                     p[0], p[1] or "", p[2], p[3] or "", float(p[5]), int(p[6]),
-                    int(p[7] or 5), p[9] or "", p[10] if len(p) > 10 else 0,
+                    int(p[7] if p[7] is not None else 5), p[9] or "", p[10] if len(p) > 10 else 0,
                     p[11] if len(p) > 11 else ""
                 )
                 for p in prods
@@ -805,7 +1021,7 @@ class PosTab:
             lista = [
                 (
                     p[0], p[1] or "", p[2], p[3] or "", float(p[4]), int(p[5]),
-                    int(p[10]) if len(p) > 10 else 5,
+                    int(p[10]) if len(p) > 10 and p[10] is not None else 5,
                     p[9] if len(p) > 9 else "",
                     int(p[6]),
                     p[8] if len(p) > 8 else "",
@@ -817,32 +1033,34 @@ class PosTab:
             lista = [
                 (
                     p[0], p[1] or "", p[2], p[3] or "", float(p[5]), int(p[6]),
-                    int(p[7] or 5), p[9] or "", p[10] if len(p) > 10 else 0,
+                    int(p[7] if p[7] is not None else 5), p[9] or "", p[10] if len(p) > 10 else 0,
                     p[11] if len(p) > 11 else ""
                 )
                 for p in prods
             ]
 
+        cols = max(2, self._grid_cols)
+
         if not lista:
             ctk.CTkLabel(
                 self.frame_botonera,
                 text="No hay productos en esta vista.\nVe a Inventario para cargar el catálogo o crear productos.",
-                font=("Segoe UI", 12, "italic"), text_color=T.TEXT_MUTED, justify=tk.CENTER
-            ).grid(row=0, column=0, columnspan=3, pady=48)
+                font=T.font(12, "italic"), text_color=T.TEXT_MUTED, justify=tk.CENTER
+            ).grid(row=0, column=0, columnspan=cols, pady=48)
             return
 
         for idx, item_data in enumerate(lista):
             pid, cod, nom, cat, precio, stock, stock_min, unidad, es_combo, img_ruta = item_data
-            r = idx // 3
-            c = idx % 3
+            r = idx // cols
+            c = idx % cols
             stock_real = database.obtener_stock_disponible_producto(pid) if es_combo else stock
             sin_stock = stock_real <= 0
-            stock_bajo = (not sin_stock) and (stock_real <= max(stock_min, 6))
+            # Umbral real del negocio desde la BD (stock_minimo), sin suposiciones arbitrarias
+            stock_bajo = (not sin_stock) and (stock_real <= stock_min)
             recien_agregado = (pid == self._ultimo_producto_id) and (not sin_stock)
 
             nom_limpio, presentacion = separar_nombre_presentacion(nom, unidad, es_combo)
-            if len(nom_limpio) > 30:
-                nom_limpio = nom_limpio[:29].rstrip() + "…"
+            nom_visible = (nom_limpio[:34] + "…") if len(nom_limpio) > 35 else nom_limpio
 
             if sin_stock:
                 card_bg = T.DANGER_SOFT_BG
@@ -858,13 +1076,13 @@ class PosTab:
                 bd_w = 1
 
             card = ctk.CTkFrame(
-                self.frame_botonera, height=136, corner_radius=16,
+                self.frame_botonera, height=140, corner_radius=T.RADIUS_PANEL,
                 fg_color=card_bg, border_color=card_bd, border_width=bd_w
             )
-            card.grid(row=r, column=c, padx=5, pady=5, sticky="nsew")
+            card.grid(row=r, column=c, padx=6, pady=6, sticky="nsew")
             card.pack_propagate(False)
 
-            # Columna izquierda: ilustración o foto real del producto
+            # Columna izquierda: espacio reservado para foto o ilustración de categoría
             img_wrap = ctk.CTkFrame(card, width=66, fg_color="transparent")
             img_wrap.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 4), pady=8)
             img_wrap.pack_propagate(False)
@@ -873,35 +1091,35 @@ class PosTab:
             lbl_img = ctk.CTkLabel(img_wrap, text="" if prod_img else "•", image=prod_img, text_color=T.TEXT_MUTED)
             lbl_img.pack(expand=True)
 
-            # Columna derecha: nombre, presentación, stock y precio + botón (+)
+            # Columna derecha: nombre (2 líneas + tooltip completo), presentación, stock y precio + (+)
             info = ctk.CTkFrame(card, fg_color="transparent")
             info.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(2, 10), pady=(10, 9))
 
             lbl_nom = ctk.CTkLabel(
-                info, text=nom_limpio, font=("Segoe UI", 12, "bold"),
+                info, text=nom_visible, font=T.font(12, "bold"),
                 text_color=T.DANGER_TEXT if sin_stock else T.TEXT_PRIMARY,
-                anchor="w", justify=tk.LEFT, wraplength=130
+                anchor="w", justify=tk.LEFT, wraplength=138
             )
             lbl_nom.pack(fill=tk.X, anchor="w")
 
             lbl_pres = ctk.CTkLabel(
-                info, text=presentacion, font=("Segoe UI", 10),
+                info, text=presentacion, font=T.font(10),
                 text_color=T.TEXT_MUTED, anchor="w"
             )
             lbl_pres.pack(fill=tk.X, anchor="w")
 
             if sin_stock:
-                stock_txt = "● Agotado"
+                stock_txt = "■ Agotado"
                 stock_col = T.DANGER_TEXT
             elif stock_bajo:
-                stock_txt = f"● Stock: {stock_real}"
+                stock_txt = f"▲ Stock: {stock_real}"
                 stock_col = T.WARNING_TEXT
             else:
                 stock_txt = f"● Stock: {stock_real}"
                 stock_col = T.SUCCESS_TEXT
 
             lbl_stock = ctk.CTkLabel(
-                info, text=stock_txt, font=("Segoe UI", 10, "bold"),
+                info, text=stock_txt, font=T.font(10, "bold"),
                 text_color=stock_col, anchor="w"
             )
             lbl_stock.pack(fill=tk.X, anchor="w", pady=(1, 0))
@@ -910,7 +1128,7 @@ class PosTab:
             row_bottom.pack(side=tk.BOTTOM, fill=tk.X)
 
             lbl_precio = ctk.CTkLabel(
-                row_bottom, text=_fmt_cop(precio), font=("Segoe UI", 14, "bold"),
+                row_bottom, text=T.fmt_cop(precio), font=T.font(14, "bold"),
                 text_color=T.DANGER_TEXT if sin_stock else T.TEXT_PRIMARY, anchor="w"
             )
             lbl_precio.pack(side=tk.LEFT, anchor="s")
@@ -918,8 +1136,8 @@ class PosTab:
             payload = (pid, cod, nom, precio, img_ruta, cat, es_combo)
 
             btn_plus = ctk.CTkButton(
-                row_bottom, text="+", width=30, height=30, corner_radius=15,
-                font=("Segoe UI", 15, "bold"),
+                row_bottom, text="+", width=32, height=32, corner_radius=16,
+                font=T.font(15, "bold"),
                 fg_color=T.PRIMARY_BG if recien_agregado else T.NEUTRAL_BG,
                 hover_color=T.PRIMARY_HOVER if recien_agregado else T.PRIMARY_BG,
                 text_color=T.PRIMARY_TEXT if recien_agregado else T.TEXT_PRIMARY,
@@ -927,6 +1145,11 @@ class PosTab:
                 command=lambda p=payload: self._agregar_rapido_click(*p),
             )
             btn_plus.pack(side=tk.RIGHT)
+
+            # Tooltip accesible con nombre completo + referencia + ID
+            tip_txt = f"{nom}\nRef: {cod or '---'} · ID #{pid} · Mín: {stock_min}"
+            RondaTooltip(lbl_nom, tip_txt)
+            RondaTooltip(btn_plus, f"Agregar 1 × {nom}")
 
             if not sin_stock:
                 def _on_card_click(_e, p=payload):
@@ -944,7 +1167,7 @@ class PosTab:
         )
         if ok:
             self._ultimo_producto_id = pid
-            self._mostrar_toast("Producto agregado")
+            self._mostrar_toast(pid=pid, texto_base="Producto agregado")
             if self.modo_vista == "botonera":
                 self._cargar_botonera(self.entry_busca_pos.get())
 
@@ -983,6 +1206,7 @@ class PosTab:
                 "es_combo": es_combo,
             })
         self._ultimo_carro_clave = (p_id, nota, precio_venta)
+        self._programar_fin_resaltado_plus()
         self.pos_actualizar_tabla_carrito()
         return True
 
@@ -994,6 +1218,7 @@ class PosTab:
             w.destroy()
 
         total_acumulado = 0.0
+        total_uds = 0
 
         if not self.app.carrito:
             empty_box = ctk.CTkFrame(self.frame_carro_items, fg_color="transparent")
@@ -1001,12 +1226,13 @@ class PosTab:
             ctk.CTkLabel(
                 empty_box,
                 text="Tu pedido está vacío\nHaz clic en un producto o escanea su código",
-                font=("Segoe UI", 11), text_color=T.TEXT_MUTED, justify=tk.CENTER
+                font=T.font(11), text_color=T.TEXT_MUTED, justify=tk.CENTER
             ).pack(expand=True)
         else:
             for idx, item in enumerate(self.app.carrito):
                 total_item = item["precio"] * item["cantidad"]
                 total_acumulado += total_item
+                total_uds += int(item["cantidad"])
                 clave = (item["id"], item.get("nota", ""), item["precio"])
                 es_ultimo = (clave == self._ultimo_carro_clave)
 
@@ -1025,71 +1251,81 @@ class PosTab:
                     item.get("categoria", ""), item.get("es_combo", 0),
                     tamano=(28, 40)
                 )
-                ctk.CTkLabel(row, text="" if thumb else "•", image=thumb, width=32).pack(side=tk.LEFT, padx=(6, 6), pady=6)
+                lbl_thumb = ctk.CTkLabel(row, text="" if thumb else "•", image=thumb, width=32)
+                lbl_thumb.pack(side=tk.LEFT, padx=(6, 6), pady=6)
 
-                # Subtotal a la derecha (se empaqueta antes del medio para garantizar alineación)
-                ctk.CTkLabel(
-                    row, text=_fmt_cop(total_item), font=("Segoe UI", 12, "bold"),
-                    text_color=T.TEXT_PRIMARY, width=72, anchor="e"
-                ).pack(side=tk.RIGHT, padx=(4, 8))
+                # Subtotal a la derecha (alineado a la derecha)
+                lbl_sub = ctk.CTkLabel(
+                    row, text=T.fmt_cop(total_item), font=T.font(12, "bold"),
+                    text_color=T.TEXT_PRIMARY, width=74, anchor="e"
+                )
+                lbl_sub.pack(side=tk.RIGHT, padx=(4, 8))
 
-                # Stepper compacto (- qty +)
+                # Stepper compacto (− qty +)
                 stepper = ctk.CTkFrame(
-                    row, height=30, corner_radius=9,
+                    row, height=32, corner_radius=9,
                     fg_color=T.SURFACE_BG if es_ultimo else T.SURFACE_SUBTLE,
                     border_color=T.BORDER_SUBTLE, border_width=1
                 )
                 stepper.pack(side=tk.RIGHT, padx=4, pady=8)
 
                 ctk.CTkButton(
-                    stepper, text="−", width=24, height=24, corner_radius=6,
+                    stepper, text="−", width=26, height=26, corner_radius=6,
                     fg_color="transparent", hover_color=T.DANGER_SOFT_BG,
-                    text_color=T.TEXT_PRIMARY, font=("Segoe UI", 12, "bold"),
+                    text_color=T.TEXT_PRIMARY, font=T.font(12, "bold"),
                     command=lambda i=idx: self._ajustar_item_por_indice(i, -1)
                 ).pack(side=tk.LEFT, padx=(2, 0), pady=2)
 
                 ctk.CTkLabel(
-                    stepper, text=str(item["cantidad"]), width=22,
-                    font=("Segoe UI", 11, "bold"), text_color=T.TEXT_PRIMARY
+                    stepper, text=str(item["cantidad"]), width=24,
+                    font=T.font(11, "bold"), text_color=T.TEXT_PRIMARY
                 ).pack(side=tk.LEFT)
 
                 ctk.CTkButton(
-                    stepper, text="+", width=24, height=24, corner_radius=6,
+                    stepper, text="+", width=26, height=26, corner_radius=6,
                     fg_color="transparent", hover_color=T.ACCENT_SOFT_BG,
-                    text_color=T.TEXT_PRIMARY, font=("Segoe UI", 12, "bold"),
+                    text_color=T.TEXT_PRIMARY, font=T.font(12, "bold"),
                     command=lambda i=idx: self._ajustar_item_por_indice(i, 1)
                 ).pack(side=tk.LEFT, padx=(0, 2), pady=2)
 
-                # Nombre + precio unitario (+ badge +1 si recién agregado)
+                # Nombre + precio unitario (+ badge +1 breve con contraste onGold)
                 mid = ctk.CTkFrame(row, fg_color="transparent")
                 mid.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, pady=6)
 
                 nom_limpio, _pres = separar_nombre_presentacion(item["nombre"], "", item.get("es_combo", 0))
-                nom_corto = (nom_limpio[:19] + "…") if len(nom_limpio) > 20 else nom_limpio
+                nom_corto = (nom_limpio[:18] + "…") if len(nom_limpio) > 19 else nom_limpio
 
                 top_mid = ctk.CTkFrame(mid, fg_color="transparent")
                 top_mid.pack(fill=tk.X)
-                ctk.CTkLabel(
-                    top_mid, text=nom_corto, font=("Segoe UI", 11, "bold"),
+                lbl_n = ctk.CTkLabel(
+                    top_mid, text=nom_corto, font=T.font(11, "bold"),
                     text_color=T.TEXT_PRIMARY, anchor="w"
-                ).pack(side=tk.LEFT)
+                )
+                lbl_n.pack(side=tk.LEFT)
 
-                if es_ultimo:
-                    pill = ctk.CTkFrame(top_mid, corner_radius=7, fg_color=T.PRIMARY_BG, height=18)
+                if es_ultimo and self._badge_plus_activo:
+                    pill = ctk.CTkFrame(top_mid, corner_radius=7, fg_color=T.GOLD, height=18)
                     pill.pack(side=tk.LEFT, padx=(5, 0))
                     ctk.CTkLabel(
-                        pill, text="+1", font=("Segoe UI", 9, "bold"),
-                        text_color="#FFFFFF"
+                        pill, text="+1", font=T.font(9, "bold"),
+                        text_color=T.ON_GOLD
                     ).pack(padx=5)
 
-                sub_txt = f"{_fmt_cop(item['precio'])} c/u"
+                sub_txt = f"{T.fmt_cop(item['precio'])} c/u"
                 if item.get("nota"):
                     nota_corta = (item["nota"][:18] + "…") if len(item["nota"]) > 19 else item["nota"]
                     sub_txt += f" · {nota_corta}"
-                ctk.CTkLabel(
-                    mid, text=sub_txt, font=("Segoe UI", 10),
+                lbl_u = ctk.CTkLabel(
+                    mid, text=sub_txt, font=T.font(10),
                     text_color=T.TEXT_MUTED, anchor="w"
-                ).pack(fill=tk.X)
+                )
+                lbl_u.pack(fill=tk.X)
+
+                # Clic en la fila abre detalle completo (nombre completo, ID, Ref, nota, quitar)
+                tip_linea = f"{item['nombre']}\nRef: {item.get('codigo') or '---'} · ID #{item['id']}\nClic para editar nota o quitar línea"
+                RondaTooltip(lbl_n, tip_linea)
+                for w in (lbl_thumb, mid, top_mid, lbl_n, lbl_u, lbl_sub):
+                    w.bind("<Button-1>", lambda _e, i=idx: self._abrir_detalle_linea(i))
 
                 if idx < len(self.app.carrito) - 1 and not es_ultimo:
                     ctk.CTkFrame(self.frame_carro_items, height=1, fg_color=T.BORDER_SUBTLE, corner_radius=0).pack(
@@ -1102,10 +1338,9 @@ class PosTab:
         except ValueError:
             desc, prop = 0.0, 0.0
 
-        # Reflejar montos aplicados en los botones Descuento / Propina
         if desc > 0:
             self.btn_descuento.configure(
-                text=f" Desc -{_fmt_cop(desc)}",
+                text=f" Desc -{T.fmt_cop(desc)}",
                 fg_color=T.PAY_ACTIVE_BG, border_color=T.PAY_ACTIVE_BORDER, text_color=T.PAY_ACTIVE_TEXT
             )
         else:
@@ -1116,7 +1351,7 @@ class PosTab:
 
         if prop > 0:
             self.btn_propina.configure(
-                text=f" Prop +{_fmt_cop(prop)}",
+                text=f" Prop +{T.fmt_cop(prop)}",
                 fg_color=T.PAY_ACTIVE_BG, border_color=T.PAY_ACTIVE_BORDER, text_color=T.PAY_ACTIVE_TEXT
             )
         else:
@@ -1126,7 +1361,8 @@ class PosTab:
             )
 
         total_final = max(0.0, total_acumulado - desc) + prop
-        self.lbl_total_pos.configure(text=_fmt_cop(total_final))
+        self.lbl_total_pos.configure(text=T.fmt_cop(total_final))
+        self.lbl_resumen_movil.configure(text=f"{total_uds} uds · {T.fmt_cop(total_final)}")
         return total_final
 
     def _ajustar_item_por_indice(self, idx, delta):
@@ -1184,13 +1420,13 @@ class PosTab:
             from utils import sync
             estado = sync.estado_sincronizacion
             if estado == "Sincronizado":
-                self.lbl_estado_nube.configure(text=f"Nube OK ({sync.ultimo_intento})", text_color=T.SUCCESS_TEXT)
+                self.lbl_estado_nube.configure(text=f"● Nube OK ({sync.ultimo_intento})", text_color=T.SUCCESS_TEXT)
             elif estado == "Sincronizando...":
-                self.lbl_estado_nube.configure(text="Sincronizando...", text_color=T.WARNING_TEXT)
+                self.lbl_estado_nube.configure(text="▲ Pendiente de sincronización...", text_color=T.WARNING_TEXT)
             elif estado == "Error de conexión":
-                self.lbl_estado_nube.configure(text="Error Nube", text_color=T.DANGER_TEXT)
+                self.lbl_estado_nube.configure(text="■ Error nube (Local activo)", text_color=T.DANGER_TEXT)
             else:
-                self.lbl_estado_nube.configure(text="")
+                self.lbl_estado_nube.configure(text="Modo local", text_color=T.TEXT_MUTED)
             self.app.root.after(5000, self.actualizar_estado_nube)
         except (tk.TclError, RuntimeError):
             pass
@@ -1205,7 +1441,7 @@ class PosTab:
         for p in productos:
             es_combo = p[10] if len(p) > 10 else 0
             stock_disp = database.obtener_stock_disponible_producto(p[0]) if es_combo else p[6]
-            self.tabla_pos_prod.insert("", tk.END, values=(p[0], p[1] or "---", p[2], _fmt_cop(p[5]), stock_disp))
+            self.tabla_pos_prod.insert("", tk.END, values=(p[0], p[1] or "---", p[2], T.fmt_cop(p[5]), stock_disp))
 
     def pos_on_producto_select(self, event):
         seleccion = self.tabla_pos_prod.selection()
@@ -1254,7 +1490,7 @@ class PosTab:
 
         if precio_venta < self.app.selected_sell_price and hasattr(self.app, "es_admin") and not self.app.es_admin():
             ok_adm, _ = self.app.solicitar_autorizacion_admin(
-                f"Rebajar precio de {_fmt_cop(self.app.selected_sell_price)} a {_fmt_cop(precio_venta)} requiere autorización de Administrador."
+                f"Rebajar precio de {T.fmt_cop(self.app.selected_sell_price)} a {T.fmt_cop(precio_venta)} requiere autorización de Administrador."
             )
             if not ok_adm:
                 return
@@ -1262,7 +1498,7 @@ class PosTab:
         if precio_venta < self.app.selected_cost_price:
             if not messagebox.askyesno(
                 "⚠️ Advertencia de Pérdidas",
-                f"El precio ({_fmt_cop(precio_venta)}) es menor al costo ({_fmt_cop(self.app.selected_cost_price)}).\n¿Continuar de todas formas?"
+                f"El precio ({T.fmt_cop(precio_venta)}) es menor al costo ({T.fmt_cop(self.app.selected_cost_price)}).\n¿Continuar de todas formas?"
             ):
                 return
 
@@ -1272,7 +1508,7 @@ class PosTab:
             self.entry_cant_pos.delete(0, tk.END)
             self.entry_cant_pos.insert(0, "1")
             self.entry_nota_pos.delete(0, tk.END)
-            self._mostrar_toast("Producto agregado")
+            self._mostrar_toast(pid=int(item_sel[0]), texto_base="Producto agregado")
 
     def enviar_carrito_a_mesa(self):
         """Transfiere los productos del pedido de mostrador a una Mesa o Barra abierta."""
@@ -1285,18 +1521,17 @@ class PosTab:
             messagebox.showinfo("Mesas", "No hay mesas configuradas.")
             return
 
-        win = ctk.CTkToplevel(self.app.root)
-        win.title("Enviar Pedido a Mesa / Cuenta")
-        win.geometry("360x220")
-        win.configure(fg_color=T.CANVAS_BG)
-        win.grab_set()
+        win = crear_dialogo(self.app.root, "Enviar Pedido a Mesa / Cuenta", 380, 230, focus_restore=self.entry_busca_pos)
 
         ctk.CTkLabel(
             win, text="Selecciona Mesa / Barra / Domicilio:",
-            font=("Segoe UI", 12, "bold"), text_color=T.TEXT_PRIMARY
-        ).pack(pady=14)
+            font=T.font(12, "bold"), text_color=T.TEXT_PRIMARY
+        ).pack(pady=(18, 10))
         opciones = [f"{m['id']} - {m['nombre']} ({m['estado']})" for m in mesas]
-        combo = ctk.CTkComboBox(win, values=opciones, width=280, height=34)
+        combo = ctk.CTkComboBox(
+            win, values=opciones, width=300, height=38,
+            fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY
+        )
         combo.pack(pady=8)
         combo.set(opciones[0])
 
@@ -1318,7 +1553,7 @@ class PosTab:
             self._ultimo_carro_clave = None
             self._ultimo_producto_id = None
             self.pos_actualizar_tabla_carrito()
-            win.destroy()
+            win._cerrar_seguro()
             messagebox.showinfo("Enviado", f"Productos cargados a {combo.get().split(' - ')[1]}.")
             if hasattr(self.app, "mesas_controller"):
                 self.app.mesas_controller.seleccionar_mesa(mesa_id)
@@ -1327,9 +1562,9 @@ class PosTab:
 
         ctk.CTkButton(
             win, text="Cargar a Cuenta", fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER,
-            text_color=T.PRIMARY_TEXT, height=38, corner_radius=10,
-            font=("Segoe UI", 12, "bold"), command=confirmar
-        ).pack(pady=16)
+            text_color=T.PRIMARY_TEXT, height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL,
+            font=T.font(12, "bold"), command=confirmar
+        ).pack(fill=tk.X, padx=40, pady=16)
 
     def pos_dividir_cuenta(self):
         total = self.pos_actualizar_tabla_carrito()
@@ -1344,7 +1579,7 @@ class PosTab:
             por_persona = total / personas
             messagebox.showinfo(
                 "División de Cuenta",
-                f"Total: {_fmt_cop(total)}\nDividido entre {personas} personas:\n\nCada uno paga: {_fmt_cop(por_persona)}"
+                f"Total: {T.fmt_cop(total)}\nDividido entre {personas} personas:\n\nCada uno paga: {T.fmt_cop(por_persona)}"
             )
 
     def pos_registrar_cortesia(self):
@@ -1370,34 +1605,49 @@ class PosTab:
             self._limpiar_post_venta()
 
     def pos_procesar_venta(self, event=None):
+        if self._procesando_cobro:
+            return
         if not self.app.carrito:
             messagebox.showwarning("Pedido vacío", "No hay productos en el pedido para cobrar.")
             return
 
+        self._procesando_cobro = True
+        self.lbl_cobrar.configure(text="Procesando…")
+        self.btn_cobrar_card.configure(fg_color=T.AMBER)
+
         try:
-            descuento = float((self.entry_descuento.get() or "0").replace(",", "").replace(".", ""))
-            propina = float((self.entry_propina.get() or "0").replace(",", "").replace(".", ""))
-        except ValueError:
-            descuento, propina = 0.0, 0.0
+            try:
+                descuento = max(0.0, float((self.entry_descuento.get() or "0").replace(",", "").replace(".", "")))
+                propina = max(0.0, float((self.entry_propina.get() or "0").replace(",", "").replace(".", "")))
+            except ValueError:
+                descuento, propina = 0.0, 0.0
 
-        cli_nom = self.app.entry_cliente_nombre.get().strip()
-        cli_id = self.app.entry_cliente_identificacion.get().strip()
+            cli_nom = self.app.entry_cliente_nombre.get().strip()
+            cli_id = self.app.entry_cliente_identificacion.get().strip()
 
-        exito, _res = mostrar_modal_cobro(
-            self.app,
-            items=list(self.app.carrito),
-            metodo_inicial=self.metodo_pago_actual,
-            descuento_inicial=descuento,
-            propina_inicial=propina,
-            cliente_nombre=cli_nom,
-            cliente_identificacion=cli_id,
-            tipo_servicio="Mostrador",
-        )
-        if exito:
-            if cli_id and cli_nom and not database.buscar_cliente_por_identificacion(cli_id):
-                if messagebox.askyesno("Nuevo Cliente", f"¿Guardar a '{cli_nom}' como cliente recurrente?"):
-                    database.guardar_cliente(cli_nom, cli_id, "", "", "")
-            self._limpiar_post_venta()
+            exito, _res = mostrar_modal_cobro(
+                self.app,
+                items=list(self.app.carrito),
+                metodo_inicial=self.metodo_pago_actual,
+                descuento_inicial=descuento,
+                propina_inicial=propina,
+                cliente_nombre=cli_nom,
+                cliente_identificacion=cli_id,
+                tipo_servicio="Mostrador",
+            )
+            if exito:
+                if cli_id and cli_nom and not database.buscar_cliente_por_identificacion(cli_id):
+                    if messagebox.askyesno("Nuevo Cliente", f"¿Guardar a '{cli_nom}' como cliente recurrente?"):
+                        database.guardar_cliente(cli_nom, cli_id, "", "", "")
+                self._limpiar_post_venta()
+        finally:
+            self._procesando_cobro = False
+            try:
+                self.lbl_cobrar.configure(text="Cobrar  →")
+                self.btn_cobrar_card.configure(fg_color=T.PRIMARY_BG)
+                self.entry_busca_pos.focus_set()
+            except Exception:
+                pass
 
     def _limpiar_post_venta(self):
         self.app.carrito = []

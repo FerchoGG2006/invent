@@ -11,28 +11,29 @@ import customtkinter as ctk
 
 import database
 from utils import licensing
-from utils.branding import APP_NAME, APP_TAGLINE, aplicar_icono_ventana, cargar_logo_ctk
+from utils import theme as T
+from utils.branding import APP_NAME, APP_TAGLINE, cargar_logo_ctk
+from utils.ui_components import crear_dialogo
 from utils.updater import APP_VERSION
 
 
-# Paleta fija clara minimalista estilo Kredia + acentos Ronda (obsidiana y dorado)
-BG_CANVAS = "#F3F7FA"
-CARD_BG = "#FFFFFF"
-CARD_BORDER = "#E2E8F0"
-INPUT_BG = "#F8FAFC"
-INPUT_BORDER = "#CBD5E1"
-TEXT_PRIMARY = "#0F172A"
-TEXT_SECONDARY = "#475569"
-TEXT_MUTED = "#64748B"
-TEXT_FOOTER = "#94A3B8"
-ACCENT_GOLD = "#D97706"
-ACCENT_GOLD_HOVER = "#B45309"
-ACCENT_OBSIDIAN = "#0F172A"
-ACCENT_OBSIDIAN_HOVER = "#1E293B"
+# Alias sobre tokens.json de Ronda (soporte nativo Día y Noche con contraste WCAG 2.1)
+BG_CANVAS = T.CANVAS_BG
+CARD_BG = T.SURFACE_BG
+CARD_BORDER = T.BORDER_SUBTLE
+INPUT_BG = T.SURFACE_SUBTLE
+INPUT_BORDER = T.BORDER_STRONG
+TEXT_PRIMARY = T.TEXT_PRIMARY
+TEXT_SECONDARY = T.TEXT_SECONDARY
+TEXT_MUTED = T.TEXT_MUTED
+TEXT_FOOTER = T.TEXT_MUTED
+ACCENT_GOLD = T.PRIMARY_BG
+ACCENT_GOLD_HOVER = T.PRIMARY_HOVER
+ACCENT_ON_GOLD = T.PRIMARY_TEXT
 
 
 class LoginView(ctk.CTkFrame):
-    """Vista principal de acceso al sistema (centrada, limpia y sin desbordes)."""
+    """Vista principal de acceso al sistema (centrada, limpia y adaptada a Día y Noche)."""
 
     SECRET_LOGO_CLICKS = 5
     SECRET_CLICK_WINDOW_SEC = 2.6
@@ -50,7 +51,7 @@ class LoginView(ctk.CTkFrame):
 
     def _build_ui(self):
         # Contenedor central siempre alineado al centro de la ventana
-        self.wrapper = ctk.CTkFrame(self, fg_color="transparent", width=400)
+        self.wrapper = ctk.CTkFrame(self, fg_color="transparent", width=408)
         self.wrapper.place(relx=0.5, rely=0.5, anchor="center")
 
         # --- ENCABEZADO DE MARCA ---
@@ -66,7 +67,7 @@ class LoginView(ctk.CTkFrame):
         self.lbl_wordmark = ctk.CTkLabel(
             header,
             text=APP_NAME.upper(),
-            font=("Segoe UI", 22, "bold"),
+            font=T.font(22, "bold"),
             text_color=TEXT_PRIMARY,
         )
         self.lbl_wordmark.pack()
@@ -75,71 +76,71 @@ class LoginView(ctk.CTkFrame):
         ctk.CTkLabel(
             header,
             text=f"Sistema de Control para {APP_TAGLINE}",
-            font=("Segoe UI", 11, "bold"),
+            font=T.font(11, "bold"),
             text_color=TEXT_MUTED,
         ).pack(pady=(1, 6))
 
         # Badge del local activo / estado de licencia
         self.badge_frame = ctk.CTkFrame(
             header,
-            fg_color="#FEF3C7",
-            border_color="#FCD34D",
+            fg_color=T.WARNING_SOFT_BG,
+            border_color=T.WARNING_SOFT_BORDER,
             border_width=1,
             corner_radius=14,
         )
         self.lbl_badge = ctk.CTkLabel(
             self.badge_frame,
             text="",
-            font=("Segoe UI", 10, "bold"),
-            text_color="#92400E",
+            font=T.font(10, "bold"),
+            text_color=T.WARNING_TEXT,
         )
         self.lbl_badge.pack(padx=12, pady=3)
 
-        # --- TARJETA BLANCA DE ACCESO ---
+        # --- TARJETA DE ACCESO ---
         self.card = ctk.CTkFrame(
             self.wrapper,
             fg_color=CARD_BG,
             border_color=CARD_BORDER,
             border_width=1,
-            corner_radius=18,
-            width=392,
+            corner_radius=T.RADIUS_PANEL,
+            width=400,
         )
         self.card.pack(fill=tk.X)
 
-        card_inner = ctk.CTkFrame(self.card, fg_color="transparent", width=348)
+        card_inner = ctk.CTkFrame(self.card, fg_color="transparent", width=356)
         card_inner.pack(fill=tk.BOTH, expand=True, padx=22, pady=20)
 
         # Banners inline (ocultos hasta necesitarlos)
         self.banner_success = ctk.CTkFrame(
             card_inner,
-            fg_color="#ECFDF5",
-            border_color="#A7F3D0",
+            fg_color=T.SUCCESS_SOFT_BG,
+            border_color=T.SUCCESS_SOFT_BORDER,
             border_width=1,
-            corner_radius=10,
+            corner_radius=T.RADIUS_CONTROL,
         )
         self.lbl_success = ctk.CTkLabel(
             self.banner_success,
             text="",
-            font=("Segoe UI", 10, "bold"),
-            text_color="#065F46",
-            wraplength=324,
+            font=T.font(10, "bold"),
+            text_color=T.SUCCESS_TEXT,
+            wraplength=332,
             justify=tk.LEFT,
         )
         self.lbl_success.pack(anchor=tk.W, padx=10, pady=7)
 
         self.banner_error = ctk.CTkFrame(
             card_inner,
-            fg_color="#FEF2F2",
-            border_color="#FECACA",
+            fg_color=T.DANGER_SOFT_BG,
+            border_color=T.DANGER_SOFT_BORDER,
             border_width=1,
-            corner_radius=10,
+            corner_radius=T.RADIUS_CONTROL,
         )
         self.lbl_error = ctk.CTkLabel(
             self.banner_error,
             text="",
-            font=("Segoe UI", 10, "bold"),
-            text_color="#DC2626",
-            wraplength=324,
+            font=T.font(10, "bold"),
+            text_color=T.DANGER_TEXT,
+            wraplength=332,
             justify=tk.LEFT,
         )
         self.lbl_error.pack(anchor=tk.W, padx=10, pady=7)
@@ -148,32 +149,32 @@ class LoginView(ctk.CTkFrame):
         self.lbl_user_title = ctk.CTkLabel(
             card_inner,
             text="Usuario",
-            font=("Segoe UI", 11, "bold"),
-            text_color="#334155",
+            font=T.font(11, "bold"),
+            text_color=TEXT_PRIMARY,
         )
         self.lbl_user_title.pack(anchor=tk.W, pady=(2, 4))
 
         self.entry_user = ctk.CTkEntry(
             card_inner,
             placeholder_text="Ingresa tu usuario",
-            placeholder_text_color="#94A3B8",
+            placeholder_text_color=TEXT_MUTED,
             fg_color=INPUT_BG,
             border_color=INPUT_BORDER,
             border_width=1,
             text_color=TEXT_PRIMARY,
-            font=("Segoe UI", 12),
-            height=40,
-            corner_radius=10,
-            width=348,
+            font=T.font(12),
+            height=42,
+            corner_radius=T.RADIUS_CONTROL,
+            width=356,
         )
         self.entry_user.pack(fill=tk.X, pady=(0, 12))
 
-        # Campo Contraseña con botón Ver/Ocultar integrado (estilo Kredia)
+        # Campo Contraseña con botón Ver/Ocultar integrado
         ctk.CTkLabel(
             card_inner,
             text="Contraseña",
-            font=("Segoe UI", 11, "bold"),
-            text_color="#334155",
+            font=T.font(11, "bold"),
+            text_color=TEXT_PRIMARY,
         ).pack(anchor=tk.W, pady=(0, 4))
 
         self.pass_box = ctk.CTkFrame(
@@ -181,8 +182,8 @@ class LoginView(ctk.CTkFrame):
             fg_color=INPUT_BG,
             border_color=INPUT_BORDER,
             border_width=1,
-            corner_radius=10,
-            height=40,
+            corner_radius=T.RADIUS_CONTROL,
+            height=42,
         )
         self.pass_box.pack(fill=tk.X, pady=(0, 10))
         self.pass_box.pack_propagate(False)
@@ -190,11 +191,11 @@ class LoginView(ctk.CTkFrame):
         self.entry_pass = ctk.CTkEntry(
             self.pass_box,
             placeholder_text="Ingresa tu contraseña",
-            placeholder_text_color="#94A3B8",
+            placeholder_text_color=TEXT_MUTED,
             fg_color="transparent",
             border_width=0,
             text_color=TEXT_PRIMARY,
-            font=("Segoe UI", 12),
+            font=T.font(12),
             show="•",
         )
         self.entry_pass.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(8, 0), pady=2)
@@ -202,16 +203,16 @@ class LoginView(ctk.CTkFrame):
         self.btn_toggle_pass = ctk.CTkButton(
             self.pass_box,
             text="Ver",
-            width=56,
-            height=28,
-            corner_radius=7,
+            width=60,
+            height=30,
+            corner_radius=8,
             fg_color="transparent",
-            hover_color="#E2E8F0",
-            text_color=TEXT_MUTED,
-            font=("Segoe UI", 10, "bold"),
+            hover_color=T.NEUTRAL_HOVER,
+            text_color=TEXT_SECONDARY,
+            font=T.font(10, "bold"),
             command=self._toggle_password,
         )
-        self.btn_toggle_pass.pack(side=tk.RIGHT, padx=(0, 5), pady=4)
+        self.btn_toggle_pass.pack(side=tk.RIGHT, padx=(0, 5), pady=5)
 
         # Recordar credenciales
         self.var_remember = tk.BooleanVar(value=True)
@@ -219,28 +220,28 @@ class LoginView(ctk.CTkFrame):
             card_inner,
             text="Recordar credenciales en este equipo",
             variable=self.var_remember,
-            font=("Segoe UI", 10, "bold"),
+            font=T.font(10, "bold"),
             text_color=TEXT_SECONDARY,
             fg_color=ACCENT_GOLD,
             hover_color=ACCENT_GOLD_HOVER,
-            border_color="#CBD5E1",
-            checkmark_color="#FFFFFF",
+            border_color=INPUT_BORDER,
+            checkmark_color=ACCENT_ON_GOLD,
             checkbox_width=18,
             checkbox_height=18,
             corner_radius=5,
         )
         self.chk_remember.pack(anchor=tk.W, pady=(2, 14))
 
-        # Botón principal Ingresar
+        # Botón principal Ingresar (Oro marca + Carbón onGold -> 10.1:1 WCAG AAA)
         self.btn_login = ctk.CTkButton(
             card_inner,
             text="Ingresar",
-            font=("Segoe UI", 13, "bold"),
+            font=T.font(13, "bold"),
             fg_color=ACCENT_GOLD,
             hover_color=ACCENT_GOLD_HOVER,
-            text_color="#FFFFFF",
-            height=42,
-            corner_radius=11,
+            text_color=ACCENT_ON_GOLD,
+            height=T.HEIGHT_BUTTON,
+            corner_radius=T.RADIUS_CONTROL,
             command=self._do_login,
         )
         self.btn_login.pack(fill=tk.X)
@@ -256,10 +257,10 @@ class LoginView(ctk.CTkFrame):
             links,
             text="¿Olvidaste tu contraseña?",
             fg_color="transparent",
-            hover_color="#E2E8F0",
+            hover_color=T.SURFACE_SUBTLE,
             text_color=TEXT_SECONDARY,
-            font=("Segoe UI", 10, "bold"),
-            height=24,
+            font=T.font(10, "bold"),
+            height=26,
             corner_radius=6,
             command=self._mostrar_ayuda_clave,
         ).pack(pady=1)
@@ -268,10 +269,10 @@ class LoginView(ctk.CTkFrame):
             links,
             text="¿Tienes un código de activación? Activar local",
             fg_color="transparent",
-            hover_color="#FEF3C7",
-            text_color=ACCENT_GOLD_HOVER,
-            font=("Segoe UI", 10, "bold"),
-            height=24,
+            hover_color=T.SELECTED_BG,
+            text_color=T.WARNING_TEXT,
+            font=T.font(10, "bold"),
+            height=26,
             corner_radius=6,
             command=self._abrir_modal_activacion,
         )
@@ -281,10 +282,10 @@ class LoginView(ctk.CTkFrame):
             links,
             text="¿Quieres Ronda para tu estanco o bar? Solicitar acceso",
             fg_color="transparent",
-            hover_color="#E2E8F0",
-            text_color="#0F766E",
-            font=("Segoe UI", 10, "bold"),
-            height=24,
+            hover_color=T.SURFACE_SUBTLE,
+            text_color=T.SUCCESS_TEXT,
+            font=T.font(10, "bold"),
+            height=26,
             corner_radius=6,
             command=self._solicitar_acceso_whatsapp,
         ).pack(pady=1)
@@ -293,7 +294,7 @@ class LoginView(ctk.CTkFrame):
         ctk.CTkLabel(
             self.wrapper,
             text=f"{APP_NAME} Desktop v{APP_VERSION}",
-            font=("Segoe UI", 9),
+            font=T.font(9),
             text_color=TEXT_FOOTER,
         ).pack(pady=(6, 0))
 
@@ -316,26 +317,24 @@ class LoginView(ctk.CTkFrame):
         if estado in ("ACTIVA", "PRUEBA") and nombre_local:
             plan_txt = lic["plan"] or "Comercial"
             if lic["dias_restantes"] is not None and lic["dias_restantes"] <= 5:
-                texto_badge = f"🏪 {nombre_local}  •  Vence en {lic['dias_restantes']}d"
-                bg, bd, tc = "#FEF3C7", "#F59E0B", "#92400E"
+                texto_badge = f"● {nombre_local}  •  Vence en {lic['dias_restantes']}d"
             else:
-                texto_badge = f"🏪 {nombre_local}  •  {plan_txt}"
-                bg, bd, tc = "#FEF3C7", "#FCD34D", "#92400E"
-            self.badge_frame.configure(fg_color=bg, border_color=bd)
-            self.lbl_badge.configure(text=texto_badge, text_color=tc)
+                texto_badge = f"● {nombre_local}  •  {plan_txt}"
+            self.badge_frame.configure(fg_color=T.WARNING_SOFT_BG, border_color=T.WARNING_SOFT_BORDER)
+            self.lbl_badge.configure(text=texto_badge, text_color=T.WARNING_TEXT)
             self.badge_frame.pack(pady=(2, 0))
             self.btn_activate_link.configure(text="Renovar o cambiar código de licencia")
         elif estado in ("SUSPENDIDA", "VENCIDA"):
             etiqueta = f"{nombre_local}  •  " if nombre_local else ""
-            self.badge_frame.configure(fg_color="#FEE2E2", border_color="#FCA5A5")
-            self.lbl_badge.configure(text=f"⚠️ {etiqueta}Licencia {estado.capitalize()}", text_color="#B91C1C")
+            self.badge_frame.configure(fg_color=T.DANGER_SOFT_BG, border_color=T.DANGER_SOFT_BORDER)
+            self.lbl_badge.configure(text=f"■ {etiqueta}Licencia {estado.capitalize()}", text_color=T.DANGER_TEXT)
             self.badge_frame.pack(pady=(2, 0))
-            self.btn_activate_link.configure(text="🔑 Ingresar código de renovación")
+            self.btn_activate_link.configure(text="Ingresar código de renovación")
         else:
-            self.badge_frame.configure(fg_color="#E2E8F0", border_color="#CBD5E1")
-            self.lbl_badge.configure(text="🔒 Equipo pendiente de activación", text_color="#475569")
+            self.badge_frame.configure(fg_color=T.SURFACE_SUBTLE, border_color=T.BORDER_SUBTLE)
+            self.lbl_badge.configure(text="• Equipo pendiente de activación", text_color=T.TEXT_SECONDARY)
             self.badge_frame.pack(pady=(2, 0))
-            self.btn_activate_link.configure(text="🔑 ¿Tienes un código de activación? Activar local")
+            self.btn_activate_link.configure(text="¿Tienes un código de activación? Activar local")
 
         # Cargar credenciales recordadas si existen
         creds = licensing.cargar_credenciales_recordadas()
@@ -415,25 +414,13 @@ class LoginView(ctk.CTkFrame):
 
     def _mostrar_ayuda_clave(self):
         usuario_ingresado = self.entry_user.get().strip()
-        win = ctk.CTkToplevel(self.app.root)
-        win.title(f"{APP_NAME} — Recuperación de acceso")
-        win.geometry("430x270")
-        win.configure(fg_color=BG_CANVAS)
-        win.resizable(False, False)
-        win.transient(self.app.root)
-        win.grab_set()
-        aplicar_icono_ventana(win)
+        win = crear_dialogo(self.app.root, f"{APP_NAME} — Recuperación de acceso", width=440, height=280)
 
-        win.update_idletasks()
-        x = (win.winfo_screenwidth() // 2) - 215
-        y = (win.winfo_screenheight() // 2) - 135
-        win.geometry(f"+{x}+{y}")
-
-        card = ctk.CTkFrame(win, fg_color=CARD_BG, border_color=CARD_BORDER, border_width=1, corner_radius=16)
+        card = ctk.CTkFrame(win, fg_color=CARD_BG, border_color=CARD_BORDER, border_width=1, corner_radius=T.RADIUS_PANEL)
         card.pack(fill=tk.BOTH, expand=True, padx=16, pady=16)
 
         ctk.CTkLabel(
-            card, text="¿Olvidaste tu contraseña?", font=("Segoe UI", 14, "bold"), text_color=TEXT_PRIMARY
+            card, text="¿Olvidaste tu contraseña?", font=T.font(14, "bold"), text_color=TEXT_PRIMARY
         ).pack(anchor=tk.W, padx=18, pady=(16, 8))
 
         ayuda = (
@@ -442,7 +429,7 @@ class LoginView(ctk.CTkFrame):
             "para verificar tu titularidad y restablecer tu acceso."
         )
         ctk.CTkLabel(
-            card, text=ayuda, font=("Segoe UI", 10), text_color=TEXT_SECONDARY, wraplength=355, justify=tk.LEFT
+            card, text=ayuda, font=T.font(10), text_color=TEXT_SECONDARY, wraplength=365, justify=tk.LEFT
         ).pack(anchor=tk.W, padx=18, pady=(0, 14))
 
         btns = ctk.CTkFrame(card, fg_color="transparent")
@@ -454,14 +441,15 @@ class LoginView(ctk.CTkFrame):
             self.show_success("Se abrió WhatsApp de soporte para restablecer tu acceso.")
 
         ctk.CTkButton(
-            btns, text="Cerrar", width=95, height=34, corner_radius=8,
-            fg_color="#E2E8F0", hover_color="#CBD5E1", text_color=TEXT_PRIMARY, font=("Segoe UI", 10, "bold"),
+            btns, text="Cerrar", width=96, height=38, corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1,
+            text_color=TEXT_PRIMARY, font=T.font(10, "bold"),
             command=win.destroy,
         ).pack(side=tk.LEFT)
 
         ctk.CTkButton(
-            btns, text="💬 Escribir por WhatsApp", height=34, corner_radius=8,
-            fg_color="#0F766E", hover_color="#115E59", text_color="#FFFFFF", font=("Segoe UI", 10, "bold"),
+            btns, text="Escribir por WhatsApp", height=38, corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT, font=T.font(10, "bold"),
             command=abrir_soporte,
         ).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(10, 0))
 
@@ -474,22 +462,15 @@ class LoginView(ctk.CTkFrame):
         cant_usuarios = database.obtener_cantidad_usuarios()
         solo_renovar = bool(cfg_actual and cant_usuarios > 0)
 
-        win = ctk.CTkToplevel(self.app.root)
-        win.title(f"{APP_NAME} — {'Renovar Licencia' if solo_renovar else 'Activar Local'}")
-        alto = 280 if solo_renovar else 510
-        win.geometry(f"460x{alto}")
-        win.configure(fg_color=BG_CANVAS)
-        win.resizable(False, False)
-        win.transient(self.app.root)
-        win.grab_set()
-        aplicar_icono_ventana(win)
+        alto = 295 if solo_renovar else 530
+        win = crear_dialogo(
+            self.app.root,
+            f"{APP_NAME} — {'Renovar Licencia' if solo_renovar else 'Activar Local'}",
+            width=470,
+            height=alto,
+        )
 
-        win.update_idletasks()
-        x = (win.winfo_screenwidth() // 2) - 230
-        y = max(30, (win.winfo_screenheight() // 2) - (alto // 2))
-        win.geometry(f"+{x}+{y}")
-
-        card = ctk.CTkFrame(win, fg_color=CARD_BG, border_color=CARD_BORDER, border_width=1, corner_radius=16)
+        card = ctk.CTkFrame(win, fg_color=CARD_BG, border_color=CARD_BORDER, border_width=1, corner_radius=T.RADIUS_PANEL)
         card.pack(fill=tk.BOTH, expand=True, padx=16, pady=16)
 
         titulo = "Renovar licencia de Ronda" if solo_renovar else "Activar Ronda en este equipo"
@@ -498,12 +479,13 @@ class LoginView(ctk.CTkFrame):
             if solo_renovar
             else "Ingresa tu código de activación y crea tu cuenta de dueño para comenzar."
         )
-        ctk.CTkLabel(card, text=titulo, font=("Segoe UI", 14, "bold"), text_color=TEXT_PRIMARY).pack(anchor=tk.W, padx=18, pady=(14, 2))
-        ctk.CTkLabel(card, text=sub, font=("Segoe UI", 10), text_color=TEXT_MUTED, wraplength=390, justify=tk.LEFT).pack(anchor=tk.W, padx=18, pady=(0, 10))
+        ctk.CTkLabel(card, text=titulo, font=T.font(14, "bold"), text_color=TEXT_PRIMARY).pack(anchor=tk.W, padx=18, pady=(14, 2))
+        ctk.CTkLabel(card, text=sub, font=T.font(10), text_color=TEXT_MUTED, wraplength=400, justify=tk.LEFT).pack(anchor=tk.W, padx=18, pady=(0, 10))
 
-        ctk.CTkLabel(card, text="Código de Activación *", font=("Segoe UI", 10, "bold"), text_color="#334155").pack(anchor=tk.W, padx=18, pady=(2, 2))
+        ctk.CTkLabel(card, text="Código de Activación *", font=T.font(10, "bold"), text_color=TEXT_PRIMARY).pack(anchor=tk.W, padx=18, pady=(2, 2))
         ent_code = ctk.CTkEntry(
-            card, placeholder_text="RND-ANU-20271228-XXXX-XXXXXXXX", height=36, corner_radius=8,
+            card, placeholder_text="RND-ANU-20271228-XXXX-XXXXXXXX", placeholder_text_color=TEXT_MUTED,
+            height=38, corner_radius=T.RADIUS_CONTROL,
             fg_color=INPUT_BG, border_color=INPUT_BORDER, text_color=TEXT_PRIMARY, font=("Consolas", 11, "bold"),
         )
         ent_code.pack(fill=tk.X, padx=18, pady=(0, 8))
@@ -517,10 +499,11 @@ class LoginView(ctk.CTkFrame):
         chk_cat = None
 
         if not solo_renovar:
-            ctk.CTkLabel(card, text="Nombre de tu Estanco o Resto-bar *", font=("Segoe UI", 10, "bold"), text_color="#334155").pack(anchor=tk.W, padx=18, pady=(2, 2))
+            ctk.CTkLabel(card, text="Nombre de tu Estanco o Resto-bar *", font=T.font(10, "bold"), text_color=TEXT_PRIMARY).pack(anchor=tk.W, padx=18, pady=(2, 2))
             ent_nombre = ctk.CTkEntry(
-                card, placeholder_text="Ej. Estanco La 33", height=34, corner_radius=8,
-                fg_color=INPUT_BG, border_color=INPUT_BORDER, text_color=TEXT_PRIMARY,
+                card, placeholder_text="Ej. Estanco La 33", placeholder_text_color=TEXT_MUTED,
+                height=36, corner_radius=T.RADIUS_CONTROL,
+                fg_color=INPUT_BG, border_color=INPUT_BORDER, text_color=TEXT_PRIMARY, font=T.font(11),
             )
             ent_nombre.pack(fill=tk.X, padx=18, pady=(0, 8))
 
@@ -529,24 +512,26 @@ class LoginView(ctk.CTkFrame):
 
             col_l = ctk.CTkFrame(row1, fg_color="transparent")
             col_l.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
-            ctk.CTkLabel(col_l, text="Tipo de negocio", font=("Segoe UI", 10, "bold"), text_color="#334155").pack(anchor=tk.W, pady=(0, 2))
+            ctk.CTkLabel(col_l, text="Tipo de negocio", font=T.font(10, "bold"), text_color=TEXT_PRIMARY).pack(anchor=tk.W, pady=(0, 2))
             combo_tipo = ctk.CTkComboBox(
                 col_l,
                 values=["Estanco / Resto-bar", "Estanco / Licorera", "Resto-bar / Gastrobar", "Bar / Discoteca"],
-                height=34, corner_radius=8,
+                height=36, corner_radius=T.RADIUS_CONTROL,
                 fg_color=INPUT_BG, border_color=INPUT_BORDER, text_color=TEXT_PRIMARY,
-                button_color="#CBD5E1", button_hover_color="#94A3B8",
-                dropdown_fg_color=CARD_BG, dropdown_text_color=TEXT_PRIMARY, dropdown_hover_color="#FEF3C7",
+                button_color=T.SURFACE_SUBTLE, button_hover_color=T.NEUTRAL_HOVER,
+                dropdown_fg_color=CARD_BG, dropdown_text_color=TEXT_PRIMARY, dropdown_hover_color=T.SELECTED_BG,
+                font=T.font(10),
             )
             combo_tipo.pack(fill=tk.X)
             combo_tipo.set("Estanco / Resto-bar")
 
             col_r = ctk.CTkFrame(row1, fg_color="transparent")
             col_r.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 0))
-            ctk.CTkLabel(col_r, text="WhatsApp dueño (cierres)", font=("Segoe UI", 10, "bold"), text_color="#334155").pack(anchor=tk.W, pady=(0, 2))
+            ctk.CTkLabel(col_r, text="WhatsApp dueño (cierres)", font=T.font(10, "bold"), text_color=TEXT_PRIMARY).pack(anchor=tk.W, pady=(0, 2))
             ent_wpp = ctk.CTkEntry(
-                col_r, placeholder_text="300 123 4567", height=34, corner_radius=8,
-                fg_color=INPUT_BG, border_color=INPUT_BORDER, text_color=TEXT_PRIMARY,
+                col_r, placeholder_text="300 123 4567", placeholder_text_color=TEXT_MUTED,
+                height=36, corner_radius=T.RADIUS_CONTROL,
+                fg_color=INPUT_BG, border_color=INPUT_BORDER, text_color=TEXT_PRIMARY, font=T.font(10),
             )
             ent_wpp.pack(fill=tk.X)
 
@@ -555,34 +540,38 @@ class LoginView(ctk.CTkFrame):
 
             col_u = ctk.CTkFrame(row2, fg_color="transparent")
             col_u.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
-            ctk.CTkLabel(col_u, text="Usuario Administrador *", font=("Segoe UI", 10, "bold"), text_color="#334155").pack(anchor=tk.W, pady=(0, 2))
+            ctk.CTkLabel(col_u, text="Usuario Administrador *", font=T.font(10, "bold"), text_color=TEXT_PRIMARY).pack(anchor=tk.W, pady=(0, 2))
             ent_admin_u = ctk.CTkEntry(
-                col_u, placeholder_text="admin", height=34, corner_radius=8,
-                fg_color=INPUT_BG, border_color=INPUT_BORDER, text_color=TEXT_PRIMARY,
+                col_u, placeholder_text="admin", placeholder_text_color=TEXT_MUTED,
+                height=36, corner_radius=T.RADIUS_CONTROL,
+                fg_color=INPUT_BG, border_color=INPUT_BORDER, text_color=TEXT_PRIMARY, font=T.font(10),
             )
             ent_admin_u.pack(fill=tk.X)
 
             col_p = ctk.CTkFrame(row2, fg_color="transparent")
             col_p.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 0))
-            ctk.CTkLabel(col_p, text="Contraseña / PIN *", font=("Segoe UI", 10, "bold"), text_color="#334155").pack(anchor=tk.W, pady=(0, 2))
+            ctk.CTkLabel(col_p, text="Contraseña / PIN *", font=T.font(10, "bold"), text_color=TEXT_PRIMARY).pack(anchor=tk.W, pady=(0, 2))
             ent_admin_p = ctk.CTkEntry(
-                col_p, placeholder_text="Mín. 4 dígitos", show="•", height=34, corner_radius=8,
-                fg_color=INPUT_BG, border_color=INPUT_BORDER, text_color=TEXT_PRIMARY,
+                col_p, placeholder_text="Mín. 4 dígitos", placeholder_text_color=TEXT_MUTED,
+                show="•", height=36, corner_radius=T.RADIUS_CONTROL,
+                fg_color=INPUT_BG, border_color=INPUT_BORDER, text_color=TEXT_PRIMARY, font=T.font(10),
             )
             ent_admin_p.pack(fill=tk.X)
 
             chk_cat = ctk.CTkCheckBox(
                 card,
                 text="Cargar catálogo inicial de licores, cervezas y combos",
-                font=("Segoe UI", 10, "bold"),
+                font=T.font(10, "bold"),
                 text_color=TEXT_SECONDARY,
                 fg_color=ACCENT_GOLD,
                 hover_color=ACCENT_GOLD_HOVER,
+                checkmark_color=ACCENT_ON_GOLD,
+                border_color=INPUT_BORDER,
             )
             chk_cat.pack(anchor=tk.W, padx=18, pady=(4, 8))
             chk_cat.select()
 
-        lbl_msg = ctk.CTkLabel(card, text="", font=("Segoe UI", 10, "bold"), text_color="#DC2626", wraplength=390, justify=tk.LEFT)
+        lbl_msg = ctk.CTkLabel(card, text="", font=T.font(10, "bold"), text_color=T.DANGER_TEXT, wraplength=400, justify=tk.LEFT)
         lbl_msg.pack(anchor=tk.W, padx=18, pady=(0, 4))
 
         def aplicar_codigo():
@@ -596,7 +585,7 @@ class LoginView(ctk.CTkFrame):
                 cargar_catalogo=bool(chk_cat.get() == 1) if chk_cat else False,
             )
             if not ok:
-                lbl_msg.configure(text=msg, text_color="#DC2626")
+                lbl_msg.configure(text=msg, text_color=T.DANGER_TEXT)
                 return
 
             u_creado = ent_admin_u.get().strip() if ent_admin_u else ""
@@ -614,14 +603,15 @@ class LoginView(ctk.CTkFrame):
         btns.pack(fill=tk.X, padx=18, pady=(6, 14))
 
         ctk.CTkButton(
-            btns, text="Cancelar", width=95, height=38, corner_radius=9,
-            fg_color="#E2E8F0", hover_color="#CBD5E1", text_color=TEXT_PRIMARY, font=("Segoe UI", 10, "bold"),
+            btns, text="Cancelar", width=100, height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1,
+            text_color=TEXT_PRIMARY, font=T.font(10, "bold"),
             command=win.destroy,
         ).pack(side=tk.LEFT)
 
         ctk.CTkButton(
-            btns, text="Activar Licencia", height=38, corner_radius=9,
-            fg_color=ACCENT_GOLD, hover_color=ACCENT_GOLD_HOVER, text_color="#FFFFFF", font=("Segoe UI", 11, "bold"),
+            btns, text="Activar Licencia", height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL,
+            fg_color=ACCENT_GOLD, hover_color=ACCENT_GOLD_HOVER, text_color=ACCENT_ON_GOLD, font=T.font(11, "bold"),
             command=aplicar_codigo,
         ).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(10, 0))
 

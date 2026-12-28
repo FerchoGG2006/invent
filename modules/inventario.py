@@ -13,21 +13,18 @@ import database
 import os
 import shutil
 from utils import theme as T
+from utils.branding import BRAND_DARK, BRAND_GOLD_LIGHT, aplicar_icono_ventana
+from utils.ui_components import (
+    aplicar_estilos_treeview_global,
+    aplicar_tags_treeview,
+    crear_dialogo,
+)
 
 
 UNIDADES_BAR = [
     "Unidad", "Botella", "Media", "Canasta", "Six-Pack",
     "Trago/Shot", "Porción", "Combo", "Caja", "Litro", "Kg"
 ]
-
-
-def rc(color_val):
-    if isinstance(color_val, tuple):
-        try:
-            return color_val[1] if ctk.get_appearance_mode() == "Dark" else color_val[0]
-        except Exception:
-            return color_val[0]
-    return color_val
 
 
 class InventarioTab:
@@ -40,15 +37,48 @@ class InventarioTab:
     def _es_admin(self):
         return self.app.es_admin() if hasattr(self.app, "es_admin") else True
 
+    def refrescar_tema(self):
+        """Actualiza los labels nativos de vista previa de foto al cambiar tema Día / Noche."""
+        try:
+            self.lbl_img_preview.configure(
+                bg=T.resolve(T.SURFACE_SUBTLE),
+                fg=T.resolve(T.TEXT_MUTED),
+            )
+            self.lbl_inv_foto_preview.configure(
+                bg=T.resolve(T.SURFACE_BG),
+                fg=T.resolve(T.TEXT_MUTED),
+            )
+            aplicar_tags_treeview(self.tabla)
+        except Exception:
+            pass
+
+    def _combo_estilo(self, parent, values=None, height=32, state="readonly"):
+        return ctk.CTkComboBox(
+            parent,
+            values=values or [],
+            font=T.font(10),
+            height=height,
+            corner_radius=T.RADIUS_CONTROL,
+            state=state,
+            fg_color=T.SURFACE_SUBTLE,
+            border_color=T.BORDER_STRONG,
+            text_color=T.TEXT_PRIMARY,
+            button_color=T.SURFACE_SUBTLE,
+            button_hover_color=T.NEUTRAL_HOVER,
+            dropdown_fg_color=T.SURFACE_BG,
+            dropdown_text_color=T.TEXT_PRIMARY,
+            dropdown_hover_color=T.SELECTED_BG,
+        )
+
     def construir_tab(self):
         # Panel Izquierdo (Formulario)
         self.frame_form = ctk.CTkScrollableFrame(
             self.tab, fg_color=T.SURFACE_BG,
-            border_color=T.BORDER_SUBTLE, border_width=1, width=335, corner_radius=12
+            border_color=T.BORDER_SUBTLE, border_width=1, width=340, corner_radius=T.RADIUS_PANEL
         )
         self.frame_form.pack(side=tk.LEFT, fill=tk.Y, padx=(10, 8), pady=10)
 
-        ctk.CTkLabel(self.frame_form, text="REGISTRAR PRODUCTO", font=("Segoe UI", 12, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=(10, 4))
+        ctk.CTkLabel(self.frame_form, text="REGISTRAR PRODUCTO", font=T.font(12, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=(10, 4))
 
         grid_inputs = ctk.CTkFrame(self.frame_form, fg_color="transparent")
         grid_inputs.pack(fill=tk.X, padx=10, pady=(4, 4))
@@ -71,17 +101,18 @@ class InventarioTab:
         for label_text, key, row, col in campos:
             cell = ctk.CTkFrame(grid_inputs, fg_color="transparent")
             cell.grid(row=row, column=col, padx=4, pady=3, sticky="nsew")
-            ctk.CTkLabel(cell, text=label_text, font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W, pady=(0, 1))
+            ctk.CTkLabel(cell, text=label_text, font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, pady=(0, 1))
 
             if key in ["categoria", "proveedor_id", "unidad_medida"]:
                 st = "normal" if key == "categoria" else "readonly"
-                combo = ctk.CTkComboBox(cell, font=("Segoe UI", 10), height=30, corner_radius=5, state=st)
+                combo = self._combo_estilo(cell, height=32, state=st)
                 combo.pack(fill=tk.X, pady=1)
                 self.inputs[key] = combo
             else:
                 entry = ctk.CTkEntry(
-                    cell, font=("Segoe UI", 10), fg_color=("#F8FAFC", "#0F172A"),
-                    text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=30, corner_radius=5
+                    cell, font=T.font(10), fg_color=T.SURFACE_SUBTLE,
+                    text_color=T.TEXT_PRIMARY, border_color=T.BORDER_STRONG,
+                    height=32, corner_radius=T.RADIUS_CONTROL,
                 )
                 entry.pack(fill=tk.X, pady=1)
                 self.inputs[key] = entry
@@ -89,12 +120,13 @@ class InventarioTab:
         # Botón rápido de gestionar categorías en (4, 1)
         cell_cat_btn = ctk.CTkFrame(grid_inputs, fg_color="transparent")
         cell_cat_btn.grid(row=4, column=1, padx=4, pady=3, sticky="nsew")
-        ctk.CTkLabel(cell_cat_btn, text="Categorías", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W, pady=(0, 1))
+        ctk.CTkLabel(cell_cat_btn, text="Categorías", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, pady=(0, 1))
         ctk.CTkButton(
-            cell_cat_btn, text="📂 Gestionar", height=30, corner_radius=5,
-            fg_color=("#E2E8F0", "#334155"), hover_color=("#CBD5E1", "#475569"),
-            text_color=("#0F172A", "#F8FAFC"), font=("Segoe UI", 10, "bold"),
-            command=self.modal_categorias
+            cell_cat_btn, text="Gestionar", height=32, corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER,
+            border_color=T.BORDER_SUBTLE, border_width=1,
+            text_color=T.NEUTRAL_TEXT, font=T.font(10, "bold"),
+            command=self.modal_categorias,
         ).pack(fill=tk.X, pady=1)
 
         self.inputs["min_stock"].insert(0, "6")
@@ -105,35 +137,42 @@ class InventarioTab:
         self.actualizar_combos()
 
         # Imagen
-        ctk.CTkLabel(self.frame_form, text="Imagen del Producto", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W, padx=14, pady=(5, 1))
+        ctk.CTkLabel(self.frame_form, text="Imagen del Producto", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, padx=14, pady=(5, 1))
         frame_img_sel = ctk.CTkFrame(self.frame_form, fg_color="transparent")
         frame_img_sel.pack(fill=tk.X, padx=14, pady=2)
 
         self.btn_select_img = ctk.CTkButton(
-            frame_img_sel, text="Seleccionar Foto", font=("Segoe UI", 10, "bold"),
-            fg_color=("#E5E7EB", "#334155"), hover_color=("#D1D5DB", "#475569"),
-            text_color=("#1F2937", "#F8FAFC"), height=28, width=115, corner_radius=5, command=self.pos_seleccionar_imagen
+            frame_img_sel, text="Seleccionar Foto", font=T.font(10, "bold"),
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER,
+            border_color=T.BORDER_SUBTLE, border_width=1,
+            text_color=T.NEUTRAL_TEXT, height=30, width=120, corner_radius=T.RADIUS_CONTROL,
+            command=self.pos_seleccionar_imagen,
         )
         self.btn_select_img.pack(side=tk.LEFT)
 
-        self.lbl_img_path = ctk.CTkLabel(frame_img_sel, text="Sin foto", font=("Segoe UI", 10), text_color="#94A3B8", anchor=tk.W)
+        self.lbl_img_path = ctk.CTkLabel(frame_img_sel, text="Sin foto", font=T.font(10), text_color=T.TEXT_MUTED, anchor=tk.W)
         self.lbl_img_path.pack(side=tk.LEFT, padx=8, fill=tk.X, expand=True)
 
-        frame_form_img_container = ctk.CTkFrame(self.frame_form, fg_color=("#F8FAFC", "#0F172A"), border_color=("#D1D5DB", "#475569"), border_width=1, height=78, corner_radius=6)
+        frame_form_img_container = ctk.CTkFrame(self.frame_form, fg_color=T.SURFACE_SUBTLE, border_color=T.BORDER_SUBTLE, border_width=1, height=78, corner_radius=T.RADIUS_CONTROL)
         frame_form_img_container.pack(pady=4, padx=14, fill=tk.X)
         frame_form_img_container.pack_propagate(False)
-        self.lbl_img_preview = tk.Label(frame_form_img_container, text="Sin vista previa", font=("Segoe UI", 9, "italic"), bg="#F8FAFC", fg="#94A3B8", compound="center")
+        self.lbl_img_preview = tk.Label(
+            frame_form_img_container, text="Sin vista previa", font=T.font(9),
+            bg=T.resolve(T.SURFACE_SUBTLE), fg=T.resolve(T.TEXT_MUTED), compound="center",
+        )
         self.lbl_img_preview.pack(expand=True, fill=tk.BOTH)
 
         self.btn_guardar = ctk.CTkButton(
-            self.frame_form, text="Guardar Producto", font=("Segoe UI", 11, "bold"),
-            fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=38, corner_radius=9, command=self.guardar_producto
+            self.frame_form, text="Guardar Producto", font=T.font(11, "bold"),
+            fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT,
+            height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, command=self.guardar_producto,
         )
         self.btn_guardar.pack(fill=tk.X, padx=14, pady=(6, 4))
 
         self.btn_combo = ctk.CTkButton(
-            self.frame_form, text="Crear Combo / Cubeta", font=("Segoe UI", 10, "bold"),
-            fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT, height=34, corner_radius=8, command=self.modal_nuevo_combo
+            self.frame_form, text="Crear Combo / Cubeta", font=T.font(10, "bold"),
+            fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT,
+            height=38, corner_radius=T.RADIUS_CONTROL, command=self.modal_nuevo_combo,
         )
         self.btn_combo.pack(fill=tk.X, padx=14, pady=(2, 6))
 
@@ -141,67 +180,71 @@ class InventarioTab:
         frame_tools = ctk.CTkFrame(self.frame_form, fg_color="transparent")
         frame_tools.pack(fill=tk.X, padx=14, pady=(4, 10))
         self.btn_plantilla = ctk.CTkButton(
-            frame_tools, text="Plantilla Bar", font=("Segoe UI", 10, "bold"),
-            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
-            text_color=T.NEUTRAL_TEXT, height=30, corner_radius=7,
-            command=self.cargar_plantilla_bar
+            frame_tools, text="Plantilla Bar", font=T.font(10, "bold"),
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1,
+            text_color=T.NEUTRAL_TEXT, height=34, corner_radius=T.RADIUS_CONTROL,
+            command=self.cargar_plantilla_bar,
         )
         self.btn_plantilla.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 3))
 
         self.btn_import_csv = ctk.CTkButton(
-            frame_tools, text="Importar CSV", font=("Segoe UI", 10, "bold"),
-            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
-            text_color=T.NEUTRAL_TEXT, height=30, corner_radius=7,
-            command=self.importar_csv
+            frame_tools, text="Importar CSV", font=T.font(10, "bold"),
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1,
+            text_color=T.NEUTRAL_TEXT, height=34, corner_radius=T.RADIUS_CONTROL,
+            command=self.importar_csv,
         )
         self.btn_import_csv.pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(3, 0))
 
         # Panel Derecho (Tabla y Buscador)
-        self.frame_grid = ctk.CTkFrame(self.tab, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12)
+        self.frame_grid = ctk.CTkFrame(self.tab, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_PANEL)
         self.frame_grid.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(4, 10), pady=10)
 
         frame_busca = ctk.CTkFrame(self.frame_grid, fg_color="transparent")
         frame_busca.pack(fill=tk.X, padx=14, pady=(12, 8))
-        ctk.CTkLabel(frame_busca, text="Buscar:", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(side=tk.LEFT, padx=(2, 8))
+        ctk.CTkLabel(frame_busca, text="Buscar:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(side=tk.LEFT, padx=(2, 8))
 
         self.entry_buscar = ctk.CTkEntry(
-            frame_busca, font=("Segoe UI", 10), fg_color=T.SURFACE_SUBTLE,
-            text_color=T.TEXT_PRIMARY, border_color=T.BORDER_STRONG, height=34, corner_radius=8,
-            placeholder_text="Nombre, código o categoría..."
+            frame_busca, font=T.font(11), fg_color=T.SURFACE_SUBTLE,
+            text_color=T.TEXT_PRIMARY, placeholder_text_color=T.TEXT_MUTED,
+            border_color=T.BORDER_STRONG, height=38, corner_radius=T.RADIUS_CONTROL,
+            placeholder_text="Nombre, código o categoría...",
         )
         self.entry_buscar.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.entry_buscar.bind("<KeyRelease>", lambda e: self.cargar_datos(self.entry_buscar.get()))
 
-        self.btn_eliminar = ctk.CTkButton(frame_busca, text="Eliminar", font=("Segoe UI", 10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=34, width=78, corner_radius=8, command=self.eliminar_producto)
+        self.btn_eliminar = ctk.CTkButton(frame_busca, text="Eliminar", font=T.font(10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=38, width=82, corner_radius=T.RADIUS_CONTROL, command=self.eliminar_producto)
         self.btn_eliminar.pack(side=tk.RIGHT, padx=3)
 
-        self.btn_merma = ctk.CTkButton(frame_busca, text="Merma", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=34, width=68, corner_radius=8, command=self.registrar_merma)
+        self.btn_merma = ctk.CTkButton(frame_busca, text="Merma", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.NEUTRAL_TEXT, height=38, width=72, corner_radius=T.RADIUS_CONTROL, command=self.registrar_merma)
         self.btn_merma.pack(side=tk.RIGHT, padx=3)
 
-        self.btn_kardex = ctk.CTkButton(frame_busca, text="Kardex", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=34, width=74, corner_radius=8, command=self.mostrar_kardex_seleccionado)
+        self.btn_kardex = ctk.CTkButton(frame_busca, text="Kardex", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.NEUTRAL_TEXT, height=38, width=76, corner_radius=T.RADIUS_CONTROL, command=self.mostrar_kardex_seleccionado)
         self.btn_kardex.pack(side=tk.RIGHT, padx=3)
 
-        self.btn_etiqueta = ctk.CTkButton(frame_busca, text="Etiqueta", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=34, width=78, corner_radius=8, command=self.imprimir_etiqueta)
+        self.btn_etiqueta = ctk.CTkButton(frame_busca, text="Etiqueta", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.NEUTRAL_TEXT, height=38, width=82, corner_radius=T.RADIUS_CONTROL, command=self.imprimir_etiqueta)
         self.btn_etiqueta.pack(side=tk.RIGHT, padx=3)
 
         # Botones laterales de ajuste rápido
         frame_botones = ctk.CTkFrame(self.frame_grid, fg_color="transparent")
         frame_botones.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 12), pady=(0, 12))
 
-        self.btn_mas = ctk.CTkButton(frame_botones, text="+", font=("Segoe UI", 14, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, width=42, height=40, corner_radius=8, command=lambda: self.ajustar_stock(1))
+        self.btn_mas = ctk.CTkButton(frame_botones, text="+", font=T.font(15, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_STRONG, border_width=1, text_color=T.NEUTRAL_TEXT, width=44, height=44, corner_radius=T.RADIUS_CONTROL, command=lambda: self.ajustar_stock(1))
         self.btn_mas.pack(pady=4)
 
-        self.btn_menos = ctk.CTkButton(frame_botones, text="-", font=("Segoe UI", 14, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, width=42, height=40, corner_radius=8, command=lambda: self.ajustar_stock(-1))
+        self.btn_menos = ctk.CTkButton(frame_botones, text="-", font=T.font(15, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_STRONG, border_width=1, text_color=T.NEUTRAL_TEXT, width=44, height=44, corner_radius=T.RADIUS_CONTROL, command=lambda: self.ajustar_stock(-1))
         self.btn_menos.pack(pady=4)
 
-        ctk.CTkLabel(frame_botones, text="Foto:", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(pady=(12, 2))
-        frame_inv_img_container = ctk.CTkFrame(frame_botones, fg_color=("#FFFFFF", "#1E293B"), border_color=("#D1D5DB", "#475569"), border_width=1, width=110, height=110, corner_radius=6)
+        ctk.CTkLabel(frame_botones, text="Foto:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(pady=(12, 2))
+        frame_inv_img_container = ctk.CTkFrame(frame_botones, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, width=110, height=110, corner_radius=T.RADIUS_CONTROL)
         frame_inv_img_container.pack(pady=2)
         frame_inv_img_container.pack_propagate(False)
-        self.lbl_inv_foto_preview = tk.Label(frame_inv_img_container, text="Sin foto", font=("Segoe UI", 9, "italic"), bg="#FFFFFF", fg="#94A3B8", compound="center")
+        self.lbl_inv_foto_preview = tk.Label(
+            frame_inv_img_container, text="Sin foto", font=T.font(9),
+            bg=T.resolve(T.SURFACE_BG), fg=T.resolve(T.TEXT_MUTED), compound="center",
+        )
         self.lbl_inv_foto_preview.pack(expand=True, fill=tk.BOTH)
 
-        # Tabla
+        # Tabla de alta densidad con alineación numérica a la derecha
         frame_tabla = ctk.CTkFrame(self.frame_grid, fg_color="transparent")
         frame_tabla.pack(fill=tk.BOTH, expand=True, side=tk.LEFT, padx=(14, 0), pady=(0, 14))
 
@@ -210,20 +253,20 @@ class InventarioTab:
         self.tabla = ttk.Treeview(frame_tabla, columns=self.columnas_todas, show="headings")
 
         headers = [
-            ("ID", 35), ("Ref", 80), ("Nombre", 175), ("Categoría", 100),
-            ("Costo", 68), ("Venta", 68), ("Margen %", 68), ("Stock", 55), ("Mín", 45), ("Unidad", 65)
+            ("ID", 38, tk.CENTER), ("Ref", 84, tk.W), ("Nombre", 175, tk.W), ("Categoría", 96, tk.W),
+            ("Costo", 74, tk.E), ("Venta", 74, tk.E), ("Margen %", 68, tk.E),
+            ("Stock", 66, tk.E), ("Mín", 48, tk.E), ("Unidad", 68, tk.W),
         ]
-        for col, (texto, ancho) in zip(self.columnas_todas, headers):
+        for col, (texto, ancho, aln) in zip(self.columnas_todas, headers):
             self.tabla.heading(col, text=texto)
-            self.tabla.column(col, width=ancho, anchor=tk.CENTER if col not in ["nombre"] else tk.W)
+            self.tabla.column(col, width=ancho, anchor=aln)
 
         scroll_y = ttk.Scrollbar(frame_tabla, orient=tk.VERTICAL, command=self.tabla.yview)
         self.tabla.configure(yscrollcommand=scroll_y.set)
         self.tabla.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
 
-        self.tabla.tag_configure("alerta", background="#FEF2F2", foreground="#991B1B")
-        self.tabla.tag_configure("combo", background="#ECFDF5", foreground="#065F46")
+        aplicar_tags_treeview(self.tabla)
 
         self.tabla.bind("<<TreeviewSelect>>", self.inv_on_producto_select)
         self.tabla.bind("<Double-1>", self.inv_on_double_click)
@@ -244,7 +287,7 @@ class InventarioTab:
 
         if es_admin:
             if not self.frame_form.winfo_ismapped():
-                self.frame_form.pack(side=tk.LEFT, fill=tk.Y, padx=15, pady=15, before=self.frame_grid)
+                self.frame_form.pack(side=tk.LEFT, fill=tk.Y, padx=(10, 8), pady=10, before=self.frame_grid)
         else:
             self.frame_form.pack_forget()
 
@@ -266,24 +309,25 @@ class InventarioTab:
     def modal_categorias(self):
         if not self._es_admin():
             return
-        win = ctk.CTkToplevel(self.app.root)
-        win.title("Gestionar Categorías")
-        win.geometry("420x440")
-        win.configure(fg_color=("#F8FAFC", "#0F172A"))
-        win.grab_set()
+        win = crear_dialogo(self.app.root, "Gestionar Categorías", width=430, height=460)
 
-        ctk.CTkLabel(win, text="📂 CATEGORÍAS DE PRODUCTOS", font=("Segoe UI", 13, "bold"), text_color=("#0F172A", "#F8FAFC")).pack(pady=(14, 8))
+        ctk.CTkLabel(win, text="CATEGORÍAS DE PRODUCTOS", font=T.font(13, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=(14, 8))
 
         frame_add = ctk.CTkFrame(win, fg_color="transparent")
         frame_add.pack(fill=tk.X, padx=18, pady=4)
-        ent_nom = ctk.CTkEntry(frame_add, placeholder_text="Ej: Cervezas, Cocteles, Picadas...", height=34)
+        ent_nom = ctk.CTkEntry(
+            frame_add, placeholder_text="Ej: Cervezas, Cocteles, Picadas...", placeholder_text_color=T.TEXT_MUTED,
+            fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY,
+            height=38, corner_radius=T.RADIUS_CONTROL, font=T.font(11),
+        )
         ent_nom.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
+        ent_nom.focus_set()
 
         tbl = ttk.Treeview(win, columns=("id", "nombre"), show="headings", height=11)
         tbl.heading("id", text="ID")
         tbl.heading("nombre", text="Categoría")
-        tbl.column("id", width=45, anchor=tk.CENTER)
-        tbl.column("nombre", width=280, anchor=tk.W)
+        tbl.column("id", width=48, anchor=tk.CENTER)
+        tbl.column("nombre", width=290, anchor=tk.W)
 
         def recargar():
             for it in tbl.get_children():
@@ -313,11 +357,11 @@ class InventarioTab:
             database.eliminar_categoria(cid)
             recargar()
 
-        ctk.CTkButton(frame_add, text="+ Agregar", width=90, height=34, corner_radius=8, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=("Segoe UI", 10, "bold"), command=agregar).pack(side=tk.RIGHT)
+        ctk.CTkButton(frame_add, text="+ Agregar", width=96, height=38, corner_radius=T.RADIUS_CONTROL, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=T.font(10, "bold"), command=agregar).pack(side=tk.RIGHT)
         ent_nom.bind("<Return>", lambda e: agregar())
 
         tbl.pack(fill=tk.BOTH, expand=True, padx=18, pady=10)
-        ctk.CTkButton(win, text="Eliminar Seleccionada", fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=34, corner_radius=8, font=("Segoe UI", 10, "bold"), command=eliminar).pack(fill=tk.X, padx=18, pady=(0, 14))
+        ctk.CTkButton(win, text="Eliminar Seleccionada", fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=38, corner_radius=T.RADIUS_CONTROL, font=T.font(10, "bold"), command=eliminar).pack(fill=tk.X, padx=18, pady=(0, 14))
         recargar()
 
     def cargar_plantilla_bar(self):
@@ -360,7 +404,7 @@ class InventarioTab:
         if ruta:
             self.app.imagen_ruta_form = ruta
             nombre_archivo = os.path.basename(ruta)
-            self.lbl_img_path.configure(text=nombre_archivo, text_color=("#0F172A", "#F8FAFC"))
+            self.lbl_img_path.configure(text=nombre_archivo, text_color=T.TEXT_PRIMARY)
             self.app.actualizar_vista_previa_label(self.lbl_img_preview, ruta, (260, 72))
 
     def inv_on_producto_select(self, event):
@@ -396,24 +440,21 @@ class InventarioTab:
             messagebox.showerror("Error", "No se encontró el producto en la base de datos.")
             return
 
-        win = ctk.CTkToplevel(self.app.root)
-        win.title(f"Editar Producto: {producto[2]}")
-        win.geometry("500x560")
-        win.configure(fg_color=("#F8FAFC", "#0F172A"))
-        win.grab_set()
-        win.update_idletasks()
-        win.geometry(f"+{(win.winfo_screenwidth() // 2) - 250}+{(win.winfo_screenheight() // 2) - 280}")
+        win = crear_dialogo(self.app.root, f"Editar Producto: {producto[2]}", width=510, height=580)
 
         frame = ctk.CTkScrollableFrame(win, fg_color="transparent")
         frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=16)
 
-        ctk.CTkLabel(frame, text="✏️ Editar Producto", font=("Segoe UI", 15, "bold"), text_color=("#0F172A", "#F8FAFC")).pack(pady=(0, 12))
+        ctk.CTkLabel(frame, text="Editar Producto", font=T.font(15, "bold"), text_color=T.TEXT_PRIMARY).pack(anchor=tk.W, pady=(0, 10))
 
         inputs = {}
 
         def add_entry(label_text, default_val):
-            ctk.CTkLabel(frame, text=label_text, font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W, pady=(5, 0))
-            entry = ctk.CTkEntry(frame, font=("Segoe UI", 10), height=30, corner_radius=6)
+            ctk.CTkLabel(frame, text=label_text, font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, pady=(5, 1))
+            entry = ctk.CTkEntry(
+                frame, font=T.font(10), height=34, corner_radius=T.RADIUS_CONTROL,
+                fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY,
+            )
             entry.pack(fill=tk.X, pady=(0, 5))
             entry.insert(0, str(default_val) if default_val is not None else "")
             return entry
@@ -421,14 +462,14 @@ class InventarioTab:
         inputs["codigo"] = add_entry("Referencia / Código de Barras", producto[1])
         inputs["nombre"] = add_entry("Nombre del Producto *", producto[2])
 
-        ctk.CTkLabel(frame, text="Categoría", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W, pady=(5, 0))
-        combo_cat = ctk.CTkComboBox(frame, values=self.inputs["categoria"].cget("values"), font=("Segoe UI", 10), height=30, corner_radius=6)
+        ctk.CTkLabel(frame, text="Categoría", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, pady=(5, 1))
+        combo_cat = self._combo_estilo(frame, values=self.inputs["categoria"].cget("values"), height=34, state="normal")
         combo_cat.pack(fill=tk.X, pady=(0, 5))
         combo_cat.set(producto[3] if producto[3] else "General")
         inputs["categoria"] = combo_cat
 
-        ctk.CTkLabel(frame, text="Proveedor", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W, pady=(5, 0))
-        combo_prov = ctk.CTkComboBox(frame, values=self.inputs["proveedor_id"].cget("values"), font=("Segoe UI", 10), height=30, corner_radius=6)
+        ctk.CTkLabel(frame, text="Proveedor", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, pady=(5, 1))
+        combo_prov = self._combo_estilo(frame, values=self.inputs["proveedor_id"].cget("values"), height=34, state="readonly")
         combo_prov.pack(fill=tk.X, pady=(0, 5))
         prov_val = "Seleccionar..."
         if producto[10]:
@@ -441,45 +482,59 @@ class InventarioTab:
 
         frame_precios = ctk.CTkFrame(frame, fg_color="transparent")
         frame_precios.pack(fill=tk.X, pady=5)
-        f1 = ctk.CTkFrame(frame_precios, fg_color="transparent"); f1.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
-        ctk.CTkLabel(f1, text="Costo ($)", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W)
-        inputs["costo"] = ctk.CTkEntry(f1, font=("Segoe UI", 10), height=30, corner_radius=6)
-        inputs["costo"].pack(fill=tk.X); inputs["costo"].insert(0, str(producto[4]))
+        f1 = ctk.CTkFrame(frame_precios, fg_color="transparent")
+        f1.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
+        ctk.CTkLabel(f1, text="Costo ($)", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W)
+        inputs["costo"] = ctk.CTkEntry(f1, font=T.font(10), height=34, corner_radius=T.RADIUS_CONTROL, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
+        inputs["costo"].pack(fill=tk.X)
+        inputs["costo"].insert(0, str(producto[4]))
 
-        f2 = ctk.CTkFrame(frame_precios, fg_color="transparent"); f2.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
-        ctk.CTkLabel(f2, text="Venta ($) *", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W)
-        inputs["venta"] = ctk.CTkEntry(f2, font=("Segoe UI", 10), height=30, corner_radius=6)
-        inputs["venta"].pack(fill=tk.X); inputs["venta"].insert(0, str(producto[5]))
+        f2 = ctk.CTkFrame(frame_precios, fg_color="transparent")
+        f2.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
+        ctk.CTkLabel(f2, text="Venta ($) *", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W)
+        inputs["venta"] = ctk.CTkEntry(f2, font=T.font(10), height=34, corner_radius=T.RADIUS_CONTROL, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
+        inputs["venta"].pack(fill=tk.X)
+        inputs["venta"].insert(0, str(producto[5]))
 
         frame_stock = ctk.CTkFrame(frame, fg_color="transparent")
         frame_stock.pack(fill=tk.X, pady=5)
-        f3 = ctk.CTkFrame(frame_stock, fg_color="transparent"); f3.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
-        ctk.CTkLabel(f3, text="Stock Actual", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W)
-        inputs["stock"] = ctk.CTkEntry(f3, font=("Segoe UI", 10), height=30, corner_radius=6)
-        inputs["stock"].pack(fill=tk.X); inputs["stock"].insert(0, str(producto[6]))
+        f3 = ctk.CTkFrame(frame_stock, fg_color="transparent")
+        f3.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
+        ctk.CTkLabel(f3, text="Stock Actual", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W)
+        inputs["stock"] = ctk.CTkEntry(f3, font=T.font(10), height=34, corner_radius=T.RADIUS_CONTROL, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
+        inputs["stock"].pack(fill=tk.X)
+        inputs["stock"].insert(0, str(producto[6]))
 
-        f4 = ctk.CTkFrame(frame_stock, fg_color="transparent"); f4.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
-        ctk.CTkLabel(f4, text="Stock Mín.", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W)
-        inputs["min_stock"] = ctk.CTkEntry(f4, font=("Segoe UI", 10), height=30, corner_radius=6)
-        inputs["min_stock"].pack(fill=tk.X); inputs["min_stock"].insert(0, str(producto[7]))
+        f4 = ctk.CTkFrame(frame_stock, fg_color="transparent")
+        f4.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
+        ctk.CTkLabel(f4, text="Stock Mín.", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W)
+        inputs["min_stock"] = ctk.CTkEntry(f4, font=T.font(10), height=34, corner_radius=T.RADIUS_CONTROL, fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY)
+        inputs["min_stock"].pack(fill=tk.X)
+        inputs["min_stock"].insert(0, str(producto[7]))
 
-        ctk.CTkLabel(frame, text="Presentación / Unidad", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W, pady=(5, 0))
-        combo_uni = ctk.CTkComboBox(frame, values=UNIDADES_BAR, font=("Segoe UI", 10), height=30, corner_radius=6)
+        ctk.CTkLabel(frame, text="Presentación / Unidad", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, pady=(5, 1))
+        combo_uni = self._combo_estilo(frame, values=UNIDADES_BAR, height=34, state="readonly")
         combo_uni.pack(fill=tk.X, pady=(0, 5))
         combo_uni.set(producto[9] if producto[9] else "Unidad")
         inputs["unidad"] = combo_uni
 
         self.ruta_img_edit = None
+
         def seleccionar_img_edit():
             ruta = filedialog.askopenfilename(title="Seleccionar Imagen", filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp *.gif")], parent=win)
             if ruta:
                 self.ruta_img_edit = ruta
-                lbl_img_status.configure(text=os.path.basename(ruta), text_color="#10B981")
+                lbl_img_status.configure(text=os.path.basename(ruta), text_color=T.SUCCESS_TEXT)
 
         frame_img = ctk.CTkFrame(frame, fg_color="transparent")
         frame_img.pack(fill=tk.X, pady=(10, 14))
-        ctk.CTkButton(frame_img, text="🖼️ Cambiar Imagen", command=seleccionar_img_edit, fg_color=("#E2E8F0", "#334155"), text_color=("#0F172A", "#F8FAFC")).pack(side=tk.LEFT)
-        lbl_img_status = ctk.CTkLabel(frame_img, text="Mantener actual", font=("Segoe UI", 10), text_color="#94A3B8")
+        ctk.CTkButton(
+            frame_img, text="Cambiar Imagen", command=seleccionar_img_edit,
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER,
+            border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.NEUTRAL_TEXT,
+            height=34, corner_radius=T.RADIUS_CONTROL, font=T.font(10, "bold"),
+        ).pack(side=tk.LEFT)
+        lbl_img_status = ctk.CTkLabel(frame_img, text="Mantener actual", font=T.font(10), text_color=T.TEXT_MUTED)
         lbl_img_status.pack(side=tk.LEFT, padx=10)
 
         def guardar_cambios():
@@ -526,10 +581,11 @@ class InventarioTab:
             else:
                 messagebox.showerror("Error", msg, parent=win)
 
-        ctk.CTkButton(frame, text="Guardar Cambios", font=("Segoe UI", 11, "bold"), fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=38, corner_radius=9, command=guardar_cambios).pack(fill=tk.X, pady=8)
+        ctk.CTkButton(frame, text="Guardar Cambios", font=T.font(11, "bold"), fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, command=guardar_cambios).pack(fill=tk.X, pady=8)
 
     def cargar_datos(self, filtro=""):
         self.actualizar_combos()
+        aplicar_tags_treeview(self.tabla)
         for item in self.tabla.get_children():
             self.tabla.delete(item)
 
@@ -538,8 +594,8 @@ class InventarioTab:
             # p = (id, codigo, nombre, categoria, costo, venta, stock, min_stock, margen, unidad, es_combo)
             es_combo = p[10] if len(p) > 10 else 0
             margen_str = f"{p[8]:.1f}%" if p[8] else "0.0%"
-            costo_f = f"${p[4]:,.0f}"
-            venta_f = f"${p[5]:,.0f}"
+            costo_f = T.fmt_cop(p[4])
+            venta_f = T.fmt_cop(p[5])
             stock_mostrar = f"Combo ({database.obtener_stock_disponible_producto(p[0])})" if es_combo else p[6]
             valores = (p[0], p[1] or "---", p[2], p[3] or "", costo_f, venta_f, margen_str, stock_mostrar, p[7], p[9] or "Unidad")
             if es_combo:
@@ -604,7 +660,7 @@ class InventarioTab:
                     entry.set("Seleccionar...")
             self.inputs["min_stock"].insert(0, "6")
             self.app.imagen_ruta_form = ""
-            self.lbl_img_path.configure(text="Sin foto", text_color="#94A3B8")
+            self.lbl_img_path.configure(text="Sin foto", text_color=T.TEXT_MUTED)
             self.lbl_img_preview.config(image="", text="Sin vista previa")
             self.lbl_img_preview.image = None
             self.inputs["codigo"].focus()
@@ -674,38 +730,41 @@ class InventarioTab:
         """Crea combos/cubetas con cantidades personalizadas por producto y cálculo de costo real."""
         if not self._es_admin():
             return
-        win = ctk.CTkToplevel(self.app.root)
-        win.title("Nuevo Combo / Cubeta / Promoción")
-        win.geometry("560x580")
-        win.configure(fg_color=("#F8FAFC", "#0F172A"))
-        win.grab_set()
-        win.update_idletasks()
-        win.geometry(f"+{(win.winfo_screenwidth() // 2) - 280}+{max(20, (win.winfo_screenheight() // 2) - 290)}")
+        win = crear_dialogo(self.app.root, "Nuevo Combo / Cubeta / Promoción", width=570, height=590)
 
-        ctk.CTkLabel(win, text="📦 CREAR COMBO / CUBETA / PROMOCIÓN", font=("Segoe UI", 14, "bold"), text_color=("#0F172A", "#F8FAFC")).pack(pady=(14, 4))
+        ctk.CTkLabel(win, text="CREAR COMBO / CUBETA / PROMOCIÓN", font=T.font(14, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=(14, 4))
         ctk.CTkLabel(
             win,
             text="Ej: 'Cubeta x6 Poker' (6 unidades) o 'Botella Aguardiente + 2 Sodas + Hielo'.\nAl venderlo se descontará automáticamente el stock exacto de cada producto.",
-            font=("Segoe UI", 10), text_color=("#64748B", "#94A3B8"), justify=tk.CENTER
+            font=T.font(10), text_color=T.TEXT_MUTED, justify=tk.CENTER,
         ).pack(pady=(0, 10))
 
         frame_top = ctk.CTkFrame(win, fg_color="transparent")
         frame_top.pack(fill=tk.X, padx=22)
 
-        ctk.CTkLabel(frame_top, text="Nombre del Combo *:", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).grid(row=0, column=0, sticky="w", pady=4)
-        entry_nombre = ctk.CTkEntry(frame_top, width=280, placeholder_text="Ej: Cubeta x6 Águila Light")
+        ctk.CTkLabel(frame_top, text="Nombre del Combo *:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=0, column=0, sticky="w", pady=4)
+        entry_nombre = ctk.CTkEntry(
+            frame_top, width=290, height=34, corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY,
+            placeholder_text="Ej: Cubeta x6 Águila Light", placeholder_text_color=T.TEXT_MUTED, font=T.font(10),
+        )
         entry_nombre.grid(row=0, column=1, sticky="ew", padx=10, pady=4)
+        entry_nombre.focus_set()
 
-        ctk.CTkLabel(frame_top, text="Precio de Venta ($) *:", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).grid(row=1, column=0, sticky="w", pady=4)
-        entry_precio = ctk.CTkEntry(frame_top, width=280, placeholder_text="Ej: 28000")
+        ctk.CTkLabel(frame_top, text="Precio de Venta ($) *:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).grid(row=1, column=0, sticky="w", pady=4)
+        entry_precio = ctk.CTkEntry(
+            frame_top, width=290, height=34, corner_radius=T.RADIUS_CONTROL,
+            fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY,
+            placeholder_text="Ej: 28000", placeholder_text_color=T.TEXT_MUTED, font=T.font(10),
+        )
         entry_precio.grid(row=1, column=1, sticky="ew", padx=10, pady=4)
 
-        lbl_costo_auto = ctk.CTkLabel(win, text="Costo estimado de componentes: $0  |  Utilidad: $0", font=("Segoe UI", 10, "bold"), text_color="#10B981")
+        lbl_costo_auto = ctk.CTkLabel(win, text="Costo estimado de componentes: $0  |  Utilidad: $0", font=T.font(10, "bold"), text_color=T.SUCCESS_TEXT)
         lbl_costo_auto.pack(pady=(8, 4))
 
-        ctk.CTkLabel(win, text="Selecciona productos y su cantidad dentro del combo:", font=("Segoe UI", 11, "bold"), text_color=("#0F172A", "#F8FAFC")).pack(anchor=tk.W, padx=22, pady=(4, 4))
+        ctk.CTkLabel(win, text="Selecciona productos y su cantidad dentro del combo:", font=T.font(11, "bold"), text_color=T.TEXT_PRIMARY).pack(anchor=tk.W, padx=22, pady=(4, 4))
 
-        frame_prods = ctk.CTkScrollableFrame(win, height=260, fg_color=("#FFFFFF", "#1E293B"))
+        frame_prods = ctk.CTkScrollableFrame(win, height=260, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_CONTROL)
         frame_prods.pack(fill=tk.BOTH, expand=True, padx=22, pady=4)
 
         productos = database.obtener_productos("")
@@ -725,8 +784,8 @@ class InventarioTab:
             except ValueError:
                 p_venta = 0.0
             util = p_venta - costo_sum
-            col = "#10B981" if util >= 0 else "#EF4444"
-            lbl_costo_auto.configure(text=f"Costo real componentes: ${costo_sum:,.0f}  |  Utilidad combo: ${util:,.0f}", text_color=col)
+            col = T.SUCCESS_TEXT if util >= 0 else T.DANGER_TEXT
+            lbl_costo_auto.configure(text=f"Costo real componentes: {T.fmt_cop(costo_sum)}  |  Utilidad combo: {T.fmt_cop(util)}", text_color=col)
 
         entry_precio.bind("<KeyRelease>", recalcular_costo)
 
@@ -738,14 +797,15 @@ class InventarioTab:
             fila.pack(fill=tk.X, pady=2)
             var = tk.IntVar(value=0)
             chk = ctk.CTkCheckBox(
-                fila, text=f"{p[2]} (Venta: ${p[5]:,.0f} | Stock: {p[6]})",
-                variable=var, font=("Segoe UI", 10), text_color=("#0F172A", "#F8FAFC"),
-                command=recalcular_costo
+                fila, text=f"{p[2]} (Venta: {T.fmt_cop(p[5])} | Stock: {p[6]})",
+                variable=var, font=T.font(10), text_color=T.TEXT_PRIMARY,
+                fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, checkmark_color=T.PRIMARY_TEXT,
+                border_color=T.BORDER_STRONG, command=recalcular_costo,
             )
             chk.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-            ctk.CTkLabel(fila, text="Cant:", font=("Segoe UI", 9, "bold"), text_color=("#64748B", "#94A3B8")).pack(side=tk.LEFT, padx=(4, 2))
-            ent_q = ctk.CTkEntry(fila, width=48, height=26, justify="center")
+            ctk.CTkLabel(fila, text="Cant:", font=T.font(9, "bold"), text_color=T.TEXT_MUTED).pack(side=tk.LEFT, padx=(4, 2))
+            ent_q = ctk.CTkEntry(fila, width=50, height=28, justify="center", fg_color=T.SURFACE_SUBTLE, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY, font=T.font(10))
             ent_q.insert(0, "1")
             ent_q.pack(side=tk.RIGHT, padx=4)
             ent_q.bind("<KeyRelease>", recalcular_costo)
@@ -788,7 +848,7 @@ class InventarioTab:
             else:
                 messagebox.showerror("Error", msg, parent=win)
 
-        ctk.CTkButton(win, text="Crear Combo", height=40, corner_radius=9, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=("Segoe UI", 11, "bold"), command=guardar_combo).pack(fill=tk.X, padx=22, pady=14)
+        ctk.CTkButton(win, text="Crear Combo", height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=T.font(11, "bold"), command=guardar_combo).pack(fill=tk.X, padx=22, pady=14)
 
     def imprimir_etiqueta(self):
         seleccion = self.tabla.selection()
@@ -815,8 +875,8 @@ class InventarioTab:
     <title>Etiqueta - {nombre}</title>
     <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
     <style>
-        body {{ font-family: 'Segoe UI', Arial, sans-serif; text-align: center; margin: 0; padding: 10px; background: #fff; }}
-        .label-container {{ display: inline-block; border: 1px dashed #ccc; padding: 15px; border-radius: 8px; width: 50mm; height: auto; }}
+        body {{ font-family: 'Inter', 'Segoe UI', Arial, sans-serif; text-align: center; margin: 0; padding: 10px; background: white; }}
+        .label-container {{ display: inline-block; border: 1px dashed silver; padding: 15px; border-radius: 8px; width: 50mm; height: auto; }}
         .nombre {{ font-size: 14px; font-weight: bold; margin-bottom: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }}
         .precio {{ font-size: 18px; font-weight: bold; margin-top: 5px; }}
         svg {{ max-width: 100%; height: auto; }}
@@ -859,74 +919,60 @@ class KardexDialog(ctk.CTkToplevel):
         self.producto_codigo = producto_codigo
 
         self.title(f"Kardex: {self.producto_nombre} ({self.producto_codigo})")
+        self.configure(fg_color=T.CANVAS_BG)
+        aplicar_icono_ventana(self)
+        self.transient(parent)
         self.grab_set()
+        self.bind("<Escape>", lambda _e: self.destroy())
 
         width, height = 1000, 600
         self.update_idletasks()
-        x = (self.winfo_screenwidth() // 2) - (width // 2)
-        y = (self.winfo_screenheight() // 2) - (height // 2)
+        x = max(0, (self.winfo_screenwidth() // 2) - (width // 2))
+        y = max(12, (self.winfo_screenheight() // 2) - (height // 2))
         self.geometry(f'{width}x{height}+{x}+{y}')
         self.minsize(800, 450)
 
-        self._configurar_estilo_kardex()
+        aplicar_estilos_treeview_global()
         self.crear_interfaz()
         self.cargar_datos()
 
-    def _configurar_estilo_kardex(self):
-        style = ttk.Style()
-        is_dark = ctk.get_appearance_mode() == "Dark"
-        if is_dark:
-            bg, fg, heading_bg, heading_fg, sel_bg, sel_fg = "#1E293B", "#F1F5F9", "#0F172A", "#E2E8F0", "#475569", "#FFFFFF"
-        else:
-            bg, fg, heading_bg, heading_fg, sel_bg, sel_fg = "#FFFFFF", "#1E293B", "#F1F5F9", "#334155", "#E0E7FF", "#312E81"
-
-        style.configure("Kardex.Treeview", background=bg, foreground=fg, fieldbackground=bg, font=("Segoe UI", 10), rowheight=30)
-        style.configure("Kardex.Treeview.Heading", background=heading_bg, foreground=heading_fg, font=("Segoe UI", 10, "bold"))
-        style.map("Kardex.Treeview", background=[('selected', sel_bg)], foreground=[('selected', sel_fg)])
-
     def crear_interfaz(self):
-        is_dark = ctk.get_appearance_mode() == "Dark"
-        frame_header = ctk.CTkFrame(self, fg_color=("#EEF2FF", "#1E293B"), corner_radius=10)
+        frame_header = ctk.CTkFrame(self, fg_color=BRAND_DARK, corner_radius=T.RADIUS_PANEL)
         frame_header.pack(fill=tk.X, padx=16, pady=(16, 8))
 
-        ctk.CTkLabel(frame_header, text="📊  KARDEX DE MOVIMIENTOS", font=("Segoe UI", 18, "bold"), text_color=rc(("#1E293B", "#F8FAFC"))).pack(anchor=tk.W, padx=16, pady=(12, 2))
-        ctk.CTkLabel(frame_header, text=f"Producto: {self.producto_nombre}   |   Código: {self.producto_codigo}", font=("Segoe UI", 12), text_color=rc(("#475569", "#94A3B8"))).pack(anchor=tk.W, padx=16, pady=(0, 12))
+        ctk.CTkLabel(frame_header, text="KARDEX DE MOVIMIENTOS", font=T.font(16, "bold"), text_color=BRAND_GOLD_LIGHT).pack(anchor=tk.W, padx=16, pady=(12, 2))
+        ctk.CTkLabel(frame_header, text=f"Producto: {self.producto_nombre}   |   Código: {self.producto_codigo}", font=T.font(11), text_color=T.SIDEBAR_MUTED).pack(anchor=tk.W, padx=16, pady=(0, 12))
 
         self.frame_stats = ctk.CTkFrame(self, fg_color="transparent", height=36)
         self.frame_stats.pack(fill=tk.X, padx=16, pady=(0, 6))
-        self.lbl_total_movs = ctk.CTkLabel(self.frame_stats, text="", font=("Segoe UI", 10, "bold"), text_color=rc(("#475569", "#94A3B8")))
+        self.lbl_total_movs = ctk.CTkLabel(self.frame_stats, text="", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY)
         self.lbl_total_movs.pack(side=tk.LEFT, padx=(4, 16))
-        self.lbl_entradas = ctk.CTkLabel(self.frame_stats, text="", font=("Segoe UI", 10, "bold"), text_color="#16A34A")
+        self.lbl_entradas = ctk.CTkLabel(self.frame_stats, text="", font=T.font(10, "bold"), text_color=T.SUCCESS_TEXT)
         self.lbl_entradas.pack(side=tk.LEFT, padx=(0, 16))
-        self.lbl_salidas = ctk.CTkLabel(self.frame_stats, text="", font=("Segoe UI", 10, "bold"), text_color="#DC2626")
+        self.lbl_salidas = ctk.CTkLabel(self.frame_stats, text="", font=T.font(10, "bold"), text_color=T.DANGER_TEXT)
         self.lbl_salidas.pack(side=tk.LEFT, padx=(0, 16))
 
-        frame_tabla = ctk.CTkFrame(self, fg_color="transparent")
+        frame_tabla = ctk.CTkFrame(self, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_PANEL)
         frame_tabla.pack(fill=tk.BOTH, expand=True, padx=16, pady=(0, 16))
 
         columnas = ("fecha", "tipo", "cantidad", "stock_anterior", "stock_nuevo", "motivo", "usuario")
-        self.tabla = ttk.Treeview(frame_tabla, columns=columnas, show="headings", style="Kardex.Treeview")
+        self.tabla = ttk.Treeview(frame_tabla, columns=columnas, show="headings")
         headers = [
-            ("Fecha / Hora", 160), ("Tipo", 90), ("Cantidad", 85),
-            ("Stock Ant.", 90), ("Stock Nuevo", 95), ("Detalle / Motivo", 300), ("Usuario", 100)
+            ("Fecha / Hora", 160, tk.W), ("Tipo", 90, tk.CENTER), ("Cantidad", 85, tk.E),
+            ("Stock Ant.", 90, tk.E), ("Stock Nuevo", 95, tk.E), ("Detalle / Motivo", 300, tk.W), ("Usuario", 100, tk.W),
         ]
-        for col, (texto, ancho) in zip(columnas, headers):
+        for col, (texto, ancho, aln) in zip(columnas, headers):
             self.tabla.heading(col, text=texto)
-            self.tabla.column(col, width=ancho, minwidth=50, anchor=tk.CENTER if col in ["tipo", "cantidad", "stock_anterior", "stock_nuevo", "usuario"] else tk.W)
+            self.tabla.column(col, width=ancho, minwidth=50, anchor=aln)
 
-        self.tabla.pack(fill=tk.BOTH, expand=True, side=tk.LEFT)
+        self.tabla.pack(fill=tk.BOTH, expand=True, side=tk.LEFT, padx=(10, 0), pady=10)
         scrollbar = ttk.Scrollbar(frame_tabla, orient=tk.VERTICAL, command=self.tabla.yview)
         self.tabla.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 10), pady=10)
 
-        if is_dark:
-            self.tabla.tag_configure("entrada", background="#064E3B", foreground="#6EE7B7")
-            self.tabla.tag_configure("salida", background="#4C0519", foreground="#FCA5A5")
-            self.tabla.tag_configure("ajuste", background="#0C4A6E", foreground="#7DD3FC")
-        else:
-            self.tabla.tag_configure("entrada", background="#F0FDF4", foreground="#166534")
-            self.tabla.tag_configure("salida", background="#FEF2F2", foreground="#991B1B")
-            self.tabla.tag_configure("ajuste", background="#EFF6FF", foreground="#1E40AF")
+        self.tabla.tag_configure("entrada", background=T.resolve(T.SUCCESS_SOFT_BG), foreground=T.resolve(T.SUCCESS_TEXT))
+        self.tabla.tag_configure("salida", background=T.resolve(T.DANGER_SOFT_BG), foreground=T.resolve(T.DANGER_TEXT))
+        self.tabla.tag_configure("ajuste", background=T.resolve(T.INFO_SOFT_BG), foreground=T.resolve(T.INFO_TEXT))
 
     def cargar_datos(self):
         for item in self.tabla.get_children():

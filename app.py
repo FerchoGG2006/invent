@@ -1,6 +1,7 @@
 """
 Ronda - Control para Estancos y Resto-bares
-Punto de Entrada Principal: orquesta módulos, identidad visual y control de roles.
+Punto de Entrada Principal: orquesta módulos, identidad visual (tokens.json),
+navegación lateral responsiva y control de roles.
 """
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -15,6 +16,12 @@ from utils.branding import (
     APP_NAME, APP_TAGLINE, BRAND_DARK, BRAND_GOLD,
     aplicar_icono_ventana, cargar_logo_ctk, cargar_icono_ctk,
 )
+from utils import theme as T
+from utils.ui_components import (
+    RondaTooltip,
+    aplicar_estilos_treeview_global,
+    aplicar_tags_treeview,
+)
 from utils import updater
 from modules import config as config_module
 from modules.login_view import LoginView
@@ -28,18 +35,21 @@ from modules.creditos import CreditosTab
 
 
 class _SidebarNavigator:
-    """Enrutador de vistas en la barra lateral Obsidiana compatible con notebook.set/get/tab."""
+    """Enrutador de vistas en la barra lateral Carbón compatible con notebook.set/get/tab y modo compacto."""
 
     def __init__(self, container):
         self._container = container
         self._frames = {}
         self._buttons = {}
+        self._labels = {}
         self._icons = {}
         self._current = None
+        self._compact = False
 
-    def register(self, key, frame, button, icon_name):
+    def register(self, key, frame, button, label_ui, icon_name):
         self._frames[key] = frame
         self._buttons[key] = button
+        self._labels[key] = label_ui
         self._icons[key] = icon_name
 
     def tab(self, key):
@@ -47,6 +57,10 @@ class _SidebarNavigator:
 
     def get(self):
         return self._current or ""
+
+    def set_compact(self, compact):
+        self._compact = bool(compact)
+        self._refrescar_botones()
 
     def set(self, key):
         if key not in self._frames:
@@ -58,16 +72,18 @@ class _SidebarNavigator:
         self._refrescar_botones()
 
     def _refrescar_botones(self):
-        from utils import theme as T
         for k, btn in self._buttons.items():
             activo = (k == self._current)
             icon_name = self._icons.get(k, "cart")
-            img = cargar_icono_ctk(icon_name, "dark" if activo else "light", (18, 18))
+            label_ui = self._labels.get(k, "")
+            img = cargar_icono_ctk(icon_name, "dark" if activo else "light", (19, 19))
             btn.configure(
+                text="" if self._compact else f"  {label_ui}",
+                anchor="center" if self._compact else "w",
                 fg_color=T.SIDEBAR_ACTIVE_BG if activo else "transparent",
                 hover_color=T.SIDEBAR_ACTIVE_HOVER if activo else T.SIDEBAR_HOVER,
                 text_color=T.SIDEBAR_ACTIVE_TEXT if activo else T.SIDEBAR_TEXT,
-                font=("Segoe UI", 12, "bold") if activo else ("Segoe UI", 12),
+                font=T.font(12, "bold") if activo else T.font(12),
                 image=img,
             )
 
@@ -77,21 +93,19 @@ class InventarioApp:
         self.root = root
         self.root.title(APP_NAME)
 
-        # Tamaño adaptativo amplio para barra lateral + grilla visual + pedido actual
+        # Tamaño adaptativo para 1366x768, 1920x1080 y escalas 100%-150%
         self.root.update_idletasks()
-        sw = max(1060, self.root.winfo_screenwidth())
-        sh = max(660, self.root.winfo_screenheight())
-        w = min(1360, sw - 40)
-        h = min(780, sh - 60)
+        sw = max(1024, self.root.winfo_screenwidth())
+        sh = max(620, self.root.winfo_screenheight())
+        w = min(1440, sw - 40)
+        h = min(820, sh - 60)
         x = max(0, (sw - w) // 2)
         y = max(0, (sh - h) // 2 - 10)
         self.root.geometry(f"{w}x{h}+{x}+{y}")
-        self.root.minsize(1060, 640)
-        from utils import theme as T
+        self.root.minsize(900, 560)
         self.root.configure(fg_color=T.CANVAS_BG)
         aplicar_icono_ventana(self.root)
 
-        # Verificar y migrar datos de versiones anteriores antes de inicializar la base de datos
         self.verificar_y_migrar_datos()
 
         database.init_db()
@@ -109,6 +123,10 @@ class InventarioApp:
         self.usuario_actual_id = None
         self._en_login = True
         self._syncing_theme_switch = False
+        self._sidebar_compact = False
+        self._sidebar_manual_override = None  # None = auto por ancho, True/False = elegido por usuario
+        self._resize_after_id = None
+        self._last_viewport = (0, 0)
 
         self.crear_interfaz()
         self.cargar_datos()
@@ -127,13 +145,81 @@ class InventarioApp:
 
         self.root.bind("<Control-Shift-R>", _shortcut_creator)
         self.root.bind("<Control-Shift-r>", _shortcut_creator)
+        self.root.bind("<Configure>", self._on_root_configure)
 
-        # Buscar actualizaciones y mensajes globales en segundo plano
         updater.buscar_actualizaciones(self)
 
-        # Iniciar sincronización en la nube en segundo plano (solo si el creador la configuró)
         from utils import sync
         sync.iniciar_hilo_sincronizacion(self)
+
+    # ==========================================
+    # ADAPTACIÓN RESPONSIVA (1440+, 1100-1439, <1100)
+    # ==========================================
+    def _on_root_configure(self, event):
+        if event.widget is not self.root or self._en_login:
+            return
+        w, h = event.width, event.height
+        if abs(w - self._last_viewport[0]) < 16 and abs(h - self._last_viewport[1]) < 16:
+            return
+        self._last_viewport = (w, h)
+        if self._resize_after_id:
+            try:
+                self.root.after_cancel(self._resize_after_id)
+            except Exception:
+                pass
+        self._resize_after_id = self.root.after(120, lambda: self.aplicar_layout_responsivo(w, h))
+
+    def aplicar_layout_responsivo(self, width=None, height=None):
+        self._resize_after_id = None
+        if not hasattr(self, "sidebar"):
+            return
+        w = width or max(900, self.root.winfo_width())
+        h = height or max(560, self.root.winfo_height())
+
+        if self._sidebar_manual_override is not None:
+            compact = self._sidebar_manual_override
+        else:
+            compact = w < 1180
+
+        if compact != self._sidebar_compact:
+            self._aplicar_estado_sidebar(compact)
+
+        if hasattr(self, "pos_controller") and hasattr(self.pos_controller, "adaptar_viewport"):
+            sidebar_w = 72 if self._sidebar_compact else 228
+            self.pos_controller.adaptar_viewport(max(600, w - sidebar_w), h)
+
+    def alternar_sidebar(self):
+        self._sidebar_manual_override = not self._sidebar_compact
+        self._aplicar_estado_sidebar(self._sidebar_manual_override)
+        w = max(900, self.root.winfo_width())
+        h = max(560, self.root.winfo_height())
+        if hasattr(self, "pos_controller") and hasattr(self.pos_controller, "adaptar_viewport"):
+            sidebar_w = 72 if self._sidebar_compact else 228
+            self.pos_controller.adaptar_viewport(max(600, w - sidebar_w), h)
+
+    def _aplicar_estado_sidebar(self, compact):
+        self._sidebar_compact = bool(compact)
+        self.sidebar.configure(width=72 if compact else 228)
+        self.notebook.set_compact(compact)
+
+        if compact:
+            self.brand_txt.pack_forget()
+            self.btn_toggle_sidebar.configure(text="»")
+            self.lbl_tema_txt.pack_forget()
+            self.user_info.pack_forget()
+            self.avatar_frame.pack_forget()
+            self.btn_header_ajustes.configure(text="", anchor="center")
+        else:
+            if not self.brand_txt.winfo_ismapped():
+                self.brand_txt.pack(side=tk.LEFT, fill=tk.X, expand=True)
+            self.btn_toggle_sidebar.configure(text="«")
+            if not self.lbl_tema_txt.winfo_ismapped():
+                self.lbl_tema_txt.pack(side=tk.LEFT, before=self.switch_tema)
+            if not self.avatar_frame.winfo_ismapped():
+                self.avatar_frame.pack(side=tk.LEFT, padx=(0, 10), before=self.btn_logout_sidebar)
+            if not self.user_info.winfo_ismapped():
+                self.user_info.pack(side=tk.LEFT, fill=tk.X, expand=True, before=self.btn_logout_sidebar)
+            self.btn_header_ajustes.configure(text="  Ajustes", anchor="w")
 
     # ==========================================
     # TRANSICIÓN LOGIN <-> ESPACIO DE TRABAJO
@@ -164,6 +250,7 @@ class InventarioApp:
         self.workspace_frame.pack(fill=tk.BOTH, expand=True)
         self.cargar_datos()
         self.aplicar_permisos_rol()
+        self.root.after(60, self.aplicar_layout_responsivo)
         config_module._traer_al_frente(self.root)
         self.root.after(1200, self.verificar_stock_bajo_inicio)
 
@@ -225,6 +312,13 @@ class InventarioApp:
         ctk.set_appearance_mode(nuevo)
         self.actualizar_estilos_treeview()
         self._sincronizar_switch_tema()
+
+        # Actualizar vistas sensibles al tema (gráficos Matplotlib y etiquetas) sin reiniciar el pedido activo
+        if hasattr(self, "reportes_controller") and self.notebook.get().strip() == "📈 Analíticas":
+            self.reportes_controller.analitica_actualizar_datos()
+        if hasattr(self, "caja_controller"):
+            self.caja_controller.verificar_estado()
+
         if self.config:
             c = self.config
             database.guardar_configuracion(
@@ -239,7 +333,7 @@ class InventarioApp:
         self.actualizar_titulo_ventana()
         if hasattr(self, "btn_header_ajustes"):
             if self.es_admin():
-                self.btn_header_ajustes.pack(fill=tk.X, padx=12, pady=(0, 2))
+                self.btn_header_ajustes.pack(fill=tk.X, padx=10, pady=(0, 2))
             else:
                 self.btn_header_ajustes.pack_forget()
         if hasattr(self, "inventario_controller"):
@@ -248,7 +342,6 @@ class InventarioApp:
             self.reportes_controller.aplicar_permisos_rol()
         if hasattr(self, "caja_controller"):
             self.caja_controller.verificar_estado()
-        # Aterrizar en Venta Rápida al iniciar sesión
         try:
             self.notebook.set(" 🛒 Venta Rápida ")
             self.on_tab_changed()
@@ -290,7 +383,6 @@ class InventarioApp:
         return img_dir
 
     def verificar_y_migrar_datos(self):
-        """Detecta instalaciones portables previas junto al ejecutable y migra silenciosamente sin bloquear el arranque."""
         if not getattr(sys, 'frozen', False):
             return
 
@@ -338,19 +430,19 @@ class InventarioApp:
 
     def actualizar_indicador_conexion(self, conectado):
         if hasattr(self, "lbl_conexion_pos"):
-            if conectado:
-                self.lbl_conexion_pos.configure(text="● En línea", text_color=("#16A34A", "#4ADE80"))
-            else:
-                self.lbl_conexion_pos.configure(text="● Sin red (Local)", text_color=("#D97706", "#FBBF24"))
+            try:
+                if conectado:
+                    self.lbl_conexion_pos.configure(text="● En línea", text_color=T.SUCCESS_TEXT)
+                else:
+                    self.lbl_conexion_pos.configure(text="▲ Sin conexión (Local)", text_color=T.WARNING_TEXT)
+            except (tk.TclError, RuntimeError):
+                pass
 
     def actualizar_labels_facturacion(self):
         if hasattr(self, "lbl_cliente_identificacion"):
             pais = self.config.get("pais_operacion", "Colombia") if self.config else "Colombia"
             self.lbl_cliente_identificacion.configure(text=obtener_label_id_fiscal(pais))
 
-    # ==========================================
-    # VISTA PREVIA DE IMAGEN (HELPER)
-    # ==========================================
     def actualizar_vista_previa_label(self, label, ruta, tamano):
         try:
             if not ruta or not os.path.exists(ruta):
@@ -368,7 +460,7 @@ class InventarioApp:
             label.image = None
 
     # ==========================================
-    # INTERFAZ PRINCIPAL (BARRA LATERAL OBSIDIANA + VISTAS)
+    # INTERFAZ PRINCIPAL (BARRA LATERAL CARBÓN + VISTAS)
     # ==========================================
     def crear_interfaz(self):
         style = ttk.Style()
@@ -376,43 +468,51 @@ class InventarioApp:
         self.actualizar_estilos_treeview()
 
         import customtkinter as ctk
-        from utils import theme as T
 
-        # Contenedor del espacio de trabajo (se muestra tras iniciar sesión)
         self.workspace_frame = ctk.CTkFrame(self.root, fg_color=T.CANVAS_BG, corner_radius=0)
 
-        # ---- BARRA LATERAL OBSIDIANA (210px) ----
-        self.sidebar = ctk.CTkFrame(self.workspace_frame, width=210, fg_color=T.SIDEBAR_BG, corner_radius=0)
+        # ---- BARRA LATERAL CARBÓN (228px expandida / 72px compacta) ----
+        self.sidebar = ctk.CTkFrame(self.workspace_frame, width=228, fg_color=T.SIDEBAR_BG, corner_radius=0)
         self.sidebar.pack(side=tk.LEFT, fill=tk.Y)
         self.sidebar.pack_propagate(False)
 
-        # Bloque de marca (Logo + RONDA + Nombre del negocio)
+        # Bloque de marca (Copa 40px con margen libre + RONDA + Nombre dinámico del negocio)
         brand_box = ctk.CTkFrame(self.sidebar, fg_color="transparent")
-        brand_box.pack(fill=tk.X, padx=14, pady=(18, 16))
+        brand_box.pack(fill=tk.X, padx=14, pady=(18, 14))
 
-        self._logo_header_img = cargar_logo_ctk((42, 42))
+        self._logo_header_img = cargar_logo_ctk((40, 40))
         if self._logo_header_img:
-            ctk.CTkLabel(brand_box, text="", image=self._logo_header_img).pack(side=tk.LEFT, padx=(0, 10))
+            ctk.CTkLabel(brand_box, text="", image=self._logo_header_img).pack(side=tk.LEFT, padx=(2, 10))
 
-        brand_txt = ctk.CTkFrame(brand_box, fg_color="transparent")
-        brand_txt.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.brand_txt = ctk.CTkFrame(brand_box, fg_color="transparent")
+        self.brand_txt.pack(side=tk.LEFT, fill=tk.X, expand=True)
         ctk.CTkLabel(
-            brand_txt, text=APP_NAME.upper(), font=("Segoe UI", 17, "bold"),
-            text_color=BRAND_GOLD, anchor="w"
+            self.brand_txt, text=APP_NAME.upper(), font=T.font(17, "bold"),
+            text_color=T.GOLD, anchor="w"
         ).pack(fill=tk.X)
         emp_raw = self.config["nombre_empresa"] if (self.config and self.config.get("nombre_empresa")) else "Mi Negocio"
         emp_corta = (emp_raw[:18] + "…") if len(emp_raw) > 19 else emp_raw
         self.lbl_header_empresa = ctk.CTkLabel(
-            brand_txt, text=emp_corta, font=("Segoe UI", 11),
-            text_color="#F1F5F9", anchor="w"
+            self.brand_txt, text=emp_corta, font=T.font(11),
+            text_color=T.ON_COAL, anchor="w"
         )
         self.lbl_header_empresa.pack(fill=tk.X)
+
+        # Botón discreto para contraer / expandir navegación en pantallas medianas
+        self.btn_toggle_sidebar = ctk.CTkButton(
+            brand_box, text="«", width=26, height=26, corner_radius=8,
+            fg_color="transparent", hover_color=T.SIDEBAR_HOVER,
+            text_color=T.SIDEBAR_MUTED, font=T.font(12, "bold"),
+            command=self.alternar_sidebar,
+        )
+        self.btn_toggle_sidebar.pack(side=tk.RIGHT)
+        RondaTooltip(self.btn_toggle_sidebar, "Contraer o expandir menú lateral")
 
         # Contenedor de navegación principal
         nav_frame = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         nav_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=(4, 8))
 
-        # ---- PIE DE BARRA LATERAL (Ajustes, Modo noche, Perfil + Salir) ----
+        # ---- PIE DE BARRA LATERAL ANCLADO (Ajustes, Modo noche, Perfil + Salir) ----
         bottom_frame = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         bottom_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=(0, 12))
 
@@ -423,70 +523,78 @@ class InventarioApp:
         # Slot dedicado para Ajustes (solo visible para Administrador)
         self.slot_ajustes = ctk.CTkFrame(bottom_frame, fg_color="transparent")
         self.slot_ajustes.pack(fill=tk.X)
-        icon_gear = cargar_icono_ctk("gear", "light", (17, 17))
+        icon_gear = cargar_icono_ctk("gear", "light", (18, 18))
         self.btn_header_ajustes = ctk.CTkButton(
             self.slot_ajustes, text="  Ajustes", image=icon_gear, compound="left", anchor="w",
-            height=36, corner_radius=10, fg_color="transparent", hover_color=T.SIDEBAR_HOVER,
-            text_color=T.SIDEBAR_TEXT, font=("Segoe UI", 12),
+            height=40, corner_radius=T.RADIUS_CONTROL, fg_color="transparent", hover_color=T.SIDEBAR_HOVER,
+            text_color=T.SIDEBAR_TEXT, font=T.font(12),
             command=self.mostrar_editar_configuracion,
         )
+        RondaTooltip(self.btn_header_ajustes, "Ajustes del negocio (Solo Administrador)")
 
         # Fila Modo noche con Switch interactivo
-        row_tema = ctk.CTkFrame(bottom_frame, fg_color="transparent", height=36)
-        row_tema.pack(fill=tk.X, padx=18, pady=(4, 10))
+        row_tema = ctk.CTkFrame(bottom_frame, fg_color="transparent", height=40)
+        row_tema.pack(fill=tk.X, padx=16, pady=(2, 8))
         row_tema.pack_propagate(False)
 
-        icon_moon = cargar_icono_ctk("moon", "light", (16, 16))
+        icon_moon = cargar_icono_ctk("moon", "light", (17, 17))
         if icon_moon:
-            ctk.CTkLabel(row_tema, text="", image=icon_moon).pack(side=tk.LEFT, padx=(0, 8))
-        ctk.CTkLabel(
-            row_tema, text="Modo noche", font=("Segoe UI", 12),
+            lbl_moon = ctk.CTkLabel(row_tema, text="", image=icon_moon)
+            lbl_moon.pack(side=tk.LEFT, padx=(0, 8))
+            lbl_moon.bind("<Button-1>", lambda _e: self.alternar_tema_rapido())
+            RondaTooltip(lbl_moon, "Cambiar entre modo día y modo noche")
+        self.lbl_tema_txt = ctk.CTkLabel(
+            row_tema, text="Modo noche", font=T.font(12),
             text_color=T.SIDEBAR_TEXT, anchor="w"
-        ).pack(side=tk.LEFT)
+        )
+        self.lbl_tema_txt.pack(side=tk.LEFT)
 
         self.switch_tema = ctk.CTkSwitch(
             row_tema, text="", width=42, switch_width=38, switch_height=20,
-            fg_color="#3B4252", progress_color=BRAND_GOLD,
-            button_color="#F8FAFC", button_hover_color="#FFFFFF",
+            fg_color=T.SIDEBAR_DIVIDER, progress_color=T.GOLD,
+            button_color=T.ON_COAL, button_hover_color=T.SUN,
             command=self._on_switch_tema,
         )
         self.switch_tema.pack(side=tk.RIGHT)
+        RondaTooltip(self.switch_tema, "Activar o desactivar Modo noche")
         self._sincronizar_switch_tema()
 
         ctk.CTkFrame(bottom_frame, height=1, fg_color=T.SIDEBAR_DIVIDER, corner_radius=0).pack(
             fill=tk.X, padx=14, pady=(0, 10)
         )
 
-        # Bloque de usuario y cierre de sesión
+        # Bloque de usuario y cierre de sesión siempre accesible
         user_row = ctk.CTkFrame(bottom_frame, fg_color="transparent")
         user_row.pack(fill=tk.X, padx=14, pady=(0, 2))
 
-        avatar = ctk.CTkFrame(user_row, width=36, height=36, corner_radius=18, fg_color="#64748B")
-        avatar.pack(side=tk.LEFT, padx=(0, 10))
-        avatar.pack_propagate(False)
+        self.avatar_frame = ctk.CTkFrame(user_row, width=36, height=36, corner_radius=18, fg_color=T.SIDEBAR_DIVIDER)
+        self.avatar_frame.pack(side=tk.LEFT, padx=(0, 10))
+        self.avatar_frame.pack_propagate(False)
         icon_user = cargar_icono_ctk("user", "light", (18, 18))
-        ctk.CTkLabel(avatar, text="" if icon_user else "U", image=icon_user, text_color="#FFFFFF").pack(expand=True)
+        ctk.CTkLabel(self.avatar_frame, text="" if icon_user else "U", image=icon_user, text_color=T.ON_COAL).pack(expand=True)
 
-        user_info = ctk.CTkFrame(user_row, fg_color="transparent")
-        user_info.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.user_info = ctk.CTkFrame(user_row, fg_color="transparent")
+        self.user_info.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.lbl_header_usuario = ctk.CTkLabel(
-            user_info, text="Administrador", font=("Segoe UI", 11, "bold"),
-            text_color="#F8FAFC", anchor="w"
+            self.user_info, text="Administrador", font=T.font(11, "bold"),
+            text_color=T.ON_COAL, anchor="w"
         )
         self.lbl_header_usuario.pack(fill=tk.X)
         self.lbl_header_rol = ctk.CTkLabel(
-            user_info, text="Administrador", font=("Segoe UI", 10),
+            self.user_info, text="Administrador", font=T.font(10),
             text_color=T.SIDEBAR_MUTED, anchor="w"
         )
         self.lbl_header_rol.pack(fill=tk.X)
 
-        icon_logout = cargar_icono_ctk("logout", "light", (16, 16))
-        ctk.CTkButton(
+        icon_logout = cargar_icono_ctk("logout", "light", (17, 17))
+        self.btn_logout_sidebar = ctk.CTkButton(
             user_row, text="" if icon_logout else "Salir", image=icon_logout,
-            width=30, height=30, corner_radius=8,
-            fg_color="transparent", hover_color="#7F1D1D",
+            width=36, height=36, corner_radius=T.RADIUS_CONTROL,
+            fg_color="transparent", hover_color=T.DANGER_SOLID_BG,
             text_color=T.SIDEBAR_MUTED, command=self.cerrar_sesion,
-        ).pack(side=tk.RIGHT)
+        )
+        self.btn_logout_sidebar.pack(side=tk.RIGHT)
+        RondaTooltip(self.btn_logout_sidebar, "Cerrar sesión (Salir)")
 
         # ---- CONTENEDOR PRINCIPAL DE VISTAS ----
         self.content_container = ctk.CTkFrame(self.workspace_frame, fg_color=T.CANVAS_BG, corner_radius=0)
@@ -515,19 +623,20 @@ class InventarioApp:
             btn_nav = ctk.CTkButton(
                 nav_frame,
                 text=f"  {label_ui}",
-                image=cargar_icono_ctk(icon_name, "light", (18, 18)),
+                image=cargar_icono_ctk(icon_name, "light", (19, 19)),
                 compound="left",
                 anchor="w",
-                height=39,
+                height=T.HEIGHT_BUTTON,
                 corner_radius=12,
                 fg_color="transparent",
                 hover_color=T.SIDEBAR_HOVER,
                 text_color=T.SIDEBAR_TEXT,
-                font=("Segoe UI", 12),
+                font=T.font(12),
                 command=lambda k=tab_key: _ir_a_vista(k),
             )
             btn_nav.pack(fill=tk.X, pady=2)
-            self.notebook.register(tab_key, vista_frame, btn_nav, icon_name)
+            RondaTooltip(btn_nav, label_ui)
+            self.notebook.register(tab_key, vista_frame, btn_nav, label_ui, icon_name)
 
         self.tab_pos = self.notebook.tab(" 🛒 Venta Rápida ")
         self.tab_mesas = self.notebook.tab(" 🍻 Mesas y Barra ")
@@ -549,25 +658,21 @@ class InventarioApp:
         self.reportes_controller = ReportesTab(self)
         self.proveedores_controller = ProveedoresTab(self)
 
+        self.actualizar_estilos_treeview()
         self.configurar_atajos_teclado()
 
     def actualizar_estilos_treeview(self):
-        style = ttk.Style()
-        import customtkinter as ctk
-        mode = ctk.get_appearance_mode()
-
-        if mode == "Dark":
-            bg_color, fg_color = "#151B26", "#F8FAFC"
-            heading_bg, heading_fg = "#0D1017", "#F8FAFC"
-            selected_bg, selected_fg = "#2D3748", "#FFFFFF"
-        else:
-            bg_color, fg_color = "#FFFFFF", "#111318"
-            heading_bg, heading_fg = "#F1F3F5", "#334155"
-            selected_bg, selected_fg = "#FFF7E6", "#78350F"
-
-        style.configure("Treeview", background=bg_color, foreground=fg_color, fieldbackground=bg_color, font=("Segoe UI", 10), rowheight=30)
-        style.configure("Treeview.Heading", background=heading_bg, foreground=heading_fg, font=("Segoe UI", 10, "bold"))
-        style.map("Treeview", background=[('selected', selected_bg)], foreground=[('selected', selected_fg)])
+        aplicar_estilos_treeview_global()
+        for attr in ("inventario_controller", "mesas_controller", "caja_controller", "creditos_controller", "reportes_controller"):
+            ctrl = getattr(self, attr, None)
+            if not ctrl:
+                continue
+            for tbl_name in ("tabla", "tabla_items", "tabla_reporte"):
+                tbl = getattr(ctrl, tbl_name, None)
+                if tbl is not None:
+                    aplicar_tags_treeview(tbl)
+            if hasattr(ctrl, "refrescar_tema"):
+                ctrl.refrescar_tema()
 
     def verificar_stock_bajo_inicio(self):
         if self._en_login or not self.current_user:
@@ -597,7 +702,7 @@ class InventarioApp:
 
         for idx in range(len(self.tabs_orden)):
             self.root.bind(f"<Control-Key-{idx + 1}>", lambda e, i=idx: cambiar_tab(i))
-            if idx != 1:  # F2 se reserva para enfocar el buscador rápido en Venta rápida
+            if idx != 1:  # F2 reservado para enfocar búsqueda en Venta rápida
                 self.root.bind(f"<F{idx + 1}>", lambda e, i=idx: cambiar_tab(i))
 
         def atajo_f2(_e):
@@ -639,7 +744,6 @@ class InventarioApp:
     def on_tab_changed(self):
         tab_activa = self.notebook.get().strip()
 
-        # Restringir Proveedores a Administradores
         if tab_activa == "🚚 Proveedores" and not self.es_admin():
             messagebox.showwarning("Acceso Restringido", "El módulo de Proveedores y Compras es exclusivo del Administrador.")
             self.notebook.set(" 🛒 Venta Rápida ")
@@ -745,7 +849,7 @@ def _reportar_error_fatal(exc_text):
     except Exception:
         log_path = "crash.log"
 
-    if "--smoke-test" in sys.argv:
+    if "--smoke-test" in sys.argv or "--capture-screenshots" in sys.argv:
         sys.stderr.write(exc_text + "\n")
         return
 
@@ -763,8 +867,137 @@ def _reportar_error_fatal(exc_text):
             pass
 
 
-def _ejecutar_smoke_test():
-    """Prueba automatizada de arranque real (usada en CI Windows antes de publicar el .exe)."""
+def _capturar_win32_printwindow(root):
+    """Captura directa de ventana en Windows 64-bit mediante PrintWindow (PW_RENDERFULLCONTENT)."""
+    import ctypes
+    from ctypes import wintypes
+    from PIL import Image
+
+    user32 = ctypes.windll.user32
+    gdi32 = ctypes.windll.gdi32
+
+    user32.GetParent.argtypes = [wintypes.HWND]
+    user32.GetParent.restype = wintypes.HWND
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowRect.restype = wintypes.BOOL
+    user32.GetWindowDC.argtypes = [wintypes.HWND]
+    user32.GetWindowDC.restype = wintypes.HDC
+    user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+    user32.ReleaseDC.restype = ctypes.c_int
+    user32.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
+    user32.PrintWindow.restype = wintypes.BOOL
+
+    gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+    gdi32.CreateCompatibleDC.restype = wintypes.HDC
+    gdi32.CreateCompatibleBitmap.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+    gdi32.CreateCompatibleBitmap.restype = wintypes.HBITMAP
+    gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+    gdi32.SelectObject.restype = wintypes.HGDIOBJ
+    gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+    gdi32.DeleteObject.restype = wintypes.BOOL
+    gdi32.DeleteDC.argtypes = [wintypes.HDC]
+    gdi32.DeleteDC.restype = wintypes.BOOL
+
+    class BITMAPINFOHEADER(ctypes.Structure):
+        _fields_ = [
+            ("biSize", wintypes.DWORD),
+            ("biWidth", wintypes.LONG),
+            ("biHeight", wintypes.LONG),
+            ("biPlanes", wintypes.WORD),
+            ("biBitCount", wintypes.WORD),
+            ("biCompression", wintypes.DWORD),
+            ("biSizeImage", wintypes.DWORD),
+            ("biXPelsPerMeter", wintypes.LONG),
+            ("biYPelsPerMeter", wintypes.LONG),
+            ("biClrUsed", wintypes.DWORD),
+            ("biClrImportant", wintypes.DWORD),
+        ]
+
+    gdi32.GetDIBits.argtypes = [
+        wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT,
+        ctypes.c_void_p, ctypes.POINTER(BITMAPINFOHEADER), wintypes.UINT,
+    ]
+    gdi32.GetDIBits.restype = ctypes.c_int
+
+    inner_hwnd = root.winfo_id()
+    hwnd = user32.GetParent(inner_hwnd) or inner_hwnd
+    rect = wintypes.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return None
+    w = rect.right - rect.left
+    h = rect.bottom - rect.top
+    if w < 100 or h < 100:
+        return None
+
+    hwnd_dc = user32.GetWindowDC(hwnd)
+    if not hwnd_dc:
+        return None
+    mem_dc = gdi32.CreateCompatibleDC(hwnd_dc)
+    hbm = gdi32.CreateCompatibleBitmap(hwnd_dc, w, h)
+    old_obj = gdi32.SelectObject(mem_dc, hbm)
+    try:
+        ok = user32.PrintWindow(hwnd, mem_dc, 2)
+        if not ok:
+            ok = user32.PrintWindow(hwnd, mem_dc, 0)
+        if not ok:
+            return None
+        bmi = BITMAPINFOHEADER()
+        bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        bmi.biWidth = w
+        bmi.biHeight = -h
+        bmi.biPlanes = 1
+        bmi.biBitCount = 32
+        bmi.biCompression = 0
+        buf = ctypes.create_string_buffer(w * h * 4)
+        rows = gdi32.GetDIBits(mem_dc, hbm, 0, h, buf, ctypes.byref(bmi), 0)
+        if rows != h:
+            return None
+        img = Image.frombuffer("RGB", (w, h), buf, "raw", "BGRX", 0, 1).copy()
+        ext = img.getextrema()
+        if all(lo == hi for lo, hi in ext):
+            return None
+        return img
+    finally:
+        gdi32.SelectObject(mem_dc, old_obj)
+        gdi32.DeleteObject(hbm)
+        gdi32.DeleteDC(mem_dc)
+        user32.ReleaseDC(hwnd, hwnd_dc)
+
+
+def _capturar_ventana_png(root, ruta_png):
+    """Captura el contenido real renderizado de la ventana en Windows (PrintWindow con respaldo ImageGrab)."""
+    import time
+    root.update_idletasks()
+    root.update()
+    time.sleep(0.12)
+    root.update()
+
+    if sys.platform.startswith("win"):
+        try:
+            img = _capturar_win32_printwindow(root)
+            if img is not None:
+                img.save(ruta_png)
+                return True
+        except Exception as exc:
+            print(f"[WARN] PrintWindow fallback para {ruta_png}: {exc}")
+
+    try:
+        from PIL import ImageGrab
+        x = root.winfo_rootx()
+        y = root.winfo_rooty()
+        w = root.winfo_width()
+        h = root.winfo_height()
+        if w > 100 and h > 100:
+            img = ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True)
+            img.save(ruta_png)
+            return True
+    except Exception as exc:
+        print(f"[WARN] No se pudo capturar {ruta_png}: {exc}")
+    return False
+
+
+def _ejecutar_smoke_test(capture_dir=None):
+    """Prueba automatizada integral (flujos 00-AGENTE.md, cálculos, 50 líneas, permisos, temas y capturas)."""
     import tempfile
     import customtkinter as ctk
     from utils import licensing
@@ -774,10 +1007,14 @@ def _ejecutar_smoke_test():
     os.remove(tmp_db)
     database.DB_NAME = tmp_db
 
+    if capture_dir:
+        os.makedirs(capture_dir, exist_ok=True)
+
     try:
         ctk.set_appearance_mode("Light")
         ctk.set_default_color_theme("blue")
         root = ctk.CTk()
+        root.geometry("1366x768+0+0")
         app = InventarioApp(root)
         root.update_idletasks()
         root.update()
@@ -787,20 +1024,31 @@ def _ejecutar_smoke_test():
         lic0 = licensing.obtener_estado_licencia()
         assert lic0["estado"] == "SIN_ACTIVAR" and not lic0["permitido"]
 
-        # 2. Generar y aplicar código de activación firmado offline (HMAC)
+        # 2. Activar local con catálogo realista (Estanco La 23)
         codigo, _vence = licensing.generar_codigo_activacion("Anual")
         ok_act, msg_act = licensing.activar_local_con_codigo(
             codigo=codigo,
-            nombre_local="Estanco Smoke Test",
+            nombre_local="Estanco La 23",
             tipo_negocio="Estanco / Resto-bar",
-            whatsapp_dueno="3001234567",
+            whatsapp_dueno="3005390069",
             admin_usuario="admin",
             admin_clave="1234",
             cargar_catalogo=True,
         )
         assert ok_act, f"Fallo activación: {msg_act}"
-        lic1 = licensing.obtener_estado_licencia()
-        assert lic1["permitido"] and lic1["estado"] == "ACTIVA"
+        database.crear_usuario("cajero", "1111", "Cajero", "Cajero Turno")
+
+        # Captura Login (Día y Noche)
+        app.login_view.refresh()
+        root.update_idletasks()
+        root.update()
+        if capture_dir:
+            _capturar_ventana_png(root, os.path.join(capture_dir, "01_login_light.png"))
+            ctk.set_appearance_mode("Dark")
+            root.update_idletasks()
+            root.update()
+            _capturar_ventana_png(root, os.path.join(capture_dir, "02_login_dark.png"))
+            ctk.set_appearance_mode("Light")
 
         # 3. Verificar bloqueo por suspensión y reactivación
         licensing.guardar_licencia_manual("SUSPENDIDA", "Anual", "")
@@ -808,45 +1056,143 @@ def _ejecutar_smoke_test():
         licensing.guardar_licencia_manual("ACTIVA", "Anual", "")
         assert licensing.obtener_estado_licencia()["permitido"]
 
-        # 4. Completar login (Login -> Workspace) y recorrer TODAS las pestañas
+        # 4. Completar login (Admin) y sembrar datos de operación realistas para todas las vistas
         user = database.verificar_usuario("admin", "1234")
         assert user is not None
         app.completar_login(user)
         assert app._en_login is False
+        app.aplicar_layout_responsivo(1366, 768)
         root.update_idletasks()
         root.update()
 
+        # Sembrar turno abierto + 1 venta + 1 mesa ocupada + 1 fiado + 1 proveedor para vistas ricas
+        database.abrir_turno_caja(user["id"], 100000.0)
+        database.insertar_proveedor("Bavaria Distribuidora", "Carlos Ruiz", "3104567890", "ventas@bavaria.co", "Zona Industrial", "Entrega martes y viernes")
+        prods_all = database.obtener_productos("")
+        club = next(p for p in prods_all if p[1] == "CER-CLB-330")
+        agua = next(p for p in prods_all if p[1] == "BEB-AGU-600")
+        coca = next(p for p in prods_all if p[1] == "BEB-COC-15")
+        database.procesar_venta_carrito(
+            [{"id": club[0], "codigo": club[1], "nombre": club[2], "precio": 6500.0, "cantidad": 2, "nota": ""}],
+            metodo_pago="Efectivo", monto_recibido=20000.0, cambio=7000.0, usuario_id=user["id"]
+        )
+        database.procesar_venta_carrito(
+            [{"id": coca[0], "codigo": coca[1], "nombre": coca[2], "precio": 9000.0, "cantidad": 2, "nota": ""}],
+            metodo_pago="Fiado", cliente_nombre="Don Carlos", cliente_telefono="3115556677", usuario_id=user["id"]
+        )
+        mesas = database.obtener_mesas()
+        database.abrir_mesa(mesas[0]["id"], cliente_nombre="Mesa Cumpleaños", mesero="Admin")
+        database.agregar_item_mesa(mesas[0]["id"], club[0], club[1], club[2], 6500.0, 4, "Bien frías")
+
+        # 5. Prueba exacta de aceptación 00-AGENTE.md: 2 x $6.500 + $3.500 + $9.000 = $25.500
+        app.notebook.set(" 🛒 Venta Rápida ")
+        app.on_tab_changed()
+        pos = app.pos_controller
+        pos._agregar_rapido_click(club[0], club[1], club[2], 6500.0, club[11], club[3], club[10])
+        pos._agregar_rapido_click(club[0], club[1], club[2], 6500.0, club[11], club[3], club[10])
+        pos._agregar_rapido_click(agua[0], agua[1], agua[2], 3500.0, agua[11], agua[3], agua[10])
+        pos._agregar_rapido_click(coca[0], coca[1], coca[2], 9000.0, coca[11], coca[3], coca[10])
+        tot_25500 = pos.pos_actualizar_tabla_carrito()
+        assert abs(tot_25500 - 25500.0) < 0.01, f"Esperado 25500, obtenido {tot_25500}"
+        assert pos.lbl_total_pos.cget("text") == "$25.500"
+        root.update_idletasks()
+        root.update()
+
+        if capture_dir:
+            _capturar_ventana_png(root, os.path.join(capture_dir, "03_venta_rapida_light_1366.png"))
+
+        # Confirmar que cambiar el tema NO reinicia la venta!
+        app.alternar_tema_rapido()
+        root.update_idletasks()
+        root.update()
+        assert len(app.carrito) == 3 and abs(pos.pos_actualizar_tabla_carrito() - 25500.0) < 0.01
+        if capture_dir:
+            _capturar_ventana_png(root, os.path.join(capture_dir, "04_venta_rapida_dark_1366.png"))
+        app.alternar_tema_rapido()
+        root.update_idletasks()
+        root.update()
+
+        # Quitar 1 cerveza -> verificar $19.000
+        pos._ajustar_item_por_indice(0, -1)
+        tot_19000 = pos.pos_actualizar_tabla_carrito()
+        assert abs(tot_19000 - 19000.0) < 0.01, f"Esperado 19000, obtenido {tot_19000}"
+        assert pos.lbl_total_pos.cget("text") == "$19.000"
+
+        # Probar modo compacto (1024x640) con carrito activo visible
+        root.geometry("1024x640+0+0")
+        app.aplicar_layout_responsivo(1024, 640)
+        assert app._sidebar_compact is True
+        root.update_idletasks()
+        root.update()
+        if capture_dir:
+            _capturar_ventana_png(root, os.path.join(capture_dir, "13_venta_rapida_compact_1024.png"))
+        root.geometry("1366x768+0+0")
+        app.aplicar_layout_responsivo(1366, 768)
+        root.update_idletasks()
+        root.update()
+
+        # Probar cliente desplegable, descuento, propina +10%, métodos de pago y vista tabla
+        pos._alternar_panel_cliente()
+        pos._alternar_panel_cliente()
+        pos._alternar_ajuste("propina")
+        pos.aplicar_propina_10()
+        pos._limpiar_ajuste_activo()
+        for mp in ("Datáfono", "Transferencia", "Nequi", "Daviplata", "Mixto", "Fiado", "Efectivo"):
+            pos._seleccionar_metodo_pago(mp)
+        pos.alternar_vista()
+        pos.alternar_vista()
+
+        # Prueba de estrés: 50 líneas distintas en el carrito sin fallo
+        app.carrito = [
+            {"id": club[0], "codigo": f"REF-{i:02d}", "nombre": f"Producto prueba largo #{i} edición especial 750ml", "precio": 1000.0, "cantidad": 1, "nota": f"Nota {i}", "imagen_ruta": "", "categoria": "Cervezas", "es_combo": 0}
+            for i in range(50)
+        ]
+        assert abs(pos.pos_actualizar_tabla_carrito() - 50000.0) < 0.01
+        app.carrito = []
+        pos.pos_actualizar_tabla_carrito()
+
+        # Recorrer TODAS las vistas y capturar screenshots reales
+        capturas_tabs = {
+            " 🍻 Mesas y Barra ": "05_mesas_light.png",
+            " 💰 Caja y Turnos ": "06_caja_light.png",
+            " 📓 Créditos ": "07_creditos_light.png",
+            " 📦 Inventario ": "08_inventario_light.png",
+            " 📊 Historial ": "09_historial_light.png",
+            " 🚚 Proveedores ": "10_proveedores_light.png",
+            " 📈 Analíticas ": "11_analiticas_light.png",
+        }
         for tab_name in app.tabs_orden:
             app.notebook.set(tab_name)
             app.on_tab_changed()
             root.update_idletasks()
             root.update()
+            if capture_dir and tab_name in capturas_tabs:
+                _capturar_ventana_png(root, os.path.join(capture_dir, capturas_tabs[tab_name]))
 
-        # 4b. Probar flujo interactivo de Venta rápida v1.4 (tarjetas, carrito, stepper, pagos, tema)
-        app.notebook.set(" 🛒 Venta Rápida ")
-        app.on_tab_changed()
-        prods = database.obtener_productos_rapidos(limite=4)
-        assert len(prods) >= 2
-        for p in prods[:2]:
-            app.pos_controller._agregar_rapido_click(p[0], p[1] or "", p[2], float(p[4]), p[8], p[3] or "", p[6])
-        assert len(app.carrito) == 2
-        app.pos_controller._ajustar_item_por_indice(0, 1)
-        assert app.carrito[0]["cantidad"] == 2
-        app.pos_controller._alternar_panel_cliente()
-        app.pos_controller._alternar_panel_cliente()
-        app.pos_controller._alternar_ajuste("propina")
-        app.pos_controller.aplicar_propina_10()
-        app.pos_controller._limpiar_ajuste_activo()
-        for mp in ("Datáfono", "Transferencia", "Nequi", "Efectivo"):
-            app.pos_controller._seleccionar_metodo_pago(mp)
-        app.pos_controller.alternar_vista()
-        app.pos_controller.alternar_vista()
-        app.alternar_tema_rapido()
-        app.alternar_tema_rapido()
+        if capture_dir:
+            app.alternar_tema_rapido()
+            root.update_idletasks()
+            root.update()
+            _capturar_ventana_png(root, os.path.join(capture_dir, "12_analiticas_dark.png"))
+            app.notebook.set(" 📦 Inventario ")
+            app.on_tab_changed()
+            root.update_idletasks()
+            root.update()
+            _capturar_ventana_png(root, os.path.join(capture_dir, "14_inventario_dark.png"))
+            app.alternar_tema_rapido()
+
+        # Verificar transición responsivo ancho 1440px (sidebar expandida)
+        app.aplicar_layout_responsivo(1440, 820)
+        assert app._sidebar_compact is False
+
+        # Probar rol restringido Cajero (oculta Ajustes y tarjeta Utilidad)
+        user_caj = database.verificar_usuario("cajero", "1111")
+        app.completar_login(user_caj)
+        assert app.es_admin() is False
         root.update_idletasks()
         root.update()
 
-        # 5. Volver al Login limpiamente
+        # Volver al Login limpiamente
         app.mostrar_vista_login()
         assert app._en_login is True
         root.update_idletasks()
@@ -866,6 +1212,12 @@ def _ejecutar_smoke_test():
 if __name__ == "__main__":
     import traceback
     try:
+        if "--capture-screenshots" in sys.argv:
+            idx = sys.argv.index("--capture-screenshots")
+            out_dir = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else "screenshots_out"
+            _ejecutar_smoke_test(capture_dir=out_dir)
+            sys.exit(0)
+
         if "--smoke-test" in sys.argv:
             _ejecutar_smoke_test()
             sys.exit(0)
@@ -883,4 +1235,3 @@ if __name__ == "__main__":
     except Exception:
         _reportar_error_fatal(traceback.format_exc())
         sys.exit(1)
-

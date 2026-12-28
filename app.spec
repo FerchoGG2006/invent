@@ -32,6 +32,7 @@ a = Analysis(
         'utils.updater',
         'utils.licensing',
         'utils.theme',
+        'utils.ui_components',
         'modules.usuarios',
         'modules.cobro_modal',
         'modules.mesas',
