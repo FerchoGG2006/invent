@@ -11,7 +11,10 @@ import shutil
 
 from utils.network import verificar_conexion_async
 from utils.fiscal import obtener_label_id_fiscal
-from utils.branding import APP_NAME, APP_TAGLINE, BRAND_DARK, BRAND_GOLD, aplicar_icono_ventana, cargar_logo_ctk
+from utils.branding import (
+    APP_NAME, APP_TAGLINE, BRAND_DARK, BRAND_GOLD,
+    aplicar_icono_ventana, cargar_logo_ctk, cargar_icono_ctk,
+)
 from utils import updater
 from modules import config as config_module
 from modules.login_view import LoginView
@@ -24,22 +27,68 @@ from modules.caja import CajaTab
 from modules.creditos import CreditosTab
 
 
+class _SidebarNavigator:
+    """Enrutador de vistas en la barra lateral Obsidiana compatible con notebook.set/get/tab."""
+
+    def __init__(self, container):
+        self._container = container
+        self._frames = {}
+        self._buttons = {}
+        self._icons = {}
+        self._current = None
+
+    def register(self, key, frame, button, icon_name):
+        self._frames[key] = frame
+        self._buttons[key] = button
+        self._icons[key] = icon_name
+
+    def tab(self, key):
+        return self._frames[key]
+
+    def get(self):
+        return self._current or ""
+
+    def set(self, key):
+        if key not in self._frames:
+            raise ValueError(f"Vista desconocida: {key}")
+        if self._current and self._current in self._frames:
+            self._frames[self._current].pack_forget()
+        self._current = key
+        self._frames[key].pack(fill=tk.BOTH, expand=True)
+        self._refrescar_botones()
+
+    def _refrescar_botones(self):
+        from utils import theme as T
+        for k, btn in self._buttons.items():
+            activo = (k == self._current)
+            icon_name = self._icons.get(k, "cart")
+            img = cargar_icono_ctk(icon_name, "dark" if activo else "light", (18, 18))
+            btn.configure(
+                fg_color=T.SIDEBAR_ACTIVE_BG if activo else "transparent",
+                hover_color=T.SIDEBAR_ACTIVE_HOVER if activo else T.SIDEBAR_HOVER,
+                text_color=T.SIDEBAR_ACTIVE_TEXT if activo else T.SIDEBAR_TEXT,
+                font=("Segoe UI", 12, "bold") if activo else ("Segoe UI", 12),
+                image=img,
+            )
+
+
 class InventarioApp:
     def __init__(self, root):
         self.root = root
         self.root.title(APP_NAME)
 
-        # Tamaño adaptativo para que nunca se corte con la barra de tareas en portátiles
+        # Tamaño adaptativo amplio para barra lateral + grilla visual + pedido actual
         self.root.update_idletasks()
-        sw = max(1024, self.root.winfo_screenwidth())
+        sw = max(1060, self.root.winfo_screenwidth())
         sh = max(660, self.root.winfo_screenheight())
-        w = min(1260, sw - 60)
-        h = min(740, sh - 80)
+        w = min(1360, sw - 40)
+        h = min(780, sh - 60)
         x = max(0, (sw - w) // 2)
-        y = max(0, (sh - h) // 2 - 12)
+        y = max(0, (sh - h) // 2 - 10)
         self.root.geometry(f"{w}x{h}+{x}+{y}")
-        self.root.minsize(1024, 620)
-        self.root.configure(fg_color=("#F3F7FA", "#0F172A"))
+        self.root.minsize(1060, 640)
+        from utils import theme as T
+        self.root.configure(fg_color=T.CANVAS_BG)
         aplicar_icono_ventana(self.root)
 
         # Verificar y migrar datos de versiones anteriores antes de inicializar la base de datos
@@ -59,6 +108,7 @@ class InventarioApp:
         self.current_user = None
         self.usuario_actual_id = None
         self._en_login = True
+        self._syncing_theme_switch = False
 
         self.crear_interfaz()
         self.cargar_datos()
@@ -108,9 +158,7 @@ class InventarioApp:
         tema = self.config.get("tema") if (self.config and self.config.get("tema")) else "Light"
         ctk.set_appearance_mode(tema)
         self.actualizar_estilos_treeview()
-        if hasattr(self, "btn_tema_rapido"):
-            modo_real = ctk.get_appearance_mode()
-            self.btn_tema_rapido.configure(text="☀️ Claro" if modo_real == "Dark" else "🌙 Noche")
+        self._sincronizar_switch_tema()
 
         self.login_view.pack_forget()
         self.workspace_frame.pack(fill=tk.BOTH, expand=True)
@@ -132,18 +180,43 @@ class InventarioApp:
 
     def actualizar_titulo_ventana(self):
         empresa = self.config["nombre_empresa"] if self.config else "Mi Negocio"
+        emp_corta = (empresa[:18] + "…") if len(empresa) > 19 else empresa
         if self.current_user:
             nom = self.current_user.get("nombre") or self.current_user.get("usuario")
             rol = self.current_user.get("rol", "")
             self.root.title(f"{APP_NAME}  •  {empresa}  |  {nom} ({rol})")
             if hasattr(self, "lbl_header_usuario"):
-                self.lbl_header_usuario.configure(text=f"👤 {nom} ({rol})")
+                nom_corto = (nom[:15] + "…") if len(nom) > 16 else nom
+                self.lbl_header_usuario.configure(text=nom_corto)
+            if hasattr(self, "lbl_header_rol"):
+                self.lbl_header_rol.configure(text=rol)
         else:
             self.root.title(f"{APP_NAME}  •  {empresa}")
             if hasattr(self, "lbl_header_usuario"):
                 self.lbl_header_usuario.configure(text="")
+            if hasattr(self, "lbl_header_rol"):
+                self.lbl_header_rol.configure(text="")
         if hasattr(self, "lbl_header_empresa"):
-            self.lbl_header_empresa.configure(text=f"  •  {empresa}")
+            self.lbl_header_empresa.configure(text=emp_corta)
+
+    def _sincronizar_switch_tema(self):
+        if not hasattr(self, "switch_tema"):
+            return
+        import customtkinter as ctk
+        modo_real = ctk.get_appearance_mode()
+        self._syncing_theme_switch = True
+        try:
+            if modo_real == "Dark":
+                self.switch_tema.select()
+            else:
+                self.switch_tema.deselect()
+        finally:
+            self._syncing_theme_switch = False
+
+    def _on_switch_tema(self):
+        if self._syncing_theme_switch:
+            return
+        self.alternar_tema_rapido()
 
     def alternar_tema_rapido(self):
         import customtkinter as ctk
@@ -151,8 +224,7 @@ class InventarioApp:
         nuevo = "Light" if actual == "Dark" else "Dark"
         ctk.set_appearance_mode(nuevo)
         self.actualizar_estilos_treeview()
-        if hasattr(self, "btn_tema_rapido"):
-            self.btn_tema_rapido.configure(text="☀️ Claro" if nuevo == "Dark" else "🌙 Noche")
+        self._sincronizar_switch_tema()
         if self.config:
             c = self.config
             database.guardar_configuracion(
@@ -167,7 +239,7 @@ class InventarioApp:
         self.actualizar_titulo_ventana()
         if hasattr(self, "btn_header_ajustes"):
             if self.es_admin():
-                self.btn_header_ajustes.pack(side=tk.RIGHT, padx=4, pady=8, before=self.lbl_header_usuario)
+                self.btn_header_ajustes.pack(fill=tk.X, padx=12, pady=(0, 2))
             else:
                 self.btn_header_ajustes.pack_forget()
         if hasattr(self, "inventario_controller"):
@@ -267,9 +339,9 @@ class InventarioApp:
     def actualizar_indicador_conexion(self, conectado):
         if hasattr(self, "lbl_conexion_pos"):
             if conectado:
-                self.lbl_conexion_pos.configure(text="🟢 En línea", text_color="#10B981")
+                self.lbl_conexion_pos.configure(text="● En línea", text_color=("#16A34A", "#4ADE80"))
             else:
-                self.lbl_conexion_pos.configure(text="🔴 Sin red (Local OK)", text_color="#F59E0B")
+                self.lbl_conexion_pos.configure(text="● Sin red (Local)", text_color=("#D97706", "#FBBF24"))
 
     def actualizar_labels_facturacion(self):
         if hasattr(self, "lbl_cliente_identificacion"):
@@ -296,7 +368,7 @@ class InventarioApp:
             label.image = None
 
     # ==========================================
-    # INTERFAZ PRINCIPAL (BARRA MARCA + PESTAÑAS)
+    # INTERFAZ PRINCIPAL (BARRA LATERAL OBSIDIANA + VISTAS)
     # ==========================================
     def crear_interfaz(self):
         style = ttk.Style()
@@ -309,70 +381,153 @@ class InventarioApp:
         # Contenedor del espacio de trabajo (se muestra tras iniciar sesión)
         self.workspace_frame = ctk.CTkFrame(self.root, fg_color=T.CANVAS_BG, corner_radius=0)
 
-        # Barra superior de marca Ronda (elegante, compacta, 44px)
-        topbar = ctk.CTkFrame(self.workspace_frame, fg_color=BRAND_DARK, corner_radius=0, height=44)
-        topbar.pack(fill=tk.X)
-        topbar.pack_propagate(False)
+        # ---- BARRA LATERAL OBSIDIANA (210px) ----
+        self.sidebar = ctk.CTkFrame(self.workspace_frame, width=210, fg_color=T.SIDEBAR_BG, corner_radius=0)
+        self.sidebar.pack(side=tk.LEFT, fill=tk.Y)
+        self.sidebar.pack_propagate(False)
 
-        self._logo_header_img = cargar_logo_ctk((28, 28))
+        # Bloque de marca (Logo + RONDA + Nombre del negocio)
+        brand_box = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        brand_box.pack(fill=tk.X, padx=14, pady=(18, 16))
+
+        self._logo_header_img = cargar_logo_ctk((42, 42))
         if self._logo_header_img:
-            ctk.CTkLabel(topbar, text="", image=self._logo_header_img).pack(side=tk.LEFT, padx=(14, 6), pady=6)
+            ctk.CTkLabel(brand_box, text="", image=self._logo_header_img).pack(side=tk.LEFT, padx=(0, 10))
 
-        ctk.CTkLabel(topbar, text=APP_NAME.upper(), font=("Segoe UI", 14, "bold"), text_color=BRAND_GOLD).pack(side=tk.LEFT, pady=6)
-
-        emp_txt = f"  •  {self.config['nombre_empresa']}" if self.config else ""
-        self.lbl_header_empresa = ctk.CTkLabel(topbar, text=emp_txt, font=("Segoe UI", 12, "bold"), text_color="#E2E8F0")
-        self.lbl_header_empresa.pack(side=tk.LEFT, pady=6)
-
-        ctk.CTkButton(
-            topbar, text="Salir", width=62, height=26, corner_radius=6,
-            fg_color="#1B212C", hover_color="#991B1B", text_color="#E2E8F0", font=("Segoe UI", 10, "bold"),
-            command=self.cerrar_sesion
-        ).pack(side=tk.RIGHT, padx=(4, 14), pady=8)
-
-        modo_init = ctk.get_appearance_mode()
-        self.btn_tema_rapido = ctk.CTkButton(
-            topbar, text="☀️ Claro" if modo_init == "Dark" else "🌙 Noche", width=76, height=26, corner_radius=6,
-            fg_color="#1B212C", hover_color="#2A3446", text_color="#E2E8F0", font=("Segoe UI", 10, "bold"),
-            command=self.alternar_tema_rapido
+        brand_txt = ctk.CTkFrame(brand_box, fg_color="transparent")
+        brand_txt.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ctk.CTkLabel(
+            brand_txt, text=APP_NAME.upper(), font=("Segoe UI", 17, "bold"),
+            text_color=BRAND_GOLD, anchor="w"
+        ).pack(fill=tk.X)
+        emp_raw = self.config["nombre_empresa"] if (self.config and self.config.get("nombre_empresa")) else "Mi Negocio"
+        emp_corta = (emp_raw[:18] + "…") if len(emp_raw) > 19 else emp_raw
+        self.lbl_header_empresa = ctk.CTkLabel(
+            brand_txt, text=emp_corta, font=("Segoe UI", 11),
+            text_color="#F1F5F9", anchor="w"
         )
-        self.btn_tema_rapido.pack(side=tk.RIGHT, padx=4, pady=8)
+        self.lbl_header_empresa.pack(fill=tk.X)
 
+        # Contenedor de navegación principal
+        nav_frame = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        nav_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=(4, 8))
+
+        # ---- PIE DE BARRA LATERAL (Ajustes, Modo noche, Perfil + Salir) ----
+        bottom_frame = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        bottom_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=(0, 12))
+
+        ctk.CTkFrame(bottom_frame, height=1, fg_color=T.SIDEBAR_DIVIDER, corner_radius=0).pack(
+            fill=tk.X, padx=14, pady=(0, 10)
+        )
+
+        # Slot dedicado para Ajustes (solo visible para Administrador)
+        self.slot_ajustes = ctk.CTkFrame(bottom_frame, fg_color="transparent")
+        self.slot_ajustes.pack(fill=tk.X)
+        icon_gear = cargar_icono_ctk("gear", "light", (17, 17))
         self.btn_header_ajustes = ctk.CTkButton(
-            topbar, text="⚙️ Ajustes", width=80, height=26, corner_radius=6,
-            fg_color="#1B212C", hover_color="#2A3446", text_color="#E2E8F0", font=("Segoe UI", 10, "bold"),
-            command=self.mostrar_editar_configuracion
+            self.slot_ajustes, text="  Ajustes", image=icon_gear, compound="left", anchor="w",
+            height=36, corner_radius=10, fg_color="transparent", hover_color=T.SIDEBAR_HOVER,
+            text_color=T.SIDEBAR_TEXT, font=("Segoe UI", 12),
+            command=self.mostrar_editar_configuracion,
         )
 
-        self.lbl_header_usuario = ctk.CTkLabel(topbar, text="", font=("Segoe UI", 10, "bold"), text_color="#94A3B8")
-        self.lbl_header_usuario.pack(side=tk.RIGHT, padx=10, pady=6)
+        # Fila Modo noche con Switch interactivo
+        row_tema = ctk.CTkFrame(bottom_frame, fg_color="transparent", height=36)
+        row_tema.pack(fill=tk.X, padx=18, pady=(4, 10))
+        row_tema.pack_propagate(False)
 
-        self.notebook = ctk.CTkTabview(
-            self.workspace_frame,
-            command=self.on_tab_changed,
-            fg_color=T.CANVAS_BG,
-            segmented_button_fg_color=("#E2E8F0", "#161E2C"),
-            segmented_button_selected_color=("#FFFFFF", "#243044"),
-            segmented_button_selected_hover_color=("#FFFFFF", "#2D3B52"),
-            segmented_button_unselected_color=("#E2E8F0", "#161E2C"),
-            segmented_button_unselected_hover_color=("#CBD5E1", "#1E293B"),
-            text_color=("#0F172A", "#F8FAFC"),
-            corner_radius=0,
+        icon_moon = cargar_icono_ctk("moon", "light", (16, 16))
+        if icon_moon:
+            ctk.CTkLabel(row_tema, text="", image=icon_moon).pack(side=tk.LEFT, padx=(0, 8))
+        ctk.CTkLabel(
+            row_tema, text="Modo noche", font=("Segoe UI", 12),
+            text_color=T.SIDEBAR_TEXT, anchor="w"
+        ).pack(side=tk.LEFT)
+
+        self.switch_tema = ctk.CTkSwitch(
+            row_tema, text="", width=42, switch_width=38, switch_height=20,
+            fg_color="#3B4252", progress_color=BRAND_GOLD,
+            button_color="#F8FAFC", button_hover_color="#FFFFFF",
+            command=self._on_switch_tema,
         )
-        self.notebook.pack(fill=tk.BOTH, expand=True, padx=8, pady=(4, 6))
+        self.switch_tema.pack(side=tk.RIGHT)
+        self._sincronizar_switch_tema()
 
-        self.tabs_orden = [
-            " 🛒 Venta Rápida ",
-            " 🍻 Mesas y Barra ",
-            " 💰 Caja y Turnos ",
-            " 📓 Créditos ",
-            " 📦 Inventario ",
-            " 📊 Historial ",
-            " 🚚 Proveedores ",
-            " 📈 Analíticas ",
+        ctk.CTkFrame(bottom_frame, height=1, fg_color=T.SIDEBAR_DIVIDER, corner_radius=0).pack(
+            fill=tk.X, padx=14, pady=(0, 10)
+        )
+
+        # Bloque de usuario y cierre de sesión
+        user_row = ctk.CTkFrame(bottom_frame, fg_color="transparent")
+        user_row.pack(fill=tk.X, padx=14, pady=(0, 2))
+
+        avatar = ctk.CTkFrame(user_row, width=36, height=36, corner_radius=18, fg_color="#64748B")
+        avatar.pack(side=tk.LEFT, padx=(0, 10))
+        avatar.pack_propagate(False)
+        icon_user = cargar_icono_ctk("user", "light", (18, 18))
+        ctk.CTkLabel(avatar, text="" if icon_user else "U", image=icon_user, text_color="#FFFFFF").pack(expand=True)
+
+        user_info = ctk.CTkFrame(user_row, fg_color="transparent")
+        user_info.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.lbl_header_usuario = ctk.CTkLabel(
+            user_info, text="Administrador", font=("Segoe UI", 11, "bold"),
+            text_color="#F8FAFC", anchor="w"
+        )
+        self.lbl_header_usuario.pack(fill=tk.X)
+        self.lbl_header_rol = ctk.CTkLabel(
+            user_info, text="Administrador", font=("Segoe UI", 10),
+            text_color=T.SIDEBAR_MUTED, anchor="w"
+        )
+        self.lbl_header_rol.pack(fill=tk.X)
+
+        icon_logout = cargar_icono_ctk("logout", "light", (16, 16))
+        ctk.CTkButton(
+            user_row, text="" if icon_logout else "Salir", image=icon_logout,
+            width=30, height=30, corner_radius=8,
+            fg_color="transparent", hover_color="#7F1D1D",
+            text_color=T.SIDEBAR_MUTED, command=self.cerrar_sesion,
+        ).pack(side=tk.RIGHT)
+
+        # ---- CONTENEDOR PRINCIPAL DE VISTAS ----
+        self.content_container = ctk.CTkFrame(self.workspace_frame, fg_color=T.CANVAS_BG, corner_radius=0)
+        self.content_container.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
+
+        self.notebook = _SidebarNavigator(self.content_container)
+
+        nav_items = [
+            (" 🛒 Venta Rápida ", "Venta rápida", "cart"),
+            (" 🍻 Mesas y Barra ", "Mesas y barra", "table"),
+            (" 💰 Caja y Turnos ", "Caja y turnos", "cash_register"),
+            (" 📓 Créditos ", "Créditos", "card"),
+            (" 📦 Inventario ", "Inventario", "box"),
+            (" 📊 Historial ", "Historial", "bars"),
+            (" 🚚 Proveedores ", "Proveedores", "truck"),
+            (" 📈 Analíticas ", "Analíticas", "trend"),
         ]
-        for tab_name in self.tabs_orden:
-            self.notebook.add(tab_name)
+        self.tabs_orden = [key for key, _lbl, _ico in nav_items]
+
+        def _ir_a_vista(tab_key):
+            self.notebook.set(tab_key)
+            self.on_tab_changed()
+
+        for tab_key, label_ui, icon_name in nav_items:
+            vista_frame = ctk.CTkFrame(self.content_container, fg_color=T.CANVAS_BG, corner_radius=0)
+            btn_nav = ctk.CTkButton(
+                nav_frame,
+                text=f"  {label_ui}",
+                image=cargar_icono_ctk(icon_name, "light", (18, 18)),
+                compound="left",
+                anchor="w",
+                height=39,
+                corner_radius=12,
+                fg_color="transparent",
+                hover_color=T.SIDEBAR_HOVER,
+                text_color=T.SIDEBAR_TEXT,
+                font=("Segoe UI", 12),
+                command=lambda k=tab_key: _ir_a_vista(k),
+            )
+            btn_nav.pack(fill=tk.X, pady=2)
+            self.notebook.register(tab_key, vista_frame, btn_nav, icon_name)
 
         self.tab_pos = self.notebook.tab(" 🛒 Venta Rápida ")
         self.tab_mesas = self.notebook.tab(" 🍻 Mesas y Barra ")
@@ -382,6 +537,8 @@ class InventarioApp:
         self.tab_reportes = self.notebook.tab(" 📊 Historial ")
         self.tab_proveedores = self.notebook.tab(" 🚚 Proveedores ")
         self.tab_analiticas = self.notebook.tab(" 📈 Analíticas ")
+
+        self.notebook.set(" 🛒 Venta Rápida ")
 
         # Inicializar controladores
         self.pos_controller = PosTab(self)
@@ -400,13 +557,13 @@ class InventarioApp:
         mode = ctk.get_appearance_mode()
 
         if mode == "Dark":
-            bg_color, fg_color = "#1E293B", "#F8FAFC"
-            heading_bg, heading_fg = "#0F172A", "#F8FAFC"
-            selected_bg, selected_fg = "#334155", "#FFFFFF"
+            bg_color, fg_color = "#151B26", "#F8FAFC"
+            heading_bg, heading_fg = "#0D1017", "#F8FAFC"
+            selected_bg, selected_fg = "#2D3748", "#FFFFFF"
         else:
-            bg_color, fg_color = "#FFFFFF", "#0F172A"
-            heading_bg, heading_fg = "#F1F5F9", "#334155"
-            selected_bg, selected_fg = "#FEF3C7", "#78350F"
+            bg_color, fg_color = "#FFFFFF", "#111318"
+            heading_bg, heading_fg = "#F1F3F5", "#334155"
+            selected_bg, selected_fg = "#FFF7E6", "#78350F"
 
         style.configure("Treeview", background=bg_color, foreground=fg_color, fieldbackground=bg_color, font=("Segoe UI", 10), rowheight=30)
         style.configure("Treeview.Heading", background=heading_bg, foreground=heading_fg, font=("Segoe UI", 10, "bold"))
@@ -425,7 +582,7 @@ class InventarioApp:
             messagebox.showwarning("Alerta de Stock Bajo", msg)
 
     # ==========================================
-    # ATAJOS DE TECLADO GLOBALES (F1..F8 y F12 Cobrar)
+    # ATAJOS DE TECLADO GLOBALES (F2 Buscar, Ctrl+1..8, F12 Cobrar)
     # ==========================================
     def configurar_atajos_teclado(self):
         def cambiar_tab(indice):
@@ -439,7 +596,21 @@ class InventarioApp:
                     pass
 
         for idx in range(len(self.tabs_orden)):
-            self.root.bind(f"<F{idx + 1}>", lambda e, i=idx: cambiar_tab(i))
+            self.root.bind(f"<Control-Key-{idx + 1}>", lambda e, i=idx: cambiar_tab(i))
+            if idx != 1:  # F2 se reserva para enfocar el buscador rápido en Venta rápida
+                self.root.bind(f"<F{idx + 1}>", lambda e, i=idx: cambiar_tab(i))
+
+        def atajo_f2(_e):
+            if self._en_login:
+                return
+            tab_activa = self.notebook.get().strip()
+            if tab_activa == "🛒 Venta Rápida" and hasattr(self, "pos_controller"):
+                self.pos_controller.entry_busca_pos.focus_set()
+                self.pos_controller.entry_busca_pos.select_range(0, tk.END)
+            else:
+                cambiar_tab(1)
+
+        self.root.bind("<F2>", atajo_f2)
 
         def atajo_cobrar(_e):
             if self._en_login:
@@ -650,6 +821,30 @@ def _ejecutar_smoke_test():
             app.on_tab_changed()
             root.update_idletasks()
             root.update()
+
+        # 4b. Probar flujo interactivo de Venta rápida v1.4 (tarjetas, carrito, stepper, pagos, tema)
+        app.notebook.set(" 🛒 Venta Rápida ")
+        app.on_tab_changed()
+        prods = database.obtener_productos_rapidos(limite=4)
+        assert len(prods) >= 2
+        for p in prods[:2]:
+            app.pos_controller._agregar_rapido_click(p[0], p[1] or "", p[2], float(p[4]), p[8], p[3] or "", p[6])
+        assert len(app.carrito) == 2
+        app.pos_controller._ajustar_item_por_indice(0, 1)
+        assert app.carrito[0]["cantidad"] == 2
+        app.pos_controller._alternar_panel_cliente()
+        app.pos_controller._alternar_panel_cliente()
+        app.pos_controller._alternar_ajuste("propina")
+        app.pos_controller.aplicar_propina_10()
+        app.pos_controller._limpiar_ajuste_activo()
+        for mp in ("Datáfono", "Transferencia", "Nequi", "Efectivo"):
+            app.pos_controller._seleccionar_metodo_pago(mp)
+        app.pos_controller.alternar_vista()
+        app.pos_controller.alternar_vista()
+        app.alternar_tema_rapido()
+        app.alternar_tema_rapido()
+        root.update_idletasks()
+        root.update()
 
         # 5. Volver al Login limpiamente
         app.mostrar_vista_login()

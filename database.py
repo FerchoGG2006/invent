@@ -504,7 +504,8 @@ def obtener_productos(filtro="", categoria=None):
         where_sql = f"WHERE {' AND '.join(condiciones)}" if condiciones else ""
         cursor.execute(f"""
             SELECT id, codigo, nombre, categoria, precio_costo, precio_venta,
-                   stock, stock_minimo, margen_utilidad, unidad_medida, COALESCE(es_combo, 0)
+                   stock, stock_minimo, margen_utilidad, unidad_medida, COALESCE(es_combo, 0),
+                   COALESCE(imagen_ruta, '')
             FROM productos
             {where_sql}
             ORDER BY nombre
@@ -518,14 +519,15 @@ def obtener_productos_rapidos(categoria=None, limite=30):
         cursor = conn.cursor()
         params = []
         where_sql = ""
-        if categoria and categoria not in ("Todas", "⭐ Populares"):
+        if categoria and categoria not in ("Todas", "⭐ Populares", "Populares"):
             where_sql = "WHERE p.categoria = ?"
             params.append(categoria)
 
         params.append(limite)
         cursor.execute(f"""
             SELECT p.id, p.codigo, p.nombre, COALESCE(p.categoria, ''), p.precio_venta,
-                   p.stock, COALESCE(p.es_combo, 0), COALESCE(SUM(v.cantidad), 0) AS vendidos
+                   p.stock, COALESCE(p.es_combo, 0), COALESCE(SUM(v.cantidad), 0) AS vendidos,
+                   COALESCE(p.imagen_ruta, ''), COALESCE(p.unidad_medida, ''), COALESCE(p.stock_minimo, 5)
             FROM productos p
             LEFT JOIN ventas v ON v.producto_id = p.id
             {where_sql}

@@ -3,9 +3,9 @@
 [Setup]
 AppId={{A7E4C912-6B3F-4D8A-9F21-5C8B3E1D4A77}
 AppName=Ronda
-AppVersion=1.3.2
+AppVersion=1.4.0
 AppPublisher=Ronda
-AppVerName=Ronda 1.3.2 - Estancos y Resto-bares
+AppVerName=Ronda 1.4.0 - Estancos y Resto-bares
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
@@ -15,7 +15,7 @@ DisableProgramGroupPage=yes
 SetupIconFile=assets\logo.ico
 UninstallDisplayIcon={app}\Ronda.exe
 OutputDir=dist
-OutputBaseFilename=Ronda_Setup_1.3.2
+OutputBaseFilename=Ronda_Setup_1.4.0
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern

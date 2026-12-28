@@ -16,6 +16,7 @@ a = Analysis(
         'darkdetect',
         'PIL',
         'PIL.Image',
+        'PIL.ImageOps',
         'PIL.ImageTk',
         'matplotlib',
         'matplotlib.backends.backend_tkagg',
