@@ -32,12 +32,31 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Smoke test Python GUI on Windows
+        run: |
+          python app.py --smoke-test
+
       - name: Build Ronda.exe with PyInstaller
         run: |
           pyinstaller --clean --noconfirm app.spec
           if (!(Test-Path "dist\Ronda.exe")) {
             Write-Error "Ronda.exe was not generated!"
             exit 1
+          }
+
+      - name: Smoke test compiled Ronda.exe on Windows
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath ".\dist\Ronda.exe" -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow
+          Write-Host "Ronda.exe --smoke-test exit code: $($proc.ExitCode)"
+          $crashLog = Join-Path $env:APPDATA "Ronda\crash.log"
+          if (Test-Path $crashLog) {
+            Write-Host "=== CRASH LOG ==="
+            Get-Content $crashLog
+          }
+          if ($proc.ExitCode -ne 0) {
+            Write-Error "Ronda.exe failed smoke test with exit code $($proc.ExitCode)"
+            exit $proc.ExitCode
           }
 
       - name: Build Ronda Windows Installer with Inno Setup

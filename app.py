@@ -157,17 +157,13 @@ class InventarioApp:
     # UTILIDADES DELEGADAS
     # ==========================================
     def obtener_ruta_imagenes(self):
-        if getattr(sys, 'frozen', False):
-            appdata = os.environ.get('APPDATA')
-            base_dir = os.path.join(appdata, "InventarioPOS") if appdata else os.path.dirname(sys.executable)
-        else:
-            base_dir = os.path.dirname(os.path.abspath(__file__))
+        base_dir = os.path.dirname(os.path.abspath(database.DB_NAME))
         img_dir = os.path.join(base_dir, "imagenes_productos")
         os.makedirs(img_dir, exist_ok=True)
         return img_dir
 
     def verificar_y_migrar_datos(self):
-        """Detecta instalaciones previas al correr como ejecutable y migra datos sin pérdida."""
+        """Detecta instalaciones portables previas junto al ejecutable y migra silenciosamente sin bloquear el arranque."""
         if not getattr(sys, 'frozen', False):
             return
 
@@ -178,6 +174,8 @@ class InventarioApp:
         exe_dir = os.path.dirname(sys.executable)
         cwd_dir = os.getcwd()
         posibles_rutas_db = [
+            os.path.join(exe_dir, "ronda.db"),
+            os.path.join(cwd_dir, "ronda.db"),
             os.path.join(exe_dir, "inventario_pos.db"),
             os.path.join(cwd_dir, "inventario_pos.db"),
             os.path.join(exe_dir, "inventario_barberia.db"),
@@ -202,38 +200,6 @@ class InventarioApp:
                     return
                 except Exception as e:
                     print(f"Error en migración silenciosa: {e}")
-
-        resp = messagebox.askyesno(
-            "Importar Datos de Versión Anterior",
-            "Detectamos que esta es una instalación nueva del sistema.\n\n"
-            "¿Deseas importar una base de datos de una instalación anterior?",
-            parent=self.root,
-        )
-        if not resp:
-            return
-
-        ruta_seleccionada = filedialog.askopenfilename(
-            title="Selecciona el archivo de base de datos (.db)",
-            filetypes=[("Base de Datos SQLite", "*.db")],
-            parent=self.root,
-        )
-        if ruta_seleccionada:
-            try:
-                os.makedirs(os.path.dirname(db_dest_path), exist_ok=True)
-                shutil.copy2(ruta_seleccionada, db_dest_path)
-                dir_imagenes_origen = os.path.join(os.path.dirname(ruta_seleccionada), "imagenes_productos")
-                if os.path.exists(dir_imagenes_origen):
-                    dir_imagenes_dest = self.obtener_ruta_imagenes()
-                    for item in os.listdir(dir_imagenes_origen):
-                        src_item = os.path.join(dir_imagenes_origen, item)
-                        dst_item = os.path.join(dir_imagenes_dest, item)
-                        if os.path.isdir(src_item):
-                            shutil.copytree(src_item, dst_item, dirs_exist_ok=True)
-                        else:
-                            shutil.copy2(src_item, dst_item)
-                messagebox.showinfo("Importación Exitosa", "¡Tus datos han sido importados con éxito!", parent=self.root)
-            except Exception as e:
-                messagebox.showerror("Error de Importación", f"No se pudieron importar los datos:\n{str(e)}", parent=self.root)
 
     def verificar_conexion_async(self):
         def on_result(conectado):
@@ -523,14 +489,97 @@ class InventarioApp:
             messagebox.showerror("Error", f"No se pudo reiniciar el sistema:\n{str(e)}")
 
 
-if __name__ == "__main__":
-    from utils import updater
-    if updater.aplicar_actualizacion_pendiente():
-        sys.exit(0)
+def _reportar_error_fatal(exc_text):
+    """Guarda el error en crash.log y muestra un cuadro nativo en Windows para no fallar en silencio."""
+    try:
+        appdata = os.environ.get("APPDATA")
+        log_dir = os.path.join(appdata, "Ronda") if appdata else os.path.dirname(os.path.abspath(database.DB_NAME))
+        os.makedirs(log_dir, exist_ok=True)
+        log_path = os.path.join(log_dir, "crash.log")
+        with open(log_path, "w", encoding="utf-8") as f:
+            f.write(exc_text)
+    except Exception:
+        log_path = "crash.log"
 
+    if "--smoke-test" in sys.argv:
+        sys.stderr.write(exc_text + "\n")
+        return
+
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            resumen = exc_text.strip().splitlines()[-1] if exc_text.strip() else "Error inesperado"
+            ctypes.windll.user32.MessageBoxW(
+                0,
+                f"Ronda encontró un error al iniciar:\n\n{resumen}\n\nDetalle guardado en:\n{log_path}",
+                "Ronda — Error al iniciar",
+                0x10,
+            )
+        except Exception:
+            pass
+
+
+def _ejecutar_smoke_test():
+    """Prueba automatizada de arranque real (usada en CI Windows antes de publicar el .exe)."""
+    import tempfile
     import customtkinter as ctk
-    ctk.set_appearance_mode("Light")
-    ctk.set_default_color_theme("blue")
-    root = ctk.CTk()
-    app = InventarioApp(root)
-    root.mainloop()
+
+    fd, tmp_db = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    os.remove(tmp_db)
+    database.DB_NAME = tmp_db
+
+    try:
+        ctk.set_appearance_mode("Dark")
+        ctk.set_default_color_theme("blue")
+        root = ctk.CTk()
+        app = InventarioApp(root)
+        root.update_idletasks()
+        root.update()
+
+        # Simular configuración + plantilla + login admin y recorrer TODAS las pestañas
+        database.guardar_configuracion("Demo Bar", "Admin", "3001234567", "Cra 1 # 2-3", "¡Gracias!")
+        database.cargar_plantilla_estanco_bar()
+        database.crear_usuario("admin", "1234", "Administrador", "Admin")
+        app.config = database.obtener_configuracion()
+        app.current_user = database.verificar_usuario("admin", "1234")
+        app.usuario_actual_id = app.current_user["id"]
+        app.aplicar_permisos_rol()
+
+        for tab_name in app.tabs_orden:
+            app.notebook.set(tab_name)
+            app.on_tab_changed()
+            root.update_idletasks()
+            root.update()
+
+        root.destroy()
+        print("SMOKE_TEST_OK")
+    finally:
+        if os.path.exists(tmp_db):
+            try:
+                os.remove(tmp_db)
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    import traceback
+    try:
+        if "--smoke-test" in sys.argv:
+            _ejecutar_smoke_test()
+            sys.exit(0)
+
+        from utils import updater
+        if updater.aplicar_actualizacion_pendiente():
+            sys.exit(0)
+
+        import customtkinter as ctk
+        ctk.set_appearance_mode("Dark")
+        ctk.set_default_color_theme("blue")
+        root = ctk.CTk()
+        app = InventarioApp(root)
+        root.mainloop()
+    except Exception:
+        _reportar_error_fatal(traceback.format_exc())
+        sys.exit(1)
+
