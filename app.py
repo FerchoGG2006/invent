@@ -14,6 +14,7 @@ from utils.fiscal import obtener_label_id_fiscal
 from utils.branding import APP_NAME, APP_TAGLINE, BRAND_DARK, BRAND_GOLD, aplicar_icono_ventana, cargar_logo_ctk
 from utils import updater
 from modules import config as config_module
+from modules.login_view import LoginView
 from modules.inventario import InventarioTab
 from modules.pos import PosTab
 from modules.mesas import MesasTab
@@ -26,10 +27,19 @@ from modules.creditos import CreditosTab
 class InventarioApp:
     def __init__(self, root):
         self.root = root
-        self.root.withdraw()  # Ocultar inmediatamente para evitar parpadeos
-        self.root.geometry("1280x780")
-        self.root.minsize(1100, 680)
-        self.root.configure(fg_color=("#F8FAFC", "#0F172A"))
+        self.root.title(APP_NAME)
+
+        # Tamaño adaptativo para que nunca se corte con la barra de tareas en portátiles
+        self.root.update_idletasks()
+        sw = max(1024, self.root.winfo_screenwidth())
+        sh = max(660, self.root.winfo_screenheight())
+        w = min(1260, sw - 60)
+        h = min(740, sh - 80)
+        x = max(0, (sw - w) // 2)
+        y = max(0, (sh - h) // 2 - 12)
+        self.root.geometry(f"{w}x{h}+{x}+{y}")
+        self.root.minsize(1024, 620)
+        self.root.configure(fg_color=("#F3F7FA", "#0F172A"))
         aplicar_icono_ventana(self.root)
 
         # Verificar y migrar datos de versiones anteriores antes de inicializar la base de datos
@@ -39,10 +49,8 @@ class InventarioApp:
         self.config = database.obtener_configuracion()
 
         import customtkinter as ctk
-        if self.config and self.config.get("tema"):
-            ctk.set_appearance_mode(self.config["tema"])
-        else:
-            ctk.set_appearance_mode("System")
+        tema_inicial = self.config.get("tema") if (self.config and self.config.get("tema")) else "Light"
+        ctk.set_appearance_mode(tema_inicial)
 
         self.carrito = []
         self.selected_cost_price = 0.0
@@ -50,24 +58,66 @@ class InventarioApp:
         self.imagen_ruta_form = ""
         self.current_user = None
         self.usuario_actual_id = None
+        self._en_login = True
 
         self.crear_interfaz()
         self.cargar_datos()
         self.pos_actualizar_alertas_pestaña()
 
-        cant_usuarios = database.obtener_cantidad_usuarios()
-        if not self.config or cant_usuarios == 0:
-            self.root.after(100, self.mostrar_configuracion_inicial)
-        else:
-            self.actualizar_titulo_ventana()
-            self.mostrar_splash(self.config)
+        # Vista de Login embebida (estilo Kredia: abre directo, cero popups cortados)
+        self.login_view = LoginView(self.root, self, on_login_success=self.completar_login)
+        self.mostrar_vista_login()
+
+        # Atajo secreto Ctrl+Shift+R para Panel Maestro del Creador cuando está en Login
+        def _shortcut_creator(_event=None):
+            if self._en_login and hasattr(self, "login_view"):
+                self.login_view.open_creator_panel()
+                return "break"
+            return None
+
+        self.root.bind("<Control-Shift-R>", _shortcut_creator)
+        self.root.bind("<Control-Shift-r>", _shortcut_creator)
 
         # Buscar actualizaciones y mensajes globales en segundo plano
         updater.buscar_actualizaciones(self)
 
-        # Iniciar sincronización en la nube en segundo plano (solo si el usuario la configuró)
+        # Iniciar sincronización en la nube en segundo plano (solo si el creador la configuró)
         from utils import sync
         sync.iniciar_hilo_sincronizacion(self)
+
+    # ==========================================
+    # TRANSICIÓN LOGIN <-> ESPACIO DE TRABAJO
+    # ==========================================
+    def mostrar_vista_login(self):
+        self._en_login = True
+        if hasattr(self, "workspace_frame"):
+            self.workspace_frame.pack_forget()
+        self.root.title(APP_NAME)
+        self.login_view.pack(fill=tk.BOTH, expand=True)
+        self.login_view.refresh()
+        config_module._traer_al_frente(self.root)
+
+    def completar_login(self, usuario_autenticado):
+        import customtkinter as ctk
+
+        self.current_user = usuario_autenticado
+        self.usuario_actual_id = usuario_autenticado["id"]
+        self.config = database.obtener_configuracion()
+        self._en_login = False
+
+        tema = self.config.get("tema") if (self.config and self.config.get("tema")) else "Light"
+        ctk.set_appearance_mode(tema)
+        self.actualizar_estilos_treeview()
+        if hasattr(self, "btn_tema_rapido"):
+            modo_real = ctk.get_appearance_mode()
+            self.btn_tema_rapido.configure(text="☀️ Claro" if modo_real == "Dark" else "🌙 Noche")
+
+        self.login_view.pack_forget()
+        self.workspace_frame.pack(fill=tk.BOTH, expand=True)
+        self.cargar_datos()
+        self.aplicar_permisos_rol()
+        config_module._traer_al_frente(self.root)
+        self.root.after(1200, self.verificar_stock_bajo_inicio)
 
     # ==========================================
     # ROLES Y SEGURIDAD ANTIFRAUDE
@@ -115,6 +165,11 @@ class InventarioApp:
 
     def aplicar_permisos_rol(self):
         self.actualizar_titulo_ventana()
+        if hasattr(self, "btn_header_ajustes"):
+            if self.es_admin():
+                self.btn_header_ajustes.pack(side=tk.RIGHT, padx=4, pady=8, before=self.lbl_header_usuario)
+            else:
+                self.btn_header_ajustes.pack_forget()
         if hasattr(self, "inventario_controller"):
             self.inventario_controller.aplicar_permisos_rol()
         if hasattr(self, "reportes_controller"):
@@ -250,8 +305,11 @@ class InventarioApp:
 
         import customtkinter as ctk
 
+        # Contenedor del espacio de trabajo (se muestra tras iniciar sesión)
+        self.workspace_frame = ctk.CTkFrame(self.root, fg_color=("#F3F7FA", "#0F172A"), corner_radius=0)
+
         # Barra superior de marca Ronda (elegante, compacta, 44px)
-        topbar = ctk.CTkFrame(self.root, fg_color=BRAND_DARK, corner_radius=0, height=44)
+        topbar = ctk.CTkFrame(self.workspace_frame, fg_color=BRAND_DARK, corner_radius=0, height=44)
         topbar.pack(fill=tk.X)
         topbar.pack_propagate(False)
 
@@ -279,11 +337,17 @@ class InventarioApp:
         )
         self.btn_tema_rapido.pack(side=tk.RIGHT, padx=4, pady=8)
 
+        self.btn_header_ajustes = ctk.CTkButton(
+            topbar, text="⚙️ Ajustes", width=82, height=26, corner_radius=6,
+            fg_color="#1E293B", hover_color="#334155", text_color="#E2E8F0", font=("Segoe UI", 10, "bold"),
+            command=self.mostrar_editar_configuracion
+        )
+
         self.lbl_header_usuario = ctk.CTkLabel(topbar, text="", font=("Segoe UI", 10, "bold"), text_color="#94A3B8")
         self.lbl_header_usuario.pack(side=tk.RIGHT, padx=10, pady=6)
 
         self.notebook = ctk.CTkTabview(
-            self.root,
+            self.workspace_frame,
             command=self.on_tab_changed,
             segmented_button_selected_color="#D97706",
             segmented_button_unselected_color=("#E2E8F0", "#1E293B"),
@@ -325,7 +389,6 @@ class InventarioApp:
         self.proveedores_controller = ProveedoresTab(self)
 
         self.configurar_atajos_teclado()
-        self.root.after(2000, self.verificar_stock_bajo_inicio)
 
     def actualizar_estilos_treeview(self):
         style = ttk.Style()
@@ -346,7 +409,7 @@ class InventarioApp:
         style.map("Treeview", background=[('selected', selected_bg)], foreground=[('selected', selected_fg)])
 
     def verificar_stock_bajo_inicio(self):
-        if not self.current_user:
+        if self._en_login or not self.current_user:
             return
         productos_bajos = database.obtener_productos_stock_bajo()
         if productos_bajos:
@@ -362,6 +425,8 @@ class InventarioApp:
     # ==========================================
     def configurar_atajos_teclado(self):
         def cambiar_tab(indice):
+            if self._en_login:
+                return
             if 0 <= indice < len(self.tabs_orden):
                 try:
                     self.notebook.set(self.tabs_orden[indice])
@@ -373,6 +438,8 @@ class InventarioApp:
             self.root.bind(f"<F{idx + 1}>", lambda e, i=idx: cambiar_tab(i))
 
         def atajo_cobrar(_e):
+            if self._en_login:
+                return
             tab_activa = self.notebook.get().strip()
             if tab_activa == "🛒 Venta Rápida":
                 self.pos_controller.pos_procesar_venta()
@@ -482,8 +549,7 @@ class InventarioApp:
             messagebox.showinfo("Sistema Reiniciado", "El sistema ha sido vaciado con éxito.")
 
             if borrar_config:
-                self.root.withdraw()
-                self.mostrar_configuracion_inicial()
+                self.mostrar_vista_login()
             else:
                 self.cargar_datos()
                 if hasattr(self, "mesas_controller"):
@@ -526,6 +592,7 @@ def _ejecutar_smoke_test():
     """Prueba automatizada de arranque real (usada en CI Windows antes de publicar el .exe)."""
     import tempfile
     import customtkinter as ctk
+    from utils import licensing
 
     fd, tmp_db = tempfile.mkstemp(suffix=".db")
     os.close(fd)
@@ -533,21 +600,46 @@ def _ejecutar_smoke_test():
     database.DB_NAME = tmp_db
 
     try:
-        ctk.set_appearance_mode("Dark")
+        ctk.set_appearance_mode("Light")
         ctk.set_default_color_theme("blue")
         root = ctk.CTk()
         app = InventarioApp(root)
         root.update_idletasks()
         root.update()
 
-        # Simular configuración + plantilla + login admin y recorrer TODAS las pestañas
-        database.guardar_configuracion("Demo Bar", "Admin", "3001234567", "Cra 1 # 2-3", "¡Gracias!")
-        database.cargar_plantilla_estanco_bar()
-        database.crear_usuario("admin", "1234", "Administrador", "Admin")
-        app.config = database.obtener_configuracion()
-        app.current_user = database.verificar_usuario("admin", "1234")
-        app.usuario_actual_id = app.current_user["id"]
-        app.aplicar_permisos_rol()
+        # 1. Verificar estado inicial sin activar en LoginView embebido
+        assert app._en_login is True
+        lic0 = licensing.obtener_estado_licencia()
+        assert lic0["estado"] == "SIN_ACTIVAR" and not lic0["permitido"]
+
+        # 2. Generar y aplicar código de activación firmado offline (HMAC)
+        codigo, _vence = licensing.generar_codigo_activacion("Anual")
+        ok_act, msg_act = licensing.activar_local_con_codigo(
+            codigo=codigo,
+            nombre_local="Estanco Smoke Test",
+            tipo_negocio="Estanco / Resto-bar",
+            whatsapp_dueno="3001234567",
+            admin_usuario="admin",
+            admin_clave="1234",
+            cargar_catalogo=True,
+        )
+        assert ok_act, f"Fallo activación: {msg_act}"
+        lic1 = licensing.obtener_estado_licencia()
+        assert lic1["permitido"] and lic1["estado"] == "ACTIVA"
+
+        # 3. Verificar bloqueo por suspensión y reactivación
+        licensing.guardar_licencia_manual("SUSPENDIDA", "Anual", "")
+        assert not licensing.obtener_estado_licencia()["permitido"]
+        licensing.guardar_licencia_manual("ACTIVA", "Anual", "")
+        assert licensing.obtener_estado_licencia()["permitido"]
+
+        # 4. Completar login (Login -> Workspace) y recorrer TODAS las pestañas
+        user = database.verificar_usuario("admin", "1234")
+        assert user is not None
+        app.completar_login(user)
+        assert app._en_login is False
+        root.update_idletasks()
+        root.update()
 
         for tab_name in app.tabs_orden:
             app.notebook.set(tab_name)
@@ -555,14 +647,21 @@ def _ejecutar_smoke_test():
             root.update_idletasks()
             root.update()
 
+        # 5. Volver al Login limpiamente
+        app.mostrar_vista_login()
+        assert app._en_login is True
+        root.update_idletasks()
+        root.update()
+
         root.destroy()
         print("SMOKE_TEST_OK")
     finally:
-        if os.path.exists(tmp_db):
-            try:
-                os.remove(tmp_db)
-            except OSError:
-                pass
+        for path_clean in (tmp_db, os.path.join(os.path.dirname(tmp_db), "remembered_login.json")):
+            if os.path.exists(path_clean):
+                try:
+                    os.remove(path_clean)
+                except OSError:
+                    pass
 
 
 if __name__ == "__main__":
@@ -577,7 +676,7 @@ if __name__ == "__main__":
             sys.exit(0)
 
         import customtkinter as ctk
-        ctk.set_appearance_mode("Dark")
+        ctk.set_appearance_mode("Light")
         ctk.set_default_color_theme("blue")
         root = ctk.CTk()
         app = InventarioApp(root)

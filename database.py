@@ -341,6 +341,14 @@ def init_db():
             )
         """)
 
+        # --- TABLA DE METADATOS DEL SISTEMA (LICENCIAS, ACTIVACIÓN Y PANEL MAESTRO) ---
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS sistema_meta (
+                clave TEXT PRIMARY KEY,
+                valor TEXT NOT NULL DEFAULT ''
+            )
+        """)
+
         # --- MIGRACIONES (ALTER TABLE PARA TABLAS EXISTENTES) ---
         columnas_config = [
             ("impresora_ticket", "TEXT"),
@@ -1478,6 +1486,39 @@ def eliminar_configuracion():
         conn.commit()
 
 
+def obtener_meta(clave, default=""):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT valor FROM sistema_meta WHERE clave = ?", (clave,))
+        res = cursor.fetchone()
+        return res[0] if res else default
+
+
+def guardar_meta(clave, valor):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO sistema_meta (clave, valor) VALUES (?, ?) "
+            "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
+            (clave, str(valor) if valor is not None else ""),
+        )
+        conn.commit()
+
+
+def eliminar_meta(clave):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM sistema_meta WHERE clave = ?", (clave,))
+        conn.commit()
+
+
+def obtener_todas_metas():
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT clave, valor FROM sistema_meta")
+        return {row[0]: row[1] for row in cursor.fetchall()}
+
+
 def hash_clave(clave):
     return hashlib.sha256(clave.encode('utf-8')).hexdigest()
 
@@ -1495,6 +1536,22 @@ def crear_usuario(usuario, clave, rol='Administrador', nombre=""):
             return True
         except sqlite3.IntegrityError:
             return False
+
+
+def obtener_primer_administrador():
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, usuario, rol, COALESCE(nombre, usuario)
+            FROM usuarios
+            WHERE rol = 'Administrador'
+            ORDER BY id ASC
+            LIMIT 1
+        """)
+        res = cursor.fetchone()
+        if res:
+            return {"id": res[0], "usuario": res[1], "rol": res[2], "nombre": res[3]}
+        return None
 
 
 def verificar_usuario(usuario, clave):
