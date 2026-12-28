@@ -11,6 +11,8 @@ from tkinter import ttk, messagebox, simpledialog
 import customtkinter as ctk
 import database
 from utils.tickets import generar_texto_cierre_turno, abrir_whatsapp
+from utils.branding import BRAND_DARK, BRAND_GOLD_LIGHT
+from utils import theme as T
 
 
 DENOMINACIONES_COP = [100000, 50000, 20000, 10000, 5000, 2000, 1000]
@@ -29,97 +31,106 @@ class CajaTab:
     def construir_tab(self):
         # Panel Izquierdo (Control y Resumen)
         frame_control = ctk.CTkScrollableFrame(
-            self.tab, width=340, fg_color=("#FFFFFF", "#1E293B"),
-            border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=12
+            self.tab, width=340, fg_color=T.SURFACE_BG,
+            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12
         )
-        frame_control.pack(side=tk.LEFT, fill=tk.Y, padx=(15, 10), pady=15)
+        frame_control.pack(side=tk.LEFT, fill=tk.Y, padx=(10, 8), pady=10)
 
-        ctk.CTkLabel(frame_control, text="💰 CAJA Y TURNOS", font=("Segoe UI", 15, "bold"), text_color=("#0F172A", "#F8FAFC")).pack(pady=(12, 6))
+        ctk.CTkLabel(frame_control, text="CAJA Y TURNOS", font=("Segoe UI", 13, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=(12, 6))
 
         # Tarjeta de Estado
-        self.frame_estado = ctk.CTkFrame(frame_control, fg_color="#FEE2E2", corner_radius=8)
+        self.frame_estado = ctk.CTkFrame(frame_control, fg_color=T.DANGER_SOFT_BG, border_color=T.DANGER_SOFT_BORDER, border_width=1, corner_radius=10)
         self.frame_estado.pack(fill=tk.X, padx=14, pady=6)
 
-        self.lbl_estado_titulo = ctk.CTkLabel(self.frame_estado, text="ESTADO DEL TURNO", font=("Segoe UI", 10, "bold"), text_color="#991B1B")
+        self.lbl_estado_titulo = ctk.CTkLabel(self.frame_estado, text="ESTADO DEL TURNO", font=("Segoe UI", 9, "bold"), text_color=T.DANGER_TEXT)
         self.lbl_estado_titulo.pack(pady=(8, 0))
-        self.lbl_estado_valor = ctk.CTkLabel(self.frame_estado, text="CERRADO", font=("Segoe UI", 18, "bold"), text_color="#DC2626")
+        self.lbl_estado_valor = ctk.CTkLabel(self.frame_estado, text="CERRADO", font=("Segoe UI", 17, "bold"), text_color=T.DANGER_TEXT)
         self.lbl_estado_valor.pack(pady=(0, 2))
-        self.lbl_turno_meta = ctk.CTkLabel(self.frame_estado, text="", font=("Segoe UI", 9), text_color="#7F1D1D")
+        self.lbl_turno_meta = ctk.CTkLabel(self.frame_estado, text="", font=("Segoe UI", 9), text_color=T.TEXT_MUTED)
         self.lbl_turno_meta.pack(pady=(0, 8))
 
         # Monto base
-        ctk.CTkLabel(frame_control, text="Base / Sencillo de Apertura ($)", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W, padx=14, pady=(10, 3))
-        self.entry_apertura = ctk.CTkEntry(frame_control, font=("Segoe UI", 12, "bold"), height=36, corner_radius=6, justify="center")
+        ctk.CTkLabel(frame_control, text="Base / Sencillo de Apertura ($)", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=14, pady=(10, 3))
+        self.entry_apertura = ctk.CTkEntry(frame_control, font=("Segoe UI", 12, "bold"), height=36, corner_radius=8, justify="center")
         self.entry_apertura.pack(fill=tk.X, padx=14)
         self.entry_apertura.insert(0, "0")
 
         self.btn_abrir_turno = ctk.CTkButton(
-            frame_control, text="🔓 Abrir Turno", font=("Segoe UI", 12, "bold"),
-            fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", height=40, corner_radius=8, command=self.abrir_turno
+            frame_control, text="Abrir Turno", font=("Segoe UI", 12, "bold"),
+            fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=40, corner_radius=9, command=self.abrir_turno
         )
         self.btn_abrir_turno.pack(fill=tk.X, padx=14, pady=(12, 6))
 
-        # Botones de Gasto / Ingreso rápido
+        # Botones de Gasto / Ingreso rápido (neutros)
         frame_movs = ctk.CTkFrame(frame_control, fg_color="transparent")
         frame_movs.pack(fill=tk.X, padx=14, pady=4)
         self.btn_egreso = ctk.CTkButton(
-            frame_movs, text="💸 Registrar Gasto", font=("Segoe UI", 10, "bold"),
-            fg_color="#F59E0B", hover_color="#D97706", text_color="#FFFFFF", height=34, corner_radius=6,
+            frame_movs, text="Registrar Gasto", font=("Segoe UI", 10, "bold"),
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
+            text_color=T.NEUTRAL_TEXT, height=34, corner_radius=8,
             state=tk.DISABLED, command=lambda: self.modal_movimiento("Egreso")
         )
         self.btn_egreso.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
 
         self.btn_ingreso = ctk.CTkButton(
-            frame_movs, text="➕ Ingreso", font=("Segoe UI", 10, "bold"),
-            fg_color="#0EA5E9", hover_color="#0284C7", text_color="#FFFFFF", height=34, corner_radius=6,
+            frame_movs, text="+ Ingreso", font=("Segoe UI", 10, "bold"),
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
+            text_color=T.NEUTRAL_TEXT, height=34, corner_radius=8,
             state=tk.DISABLED, command=lambda: self.modal_movimiento("Ingreso")
         )
         self.btn_ingreso.pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(4, 0))
 
         self.btn_cerrar_turno = ctk.CTkButton(
-            frame_control, text="🔒 Cerrar Turno (Arqueo)", font=("Segoe UI", 12, "bold"),
-            fg_color="#EF4444", hover_color="#DC2626", text_color="#FFFFFF", height=40, corner_radius=8,
+            frame_control, text="Cerrar Turno (Arqueo)", font=("Segoe UI", 11, "bold"),
+            fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1,
+            text_color=T.DANGER_TEXT, height=38, corner_radius=9,
             state=tk.DISABLED, command=self.cerrar_turno
         )
         self.btn_cerrar_turno.pack(fill=tk.X, padx=14, pady=(6, 10))
 
         # Resumen en vivo del turno
-        self.frame_resumen = ctk.CTkFrame(frame_control, fg_color=("#F8FAFC", "#0F172A"), corner_radius=8, border_color=("#E2E8F0", "#334155"), border_width=1)
+        self.frame_resumen = ctk.CTkFrame(frame_control, fg_color=T.SURFACE_SUBTLE, corner_radius=10, border_color=T.BORDER_SUBTLE, border_width=1)
         self.frame_resumen.pack(fill=tk.X, padx=14, pady=6)
 
-        ctk.CTkLabel(self.frame_resumen, text="RESUMEN DEL TURNO", font=("Segoe UI", 10, "bold"), text_color="#4F46E5").pack(anchor=tk.W, padx=12, pady=(8, 4))
+        ctk.CTkLabel(self.frame_resumen, text="RESUMEN DEL TURNO", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=12, pady=(8, 4))
         self.lbl_resumen_detalle = ctk.CTkLabel(
             self.frame_resumen, text="Sin turno activo", font=("Consolas", 10),
-            text_color=("#334155", "#E2E8F0"), justify=tk.LEFT, anchor="w"
+            text_color=T.TEXT_SECONDARY, justify=tk.LEFT, anchor="w"
         )
         self.lbl_resumen_detalle.pack(fill=tk.X, padx=12, pady=(0, 10))
 
-        # Botones de WhatsApp e Historial
+        # Botones de WhatsApp e Historial (neutros limpios)
         self.btn_whatsapp_turno = ctk.CTkButton(
-            frame_control, text="📱 Enviar Resumen por WhatsApp", font=("Segoe UI", 10, "bold"),
-            fg_color="#16A34A", hover_color="#15803D", text_color="#FFFFFF", height=34, corner_radius=6,
+            frame_control, text="Enviar Resumen por WhatsApp", font=("Segoe UI", 10, "bold"),
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
+            text_color=T.NEUTRAL_TEXT, height=34, corner_radius=8,
             state=tk.DISABLED, command=self.enviar_resumen_whatsapp
         )
         self.btn_whatsapp_turno.pack(fill=tk.X, padx=14, pady=(6, 4))
 
         self.btn_historial_turnos = ctk.CTkButton(
-            frame_control, text="📜 Historial de Turnos", font=("Segoe UI", 10, "bold"),
-            fg_color="#6366F1", hover_color="#4F46E5", text_color="#FFFFFF", height=34, corner_radius=6,
+            frame_control, text="Historial de Turnos", font=("Segoe UI", 10, "bold"),
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
+            text_color=T.NEUTRAL_TEXT, height=34, corner_radius=8,
             command=self.mostrar_historial_turnos
         )
         self.btn_historial_turnos.pack(fill=tk.X, padx=14, pady=(2, 14))
 
         # Panel Derecho (Movimientos del turno)
         frame_grid = ctk.CTkFrame(
-            self.tab, fg_color=("#FFFFFF", "#1E293B"),
-            border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=12
+            self.tab, fg_color=T.SURFACE_BG,
+            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12
         )
-        frame_grid.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(5, 15), pady=15)
+        frame_grid.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(4, 10), pady=10)
 
         header_movs = ctk.CTkFrame(frame_grid, fg_color="transparent")
         header_movs.pack(fill=tk.X, padx=18, pady=(14, 8))
-        ctk.CTkLabel(header_movs, text="Movimientos y Ventas del Turno Actual", font=("Segoe UI", 13, "bold"), text_color=("#0F172A", "#F8FAFC")).pack(side=tk.LEFT)
-        ctk.CTkButton(header_movs, text="🔄 Actualizar", width=95, height=28, command=self.verificar_estado).pack(side=tk.RIGHT)
+        ctk.CTkLabel(header_movs, text="Movimientos y Ventas del Turno Actual", font=("Segoe UI", 12, "bold"), text_color=T.TEXT_PRIMARY).pack(side=tk.LEFT)
+        ctk.CTkButton(
+            header_movs, text="Actualizar", width=90, height=28, corner_radius=8,
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
+            text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=self.verificar_estado
+        ).pack(side=tk.RIGHT)
 
         frame_tbl = ctk.CTkFrame(frame_grid, fg_color="transparent")
         frame_tbl.pack(fill=tk.BOTH, expand=True, padx=18, pady=(0, 18))
@@ -305,7 +316,7 @@ class CajaTab:
             else:
                 messagebox.showerror("Error", msg, parent=win)
 
-        ctk.CTkButton(body, text="Guardar Movimiento", height=38, fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", font=("Segoe UI", 11, "bold"), command=guardar).pack(fill=tk.X)
+        ctk.CTkButton(body, text="Guardar Movimiento", height=38, corner_radius=9, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=("Segoe UI", 11, "bold"), command=guardar).pack(fill=tk.X)
 
     def cerrar_turno(self):
         if not self.turno_actual:
@@ -329,15 +340,16 @@ class CajaTab:
         win = ctk.CTkToplevel(self.app.root)
         win.title("Cierre de Turno - Arqueo de Caja")
         win.geometry("460x570")
-        win.configure(fg_color=("#F8FAFC", "#0F172A"))
+        win.configure(fg_color=T.CANVAS_BG)
         win.grab_set()
         win.update_idletasks()
         win.geometry(f"+{(win.winfo_screenwidth() // 2) - 230}+{max(20, (win.winfo_screenheight() // 2) - 285)}")
 
-        hdr = ctk.CTkFrame(win, fg_color="#DC2626", corner_radius=0, height=56)
+        hdr = ctk.CTkFrame(win, fg_color=BRAND_DARK, corner_radius=0, height=54)
         hdr.pack(fill=tk.X)
-        titulo_hdr = "🔒 CIERRE DE TURNO (ARQUEO)" if es_admin else "🔒 CIERRE DE TURNO (MODO CIEGO)"
-        ctk.CTkLabel(hdr, text=titulo_hdr, font=("Segoe UI", 12, "bold"), text_color="#FFFFFF").pack(pady=15)
+        hdr.pack_propagate(False)
+        titulo_hdr = "CIERRE DE TURNO (ARQUEO)" if es_admin else "CIERRE DE TURNO (MODO CIEGO)"
+        ctk.CTkLabel(hdr, text=titulo_hdr, font=("Segoe UI", 12, "bold"), text_color=BRAND_GOLD_LIGHT).pack(pady=15)
 
         body = ctk.CTkScrollableFrame(win, fg_color="transparent")
         body.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
@@ -346,19 +358,19 @@ class CajaTab:
             ctk.CTkLabel(
                 body,
                 text=f"Efectivo esperado en caja: ${resumen['esperado_efectivo']:,.0f}",
-                font=("Segoe UI", 12, "bold"), text_color="#4F46E5"
+                font=("Segoe UI", 12, "bold"), text_color=T.TEXT_PRIMARY
             ).pack(pady=(4, 8))
         else:
             ctk.CTkLabel(
                 body,
                 text="Cuenta el efectivo físico en tu cajón e ingresa las cantidades.\nEl sistema registrará el arqueo automáticamente.",
-                font=("Segoe UI", 10, "italic"), text_color=("#64748B", "#94A3B8"), justify=tk.CENTER
+                font=("Segoe UI", 10, "italic"), text_color=T.TEXT_MUTED, justify=tk.CENTER
             ).pack(pady=(4, 8))
 
         # Contador rápido por billetes colombianos
-        frame_billetes = ctk.CTkFrame(body, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=8)
+        frame_billetes = ctk.CTkFrame(body, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=10)
         frame_billetes.pack(fill=tk.X, pady=6)
-        ctk.CTkLabel(frame_billetes, text="Conteo rápido por billetes (Opcional)", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(pady=(8, 4))
+        ctk.CTkLabel(frame_billetes, text="Conteo rápido por billetes (Opcional)", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(pady=(8, 4))
 
         bill_entries = {}
         ent_monedas = None
@@ -387,7 +399,7 @@ class CajaTab:
             c = idx % 2
             cel = ctk.CTkFrame(grid_b, fg_color="transparent")
             cel.grid(row=r, column=c, sticky="ew", padx=6, pady=3)
-            ctk.CTkLabel(cel, text=f"${denom:,.0f} x", width=78, anchor="w", font=("Segoe UI", 10, "bold"), text_color=("#334155", "#E2E8F0")).pack(side=tk.LEFT)
+            ctk.CTkLabel(cel, text=f"${denom:,.0f} x", width=78, anchor="w", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(side=tk.LEFT)
             e = ctk.CTkEntry(cel, width=65, height=26, justify="center")
             e.pack(side=tk.RIGHT)
             e.bind("<KeyRelease>", recalcular_desde_billetes)
@@ -396,12 +408,12 @@ class CajaTab:
         # Monedas
         cel_m = ctk.CTkFrame(grid_b, fg_color="transparent")
         cel_m.grid(row=len(DENOMINACIONES_COP) // 2, column=len(DENOMINACIONES_COP) % 2, sticky="ew", padx=6, pady=3)
-        ctk.CTkLabel(cel_m, text="Monedas ($)", width=78, anchor="w", font=("Segoe UI", 10, "bold"), text_color=("#334155", "#E2E8F0")).pack(side=tk.LEFT)
+        ctk.CTkLabel(cel_m, text="Monedas ($)", width=78, anchor="w", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(side=tk.LEFT)
         ent_monedas = ctk.CTkEntry(cel_m, width=65, height=26, justify="center")
         ent_monedas.pack(side=tk.RIGHT)
         ent_monedas.bind("<KeyRelease>", recalcular_desde_billetes)
 
-        ctk.CTkLabel(body, text="TOTAL EFECTIVO FÍSICO CONTADO ($):", font=("Segoe UI", 11, "bold"), text_color=("#0F172A", "#F8FAFC")).pack(anchor=tk.W, pady=(12, 3))
+        ctk.CTkLabel(body, text="TOTAL EFECTIVO FÍSICO CONTADO ($):", font=("Segoe UI", 11, "bold"), text_color=T.TEXT_PRIMARY).pack(anchor=tk.W, pady=(12, 3))
         ent_total_real = ctk.CTkEntry(body, font=("Segoe UI", 16, "bold"), height=42, justify="center")
         ent_total_real.pack(fill=tk.X, pady=(0, 14))
         ent_total_real.focus_set()
@@ -427,8 +439,8 @@ class CajaTab:
             self._mostrar_post_cierre(resumen_final, cierre_real, esperado, diferencia, es_admin)
 
         ctk.CTkButton(
-            body, text="✅ Confirmar Cierre de Turno", font=("Segoe UI", 12, "bold"),
-            fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", height=42, corner_radius=8,
+            body, text="Confirmar Cierre de Turno", font=("Segoe UI", 12, "bold"),
+            fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=42, corner_radius=9,
             command=confirmar_cierre
         ).pack(fill=tk.X, pady=(4, 10))
 
@@ -449,24 +461,25 @@ class CajaTab:
         win = ctk.CTkToplevel(self.app.root)
         win.title(f"Resumen Cierre Turno #{resumen_final['turno_id']}")
         win.geometry("420x520")
-        win.configure(fg_color=("#F8FAFC", "#0F172A"))
+        win.configure(fg_color=T.CANVAS_BG)
         win.grab_set()
 
         if es_admin:
             if abs(diferencia) < 1:
-                banner_txt, banner_col = "✅ CAJA CUADRADA PERFECTAMENTE", "#10B981"
+                banner_txt, banner_txt_col = "CAJA CUADRADA PERFECTAMENTE", "#34D399"
             elif diferencia < 0:
-                banner_txt, banner_col = f"⚠️ FALTANTE EN CAJA: -${abs(diferencia):,.0f}", "#EF4444"
+                banner_txt, banner_txt_col = f"FALTANTE EN CAJA: -${abs(diferencia):,.0f}", "#FCA5A5"
             else:
-                banner_txt, banner_col = f"ℹ️ SOBRANTE EN CAJA: +${diferencia:,.0f}", "#0EA5E9"
+                banner_txt, banner_txt_col = f"SOBRANTE EN CAJA: +${diferencia:,.0f}", BRAND_GOLD_LIGHT
         else:
-            banner_txt, banner_col = "✅ TURNO CERRADO (MODO CIEGO)", "#4F46E5"
+            banner_txt, banner_txt_col = "TURNO CERRADO (MODO CIEGO)", BRAND_GOLD_LIGHT
 
-        hdr = ctk.CTkFrame(win, fg_color=banner_col, corner_radius=0, height=54)
+        hdr = ctk.CTkFrame(win, fg_color=BRAND_DARK, corner_radius=0, height=54)
         hdr.pack(fill=tk.X)
-        ctk.CTkLabel(hdr, text=banner_txt, font=("Segoe UI", 12, "bold"), text_color="#FFFFFF").pack(pady=15)
+        hdr.pack_propagate(False)
+        ctk.CTkLabel(hdr, text=banner_txt, font=("Segoe UI", 12, "bold"), text_color=banner_txt_col).pack(pady=15)
 
-        txt = ctk.CTkTextbox(win, font=("Consolas", 10), fg_color=("#FFFFFF", "#1E293B"), text_color=("#0F172A", "#F8FAFC"))
+        txt = ctk.CTkTextbox(win, font=("Consolas", 10), fg_color=T.SURFACE_BG, text_color=T.TEXT_PRIMARY)
         txt.pack(fill=tk.BOTH, expand=True, padx=16, pady=12)
         txt.insert("1.0", texto_visible)
         txt.configure(state="disabled")
@@ -493,8 +506,8 @@ class CajaTab:
             if tel:
                 abrir_whatsapp(tel, texto_cierre_completo)
 
-        ctk.CTkButton(btns, text="🖨️ Imprimir", fg_color="#4F46E5", hover_color="#4338CA", text_color="#FFFFFF", command=imprimir).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
-        ctk.CTkButton(btns, text="📱 WhatsApp Dueño", fg_color="#16A34A", hover_color="#15803D", text_color="#FFFFFF", command=enviar_wa).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(5, 0))
+        ctk.CTkButton(btns, text="Imprimir", corner_radius=8, fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT, font=("Segoe UI", 10, "bold"), command=imprimir).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
+        ctk.CTkButton(btns, text="WhatsApp Dueño", corner_radius=8, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=enviar_wa).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(5, 0))
 
     def enviar_resumen_whatsapp(self):
         if not self.turno_actual:
@@ -515,10 +528,10 @@ class CajaTab:
         win = ctk.CTkToplevel(self.app.root)
         win.title("Historial de Turnos y Arqueos")
         win.geometry("860x480")
-        win.configure(fg_color=("#F8FAFC", "#0F172A"))
+        win.configure(fg_color=T.CANVAS_BG)
         win.grab_set()
 
-        ctk.CTkLabel(win, text="📜 HISTORIAL DE TURNOS Y CIERRES DE CAJA", font=("Segoe UI", 14, "bold"), text_color=("#0F172A", "#F8FAFC")).pack(pady=14)
+        ctk.CTkLabel(win, text="HISTORIAL DE TURNOS Y CIERRES DE CAJA", font=("Segoe UI", 13, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=14)
 
         frame_t = ctk.CTkFrame(win, fg_color="transparent")
         frame_t.pack(fill=tk.BOTH, expand=True, padx=16, pady=(0, 10))
@@ -534,7 +547,7 @@ class CajaTab:
             tbl.column(c, width=w, anchor=tk.CENTER if c != "cajero" else tk.W)
 
         tbl.tag_configure("faltante", background="#FEF2F2", foreground="#991B1B")
-        tbl.tag_configure("cuadrado", background="#F0FDF4", foreground="#166534")
+        tbl.tag_configure("cuadrado", background="#F8FAFC", foreground="#475569")
 
         scroll = ttk.Scrollbar(frame_t, orient=tk.VERTICAL, command=tbl.yview)
         tbl.configure(yscrollcommand=scroll.set)
@@ -565,7 +578,7 @@ class CajaTab:
                 True,
             )
 
-        ctk.CTkButton(win, text="📄 Ver / Reenviar Cierre Seleccionado", fg_color="#4F46E5", hover_color="#4338CA", text_color="#FFFFFF", height=36, command=ver_detalle).pack(pady=(0, 14))
+        ctk.CTkButton(win, text="Ver / Reenviar Cierre Seleccionado", fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=36, corner_radius=8, font=("Segoe UI", 10, "bold"), command=ver_detalle).pack(pady=(0, 14))
 
     def cargar_movimientos(self):
         for item in self.tabla.get_children():

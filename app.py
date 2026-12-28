@@ -304,9 +304,10 @@ class InventarioApp:
         self.actualizar_estilos_treeview()
 
         import customtkinter as ctk
+        from utils import theme as T
 
         # Contenedor del espacio de trabajo (se muestra tras iniciar sesión)
-        self.workspace_frame = ctk.CTkFrame(self.root, fg_color=("#F3F7FA", "#0F172A"), corner_radius=0)
+        self.workspace_frame = ctk.CTkFrame(self.root, fg_color=T.CANVAS_BG, corner_radius=0)
 
         # Barra superior de marca Ronda (elegante, compacta, 44px)
         topbar = ctk.CTkFrame(self.workspace_frame, fg_color=BRAND_DARK, corner_radius=0, height=44)
@@ -324,22 +325,22 @@ class InventarioApp:
         self.lbl_header_empresa.pack(side=tk.LEFT, pady=6)
 
         ctk.CTkButton(
-            topbar, text="🚪 Salir", width=68, height=26, corner_radius=6,
-            fg_color="#1E293B", hover_color="#DC2626", text_color="#F8FAFC", font=("Segoe UI", 10, "bold"),
+            topbar, text="Salir", width=62, height=26, corner_radius=6,
+            fg_color="#1B212C", hover_color="#991B1B", text_color="#E2E8F0", font=("Segoe UI", 10, "bold"),
             command=self.cerrar_sesion
         ).pack(side=tk.RIGHT, padx=(4, 14), pady=8)
 
         modo_init = ctk.get_appearance_mode()
         self.btn_tema_rapido = ctk.CTkButton(
-            topbar, text="☀️ Claro" if modo_init == "Dark" else "🌙 Noche", width=78, height=26, corner_radius=6,
-            fg_color="#1E293B", hover_color="#334155", text_color="#FBBF24", font=("Segoe UI", 10, "bold"),
+            topbar, text="☀️ Claro" if modo_init == "Dark" else "🌙 Noche", width=76, height=26, corner_radius=6,
+            fg_color="#1B212C", hover_color="#2A3446", text_color="#E2E8F0", font=("Segoe UI", 10, "bold"),
             command=self.alternar_tema_rapido
         )
         self.btn_tema_rapido.pack(side=tk.RIGHT, padx=4, pady=8)
 
         self.btn_header_ajustes = ctk.CTkButton(
-            topbar, text="⚙️ Ajustes", width=82, height=26, corner_radius=6,
-            fg_color="#1E293B", hover_color="#334155", text_color="#E2E8F0", font=("Segoe UI", 10, "bold"),
+            topbar, text="⚙️ Ajustes", width=80, height=26, corner_radius=6,
+            fg_color="#1B212C", hover_color="#2A3446", text_color="#E2E8F0", font=("Segoe UI", 10, "bold"),
             command=self.mostrar_editar_configuracion
         )
 
@@ -349,13 +350,16 @@ class InventarioApp:
         self.notebook = ctk.CTkTabview(
             self.workspace_frame,
             command=self.on_tab_changed,
-            segmented_button_selected_color="#D97706",
-            segmented_button_unselected_color=("#E2E8F0", "#1E293B"),
-            segmented_button_selected_hover_color="#B45309",
-            segmented_button_unselected_hover_color=("#CBD5E1", "#334155"),
-            text_color=("#1E293B", "#F8FAFC"),
+            fg_color=T.CANVAS_BG,
+            segmented_button_fg_color=("#E2E8F0", "#161E2C"),
+            segmented_button_selected_color=("#FFFFFF", "#243044"),
+            segmented_button_selected_hover_color=("#FFFFFF", "#2D3B52"),
+            segmented_button_unselected_color=("#E2E8F0", "#161E2C"),
+            segmented_button_unselected_hover_color=("#CBD5E1", "#1E293B"),
+            text_color=("#0F172A", "#F8FAFC"),
+            corner_radius=0,
         )
-        self.notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=(6, 10))
+        self.notebook.pack(fill=tk.BOTH, expand=True, padx=8, pady=(4, 6))
 
         self.tabs_orden = [
             " 🛒 Venta Rápida ",

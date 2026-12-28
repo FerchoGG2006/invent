@@ -12,6 +12,7 @@ import customtkinter as ctk
 import database
 import os
 import shutil
+from utils import theme as T
 
 
 UNIDADES_BAR = [
@@ -42,12 +43,12 @@ class InventarioTab:
     def construir_tab(self):
         # Panel Izquierdo (Formulario)
         self.frame_form = ctk.CTkScrollableFrame(
-            self.tab, fg_color=("#FFFFFF", "#1E293B"),
-            border_color=("#E2E8F0", "#334155"), border_width=1, width=335, corner_radius=12
+            self.tab, fg_color=T.SURFACE_BG,
+            border_color=T.BORDER_SUBTLE, border_width=1, width=335, corner_radius=12
         )
-        self.frame_form.pack(side=tk.LEFT, fill=tk.Y, padx=15, pady=15)
+        self.frame_form.pack(side=tk.LEFT, fill=tk.Y, padx=(10, 8), pady=10)
 
-        ctk.CTkLabel(self.frame_form, text="REGISTRAR PRODUCTO", font=("Segoe UI", 12, "bold"), text_color=("#0F172A", "#F8FAFC")).pack(pady=(10, 4))
+        ctk.CTkLabel(self.frame_form, text="REGISTRAR PRODUCTO", font=("Segoe UI", 12, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=(10, 4))
 
         grid_inputs = ctk.CTkFrame(self.frame_form, fg_color="transparent")
         grid_inputs.pack(fill=tk.X, padx=10, pady=(4, 4))
@@ -125,70 +126,72 @@ class InventarioTab:
         self.lbl_img_preview.pack(expand=True, fill=tk.BOTH)
 
         self.btn_guardar = ctk.CTkButton(
-            self.frame_form, text="💾 Guardar Producto", font=("Segoe UI", 11, "bold"),
-            fg_color="#4F46E5", hover_color="#4338CA", text_color="#FFFFFF", height=36, corner_radius=8, command=self.guardar_producto
+            self.frame_form, text="Guardar Producto", font=("Segoe UI", 11, "bold"),
+            fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=38, corner_radius=9, command=self.guardar_producto
         )
         self.btn_guardar.pack(fill=tk.X, padx=14, pady=(6, 4))
 
         self.btn_combo = ctk.CTkButton(
-            self.frame_form, text="📦 Crear Combo / Cubeta", font=("Segoe UI", 11, "bold"),
-            fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", height=36, corner_radius=8, command=self.modal_nuevo_combo
+            self.frame_form, text="Crear Combo / Cubeta", font=("Segoe UI", 10, "bold"),
+            fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT, height=34, corner_radius=8, command=self.modal_nuevo_combo
         )
         self.btn_combo.pack(fill=tk.X, padx=14, pady=(2, 6))
 
-        # Herramientas rápidas de carga masiva
+        # Herramientas rápidas de carga masiva (neutras limpias)
         frame_tools = ctk.CTkFrame(self.frame_form, fg_color="transparent")
         frame_tools.pack(fill=tk.X, padx=14, pady=(4, 10))
         self.btn_plantilla = ctk.CTkButton(
-            frame_tools, text="🍻 Plantilla Bar", font=("Segoe UI", 10, "bold"),
-            fg_color="#F59E0B", hover_color="#D97706", text_color="#FFFFFF", height=30, corner_radius=6,
+            frame_tools, text="Plantilla Bar", font=("Segoe UI", 10, "bold"),
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
+            text_color=T.NEUTRAL_TEXT, height=30, corner_radius=7,
             command=self.cargar_plantilla_bar
         )
         self.btn_plantilla.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 3))
 
         self.btn_import_csv = ctk.CTkButton(
-            frame_tools, text="📥 Importar CSV", font=("Segoe UI", 10, "bold"),
-            fg_color="#0EA5E9", hover_color="#0284C7", text_color="#FFFFFF", height=30, corner_radius=6,
+            frame_tools, text="Importar CSV", font=("Segoe UI", 10, "bold"),
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
+            text_color=T.NEUTRAL_TEXT, height=30, corner_radius=7,
             command=self.importar_csv
         )
         self.btn_import_csv.pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(3, 0))
 
         # Panel Derecho (Tabla y Buscador)
-        self.frame_grid = ctk.CTkFrame(self.tab, fg_color="transparent")
-        self.frame_grid.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(0, 15), pady=15)
+        self.frame_grid = ctk.CTkFrame(self.tab, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12)
+        self.frame_grid.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(4, 10), pady=10)
 
         frame_busca = ctk.CTkFrame(self.frame_grid, fg_color="transparent")
-        frame_busca.pack(fill=tk.X, pady=(0, 10))
-        ctk.CTkLabel(frame_busca, text="🔍 Buscar:", font=("Segoe UI", 11, "bold"), text_color=("#475569", "#CBD5E1")).pack(side=tk.LEFT, padx=(4, 8))
+        frame_busca.pack(fill=tk.X, padx=14, pady=(12, 8))
+        ctk.CTkLabel(frame_busca, text="Buscar:", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(side=tk.LEFT, padx=(2, 8))
 
         self.entry_buscar = ctk.CTkEntry(
-            frame_busca, font=("Segoe UI", 11), fg_color=("#FFFFFF", "#1E293B"),
-            text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=34, corner_radius=6,
+            frame_busca, font=("Segoe UI", 10), fg_color=T.SURFACE_SUBTLE,
+            text_color=T.TEXT_PRIMARY, border_color=T.BORDER_STRONG, height=34, corner_radius=8,
             placeholder_text="Nombre, código o categoría..."
         )
         self.entry_buscar.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.entry_buscar.bind("<KeyRelease>", lambda e: self.cargar_datos(self.entry_buscar.get()))
 
-        self.btn_eliminar = ctk.CTkButton(frame_busca, text="Eliminar", font=("Segoe UI", 10, "bold"), fg_color="#EF4444", hover_color="#DC2626", text_color="#FFFFFF", height=34, width=82, corner_radius=6, command=self.eliminar_producto)
+        self.btn_eliminar = ctk.CTkButton(frame_busca, text="Eliminar", font=("Segoe UI", 10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=34, width=78, corner_radius=8, command=self.eliminar_producto)
         self.btn_eliminar.pack(side=tk.RIGHT, padx=3)
 
-        self.btn_merma = ctk.CTkButton(frame_busca, text="Merma", font=("Segoe UI", 10, "bold"), fg_color="#F59E0B", hover_color="#D97706", text_color="#FFFFFF", height=34, width=72, corner_radius=6, command=self.registrar_merma)
+        self.btn_merma = ctk.CTkButton(frame_busca, text="Merma", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=34, width=68, corner_radius=8, command=self.registrar_merma)
         self.btn_merma.pack(side=tk.RIGHT, padx=3)
 
-        self.btn_kardex = ctk.CTkButton(frame_busca, text="📊 Kardex", font=("Segoe UI", 10, "bold"), fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", height=34, width=86, corner_radius=6, command=self.mostrar_kardex_seleccionado)
+        self.btn_kardex = ctk.CTkButton(frame_busca, text="Kardex", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=34, width=74, corner_radius=8, command=self.mostrar_kardex_seleccionado)
         self.btn_kardex.pack(side=tk.RIGHT, padx=3)
 
-        self.btn_etiqueta = ctk.CTkButton(frame_busca, text="🏷️ Etiqueta", font=("Segoe UI", 10, "bold"), fg_color="#4F46E5", hover_color="#4338CA", text_color="#FFFFFF", height=34, width=90, corner_radius=6, command=self.imprimir_etiqueta)
+        self.btn_etiqueta = ctk.CTkButton(frame_busca, text="Etiqueta", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=34, width=78, corner_radius=8, command=self.imprimir_etiqueta)
         self.btn_etiqueta.pack(side=tk.RIGHT, padx=3)
 
         # Botones laterales de ajuste rápido
         frame_botones = ctk.CTkFrame(self.frame_grid, fg_color="transparent")
-        frame_botones.pack(side=tk.RIGHT, fill=tk.Y, padx=(12, 0))
+        frame_botones.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 12), pady=(0, 12))
 
-        self.btn_mas = ctk.CTkButton(frame_botones, text="+", font=("Segoe UI", 14, "bold"), fg_color=("#E5E7EB", "#334155"), hover_color=("#D1D5DB", "#475569"), text_color=("#1E293B", "#F8FAFC"), width=42, height=40, corner_radius=6, command=lambda: self.ajustar_stock(1))
+        self.btn_mas = ctk.CTkButton(frame_botones, text="+", font=("Segoe UI", 14, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, width=42, height=40, corner_radius=8, command=lambda: self.ajustar_stock(1))
         self.btn_mas.pack(pady=4)
 
-        self.btn_menos = ctk.CTkButton(frame_botones, text="-", font=("Segoe UI", 14, "bold"), fg_color=("#E5E7EB", "#334155"), hover_color=("#D1D5DB", "#475569"), text_color=("#1E293B", "#F8FAFC"), width=42, height=40, corner_radius=6, command=lambda: self.ajustar_stock(-1))
+        self.btn_menos = ctk.CTkButton(frame_botones, text="-", font=("Segoe UI", 14, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, width=42, height=40, corner_radius=8, command=lambda: self.ajustar_stock(-1))
         self.btn_menos.pack(pady=4)
 
         ctk.CTkLabel(frame_botones, text="Foto:", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(pady=(12, 2))
@@ -200,7 +203,7 @@ class InventarioTab:
 
         # Tabla
         frame_tabla = ctk.CTkFrame(self.frame_grid, fg_color="transparent")
-        frame_tabla.pack(fill=tk.BOTH, expand=True, side=tk.LEFT)
+        frame_tabla.pack(fill=tk.BOTH, expand=True, side=tk.LEFT, padx=(14, 0), pady=(0, 14))
 
         self.columnas_todas = ("id", "codigo", "nombre", "categoria", "costo", "venta", "margen", "stock", "min_stock", "unidad")
         self.columnas_cajero = ("id", "codigo", "nombre", "categoria", "venta", "stock", "min_stock", "unidad")
@@ -310,11 +313,11 @@ class InventarioTab:
             database.eliminar_categoria(cid)
             recargar()
 
-        ctk.CTkButton(frame_add, text="➕ Agregar", width=90, height=34, fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", command=agregar).pack(side=tk.RIGHT)
+        ctk.CTkButton(frame_add, text="+ Agregar", width=90, height=34, corner_radius=8, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=("Segoe UI", 10, "bold"), command=agregar).pack(side=tk.RIGHT)
         ent_nom.bind("<Return>", lambda e: agregar())
 
         tbl.pack(fill=tk.BOTH, expand=True, padx=18, pady=10)
-        ctk.CTkButton(win, text="🗑️ Eliminar Seleccionada", fg_color="#EF4444", hover_color="#DC2626", text_color="#FFFFFF", height=34, command=eliminar).pack(fill=tk.X, padx=18, pady=(0, 14))
+        ctk.CTkButton(win, text="Eliminar Seleccionada", fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=34, corner_radius=8, font=("Segoe UI", 10, "bold"), command=eliminar).pack(fill=tk.X, padx=18, pady=(0, 14))
         recargar()
 
     def cargar_plantilla_bar(self):
@@ -523,7 +526,7 @@ class InventarioTab:
             else:
                 messagebox.showerror("Error", msg, parent=win)
 
-        ctk.CTkButton(frame, text="Guardar Cambios", font=("Segoe UI", 11, "bold"), fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", height=38, corner_radius=8, command=guardar_cambios).pack(fill=tk.X, pady=8)
+        ctk.CTkButton(frame, text="Guardar Cambios", font=("Segoe UI", 11, "bold"), fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=38, corner_radius=9, command=guardar_cambios).pack(fill=tk.X, pady=8)
 
     def cargar_datos(self, filtro=""):
         self.actualizar_combos()
@@ -785,7 +788,7 @@ class InventarioTab:
             else:
                 messagebox.showerror("Error", msg, parent=win)
 
-        ctk.CTkButton(win, text="✅ Crear Combo", height=40, fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", font=("Segoe UI", 11, "bold"), command=guardar_combo).pack(fill=tk.X, padx=22, pady=14)
+        ctk.CTkButton(win, text="Crear Combo", height=40, corner_radius=9, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=("Segoe UI", 11, "bold"), command=guardar_combo).pack(fill=tk.X, padx=22, pady=14)
 
     def imprimir_etiqueta(self):
         seleccion = self.tabla.selection()

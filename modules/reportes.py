@@ -17,6 +17,7 @@ import calendar
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 from utils.tickets import generar_texto_ticket, abrir_whatsapp
+from utils import theme as T
 
 
 def rc(color_val):
@@ -150,52 +151,54 @@ class ReportesTab:
         return self.app.es_admin() if hasattr(self.app, "es_admin") else True
 
     def construir_tab(self):
+        from utils import theme as T
+
         self.frame_cards = ctk.CTkFrame(self.tab, fg_color="transparent")
-        self.frame_cards.pack(fill=tk.X, padx=15, pady=(15, 5))
+        self.frame_cards.pack(fill=tk.X, padx=12, pady=(10, 4))
 
         # Tarjeta 1: Ventas Totales
-        self.card_hoy = ctk.CTkFrame(self.frame_cards, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=8)
+        self.card_hoy = ctk.CTkFrame(self.frame_cards, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=10)
         self.card_hoy.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
-        ctk.CTkLabel(self.card_hoy, text="Ventas del Período", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W, padx=14, pady=(10, 0))
-        self.lbl_card_hoy_valor = ctk.CTkLabel(self.card_hoy, text="$0", font=("Segoe UI", 18, "bold"), text_color="#4F46E5")
+        ctk.CTkLabel(self.card_hoy, text="Ventas del Período", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=14, pady=(10, 0))
+        self.lbl_card_hoy_valor = ctk.CTkLabel(self.card_hoy, text="$0", font=("Segoe UI", 18, "bold"), text_color=T.TEXT_PRIMARY)
         self.lbl_card_hoy_valor.pack(anchor=tk.W, padx=14, pady=(2, 0))
-        self.lbl_card_hoy_sub = ctk.CTkLabel(self.card_hoy, text="0 transacciones", font=("Segoe UI", 10), text_color="#94A3B8")
+        self.lbl_card_hoy_sub = ctk.CTkLabel(self.card_hoy, text="0 transacciones", font=("Segoe UI", 10), text_color=T.TEXT_MUTED)
         self.lbl_card_hoy_sub.pack(anchor=tk.W, padx=14, pady=(0, 10))
 
         # Tarjeta 2: Medios de Pago Colombia
-        self.card_total = ctk.CTkFrame(self.frame_cards, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=8)
+        self.card_total = ctk.CTkFrame(self.frame_cards, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=10)
         self.card_total.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
-        ctk.CTkLabel(self.card_total, text="Medios de Pago", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W, padx=14, pady=(10, 0))
+        ctk.CTkLabel(self.card_total, text="Medios de Pago", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=14, pady=(10, 0))
         self.lbl_card_tot_sub = ctk.CTkLabel(
             self.card_total, text="Efe: $0 | Nequi: $0\nDavi: $0 | Datáf: $0",
-            font=("Segoe UI", 10, "bold"), text_color=("#0F172A", "#F8FAFC"), justify=tk.LEFT
+            font=("Segoe UI", 10, "bold"), text_color=T.TEXT_PRIMARY, justify=tk.LEFT
         )
         self.lbl_card_tot_sub.pack(anchor=tk.W, padx=14, pady=(2, 10))
 
         # Tarjeta 3: Utilidad (se oculta a cajeros)
-        self.card_utilidad = ctk.CTkFrame(self.frame_cards, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=8)
+        self.card_utilidad = ctk.CTkFrame(self.frame_cards, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=10)
         self.card_utilidad.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
-        ctk.CTkLabel(self.card_utilidad, text="Ganancia Neta (Utilidad)", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W, padx=14, pady=(10, 0))
-        self.lbl_card_ut_valor = ctk.CTkLabel(self.card_utilidad, text="$0", font=("Segoe UI", 18, "bold"), text_color="#10B981")
+        ctk.CTkLabel(self.card_utilidad, text="Ganancia Neta (Utilidad)", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=14, pady=(10, 0))
+        self.lbl_card_ut_valor = ctk.CTkLabel(self.card_utilidad, text="$0", font=("Segoe UI", 18, "bold"), text_color=T.SUCCESS_TEXT)
         self.lbl_card_ut_valor.pack(anchor=tk.W, padx=14, pady=(2, 0))
-        self.lbl_card_ut_sub = ctk.CTkLabel(self.card_utilidad, text="Propinas: $0", font=("Segoe UI", 10), text_color="#059669")
+        self.lbl_card_ut_sub = ctk.CTkLabel(self.card_utilidad, text="Propinas: $0", font=("Segoe UI", 10), text_color=T.TEXT_MUTED)
         self.lbl_card_ut_sub.pack(anchor=tk.W, padx=14, pady=(0, 10))
 
         # Tarjeta 4: Top 3
-        self.card_top = ctk.CTkFrame(self.frame_cards, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=8)
+        self.card_top = ctk.CTkFrame(self.frame_cards, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=10)
         self.card_top.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(5, 0))
-        ctk.CTkLabel(self.card_top, text="Top 3 Más Vendidos", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W, padx=14, pady=(10, 0))
-        self.lbl_card_top_valor = ctk.CTkLabel(self.card_top, text="Cargando...", font=("Segoe UI", 10, "bold"), text_color=("#334155", "#E2E8F0"), justify=tk.LEFT)
+        ctk.CTkLabel(self.card_top, text="Top 3 Más Vendidos", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=14, pady=(10, 0))
+        self.lbl_card_top_valor = ctk.CTkLabel(self.card_top, text="Cargando...", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY, justify=tk.LEFT)
         self.lbl_card_top_valor.pack(anchor=tk.W, padx=14, pady=(2, 10))
 
         # Grid de Reportes
-        frame_reporte_grid = ctk.CTkFrame(self.tab, fg_color=("#FFFFFF", "#1E293B"), border_color=("#E2E8F0", "#334155"), border_width=1, corner_radius=12)
-        frame_reporte_grid.pack(fill=tk.BOTH, expand=True, padx=15, pady=12)
+        frame_reporte_grid = ctk.CTkFrame(self.tab, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12)
+        frame_reporte_grid.pack(fill=tk.BOTH, expand=True, padx=12, pady=10)
 
         frame_controles_rep = ctk.CTkFrame(frame_reporte_grid, fg_color="transparent")
         frame_controles_rep.pack(fill=tk.X, padx=14, pady=12)
 
-        ctk.CTkLabel(frame_controles_rep, text="Filtrar:", font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(side=tk.LEFT, padx=(0, 5))
+        ctk.CTkLabel(frame_controles_rep, text="Filtrar:", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_MUTED).pack(side=tk.LEFT, padx=(0, 5))
         self.combo_filtro_fecha = ctk.CTkComboBox(
             frame_controles_rep, values=["Hoy", "Últimos 7 días", "Este Mes", "Todo", "Elegir Día..."],
             font=("Segoe UI", 10), height=28, width=130, command=self._on_filtro_changed
@@ -204,34 +207,34 @@ class ReportesTab:
         self.combo_filtro_fecha.set("Hoy")
         self._filtro_fecha_especifica = None
 
-        self.btn_logout = ctk.CTkButton(frame_controles_rep, text="🚪 Salir", font=("Segoe UI", 10, "bold"), fg_color="#EF4444", hover_color="#DC2626", text_color="#FFFFFF", height=28, width=72, corner_radius=6, command=self.app.cerrar_sesion)
+        self.btn_logout = ctk.CTkButton(frame_controles_rep, text="Salir", font=("Segoe UI", 10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=28, width=64, corner_radius=7, command=self.app.cerrar_sesion)
         self.btn_logout.pack(side=tk.RIGHT, padx=2)
 
-        self.btn_config = ctk.CTkButton(frame_controles_rep, text="⚙️ Ajustes", font=("Segoe UI", 10, "bold"), fg_color="#475569", hover_color="#334155", text_color="#FFFFFF", height=28, width=82, corner_radius=6, command=self.app.mostrar_editar_configuracion)
+        self.btn_config = ctk.CTkButton(frame_controles_rep, text="Ajustes", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=28, width=68, corner_radius=7, command=self.app.mostrar_editar_configuracion)
         self.btn_config.pack(side=tk.RIGHT, padx=2)
 
-        self.btn_usuarios = ctk.CTkButton(frame_controles_rep, text="👥 Usuarios", font=("Segoe UI", 10, "bold"), fg_color="#8B5CF6", hover_color="#7C3AED", text_color="#FFFFFF", height=28, width=86, corner_radius=6, command=self.app.mostrar_gestion_usuarios)
+        self.btn_usuarios = ctk.CTkButton(frame_controles_rep, text="Usuarios", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=28, width=74, corner_radius=7, command=self.app.mostrar_gestion_usuarios)
         self.btn_usuarios.pack(side=tk.RIGHT, padx=2)
 
-        self.btn_reimprimir = ctk.CTkButton(frame_controles_rep, text="🖨️ Ticket", font=("Segoe UI", 10, "bold"), fg_color="#F59E0B", hover_color="#D97706", text_color="#FFFFFF", height=28, width=78, corner_radius=6, command=self.reimprimir_ticket_seleccionado)
+        self.btn_reimprimir = ctk.CTkButton(frame_controles_rep, text="Ticket", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=28, width=64, corner_radius=7, command=self.reimprimir_ticket_seleccionado)
         self.btn_reimprimir.pack(side=tk.RIGHT, padx=2)
 
-        self.btn_anular = ctk.CTkButton(frame_controles_rep, text="Anular", font=("Segoe UI", 10, "bold"), fg_color="#EF4444", hover_color="#DC2626", text_color="#FFFFFF", height=28, width=68, corner_radius=6, command=self.anular_venta_seleccionada)
+        self.btn_anular = ctk.CTkButton(frame_controles_rep, text="Anular", font=("Segoe UI", 10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=28, width=64, corner_radius=7, command=self.anular_venta_seleccionada)
         self.btn_anular.pack(side=tk.RIGHT, padx=2)
 
-        self.btn_devolucion = ctk.CTkButton(frame_controles_rep, text="Devolución", font=("Segoe UI", 10, "bold"), fg_color="#F43F5E", hover_color="#E11D48", text_color="#FFFFFF", height=28, width=86, corner_radius=6, command=self.devolver_venta_parcial)
+        self.btn_devolucion = ctk.CTkButton(frame_controles_rep, text="Devolución", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=28, width=82, corner_radius=7, command=self.devolver_venta_parcial)
         self.btn_devolucion.pack(side=tk.RIGHT, padx=2)
 
-        self.btn_backup = ctk.CTkButton(frame_controles_rep, text="Respaldo", font=("Segoe UI", 10, "bold"), fg_color="#4F46E5", hover_color="#3730A3", text_color="#FFFFFF", height=28, width=78, corner_radius=6, command=self.app.respaldar_base_datos)
+        self.btn_backup = ctk.CTkButton(frame_controles_rep, text="Respaldo", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=28, width=74, corner_radius=7, command=self.app.respaldar_base_datos)
         self.btn_backup.pack(side=tk.RIGHT, padx=2)
 
-        self.btn_corte = ctk.CTkButton(frame_controles_rep, text="Corte Hoy", font=("Segoe UI", 10, "bold"), fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", height=28, width=82, corner_radius=6, command=self.generar_corte_caja)
+        self.btn_corte = ctk.CTkButton(frame_controles_rep, text="Corte Hoy", font=("Segoe UI", 10, "bold"), fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=28, width=82, corner_radius=7, command=self.generar_corte_caja)
         self.btn_corte.pack(side=tk.RIGHT, padx=2)
 
-        self.btn_exportar = ctk.CTkButton(frame_controles_rep, text="CSV", font=("Segoe UI", 10, "bold"), fg_color="#334155", hover_color="#1E293B", text_color="#FFFFFF", height=28, width=54, corner_radius=6, command=self.exportar_reporte_csv)
+        self.btn_exportar = ctk.CTkButton(frame_controles_rep, text="CSV", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=28, width=50, corner_radius=7, command=self.exportar_reporte_csv)
         self.btn_exportar.pack(side=tk.RIGHT, padx=2)
 
-        self.btn_exportar_pdf = ctk.CTkButton(frame_controles_rep, text="PDF", font=("Segoe UI", 10, "bold"), fg_color="#0EA5E9", hover_color="#0284C7", text_color="#FFFFFF", height=28, width=54, corner_radius=6, command=self.exportar_reporte_pdf)
+        self.btn_exportar_pdf = ctk.CTkButton(frame_controles_rep, text="PDF", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=28, width=50, corner_radius=7, command=self.exportar_reporte_pdf)
         self.btn_exportar_pdf.pack(side=tk.RIGHT, padx=2)
 
         frame_tabla = ctk.CTkFrame(frame_reporte_grid, fg_color="transparent")
@@ -400,8 +403,8 @@ class ReportesTab:
 
         btns = ctk.CTkFrame(win, fg_color="transparent")
         btns.pack(fill=tk.X, padx=15, pady=12)
-        ctk.CTkButton(btns, text="🖨️ Imprimir", fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", command=imprimir).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
-        ctk.CTkButton(btns, text="📱 WhatsApp", fg_color="#16A34A", hover_color="#15803D", text_color="#FFFFFF", command=enviar_wa).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(4, 0))
+        ctk.CTkButton(btns, text="Imprimir", corner_radius=8, fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT, font=("Segoe UI", 10, "bold"), command=imprimir).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
+        ctk.CTkButton(btns, text="WhatsApp", corner_radius=8, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=enviar_wa).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(4, 0))
 
     def anular_venta_seleccionada(self):
         ok_adm, _ = self.app.solicitar_autorizacion_admin("Anular una venta requiere autorización de Administrador.")
@@ -515,8 +518,8 @@ class ReportesTab:
 
         frame_btns = ctk.CTkFrame(win, fg_color="transparent")
         frame_btns.pack(fill=tk.X, padx=15, pady=12)
-        ctk.CTkButton(frame_btns, text="🖨️ Imprimir", fg_color="#4F46E5", text_color="#FFFFFF", command=imprimir).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
-        ctk.CTkButton(frame_btns, text="📱 WhatsApp", fg_color="#16A34A", text_color="#FFFFFF", command=enviar_wa).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(4, 0))
+        ctk.CTkButton(frame_btns, text="Imprimir", corner_radius=8, fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT, font=("Segoe UI", 10, "bold"), command=imprimir).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
+        ctk.CTkButton(frame_btns, text="WhatsApp", corner_radius=8, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=enviar_wa).pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(4, 0))
 
     def exportar_reporte_csv(self):
         filtro = self.combo_filtro_fecha.get()
@@ -620,8 +623,8 @@ class ReportesTab:
             fechas_plot = list(datos_tiempo.keys())[-10:]
             montos_plot = [datos_tiempo[f] for f in fechas_plot]
             fechas_labels = [datetime.datetime.strptime(f, "%Y-%m-%d").strftime("%d/%m") if "-" in f else f for f in fechas_plot]
-            ax_t.plot(fechas_labels, montos_plot, marker='o', color='#4F46E5', linewidth=2.5, markersize=6)
-            ax_t.fill_between(fechas_labels, montos_plot, color='#4F46E5', alpha=0.12)
+            ax_t.plot(fechas_labels, montos_plot, marker='o', color='#D97706', linewidth=2.5, markersize=6)
+            ax_t.fill_between(fechas_labels, montos_plot, color='#D97706', alpha=0.12)
         else:
             ax_t.text(0.5, 0.5, "Sin transacciones en este rango", ha='center', va='center', color=txt_sec)
 
@@ -645,7 +648,7 @@ class ReportesTab:
         if datos_pagos:
             labels = list(datos_pagos.keys())
             valores = list(datos_pagos.values())
-            colores = ['#10B981', '#9333EA', '#EF4444', '#0EA5E9', '#4F46E5', '#F59E0B', '#64748B']
+            colores = ['#0F172A', '#D97706', '#475569', '#F59E0B', '#64748B', '#94A3B8', '#CBD5E1']
             _w, texts, autotexts = ax_p.pie(
                 valores, labels=labels, autopct='%1.0f%%', startangle=90,
                 colors=colores[:len(labels)],
@@ -677,7 +680,7 @@ class ReportesTab:
             top5.reverse()
             nombres_cortos = [(n[:22] + "..") if len(n) > 24 else n for n, _ in top5]
             cants = [c for _, c in top5]
-            bars = ax_pr.barh(nombres_cortos, cants, color='#6366F1', height=0.6)
+            bars = ax_pr.barh(nombres_cortos, cants, color='#1E293B', height=0.6)
             for bar in bars:
                 w = bar.get_width()
                 ax_pr.text(w + 0.1, bar.get_y() + bar.get_height() / 2, f"{int(w)} uds", ha='left', va='center', color=txt_sec, fontsize=8, weight='bold')

@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 import database
+from utils import theme as T
 
 
 class ProveedoresTab:
@@ -20,13 +21,13 @@ class ProveedoresTab:
 
     def construir_tab(self):
         frame_form = ctk.CTkFrame(
-            self.tab, fg_color=("#FFFFFF", "#1E293B"),
-            border_color=("#E2E8F0", "#334155"), border_width=1, width=340, corner_radius=12
+            self.tab, fg_color=T.SURFACE_BG,
+            border_color=T.BORDER_SUBTLE, border_width=1, width=340, corner_radius=12
         )
-        frame_form.pack(side=tk.LEFT, fill=tk.Y, padx=15, pady=15)
+        frame_form.pack(side=tk.LEFT, fill=tk.Y, padx=(10, 8), pady=10)
         frame_form.pack_propagate(False)
 
-        self.lbl_titulo_form = ctk.CTkLabel(frame_form, text="NUEVO PROVEEDOR", font=("Segoe UI", 12, "bold"), text_color=("#0F172A", "#F8FAFC"))
+        self.lbl_titulo_form = ctk.CTkLabel(frame_form, text="NUEVO PROVEEDOR", font=("Segoe UI", 12, "bold"), text_color=T.TEXT_PRIMARY)
         self.lbl_titulo_form.pack(pady=(15, 5))
 
         grid_inputs = ctk.CTkFrame(frame_form, fg_color="transparent")
@@ -43,45 +44,45 @@ class ProveedoresTab:
 
         self.inputs = {}
         for label_text, key in campos:
-            ctk.CTkLabel(grid_inputs, text=label_text, font=("Segoe UI", 10, "bold"), text_color=("#64748B", "#94A3B8")).pack(anchor=tk.W, pady=(5, 1))
+            ctk.CTkLabel(grid_inputs, text=label_text, font=("Segoe UI", 10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, pady=(5, 1))
             entry = ctk.CTkEntry(
-                grid_inputs, font=("Segoe UI", 10), fg_color=("#F8FAFC", "#0F172A"),
-                text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=30, corner_radius=5
+                grid_inputs, font=("Segoe UI", 10), fg_color=T.SURFACE_SUBTLE,
+                text_color=T.TEXT_PRIMARY, border_color=T.BORDER_STRONG, height=30, corner_radius=7
             )
             entry.pack(fill=tk.X, pady=1)
             self.inputs[key] = entry
 
         frame_btns_form = ctk.CTkFrame(frame_form, fg_color="transparent")
-        frame_btns_form.pack(fill=tk.X, padx=22, pady=(15, 5))
+        frame_btns_form.pack(fill=tk.X, padx=20, pady=(15, 5))
 
-        self.btn_guardar = ctk.CTkButton(frame_btns_form, text="Guardar Proveedor", font=("Segoe UI", 10, "bold"), fg_color="#4F46E5", hover_color="#4338CA", text_color="#FFFFFF", height=36, corner_radius=8, command=self.guardar_proveedor)
+        self.btn_guardar = ctk.CTkButton(frame_btns_form, text="Guardar Proveedor", font=("Segoe UI", 11, "bold"), fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=38, corner_radius=9, command=self.guardar_proveedor)
         self.btn_guardar.pack(fill=tk.X, pady=(0, 5))
 
-        self.btn_cancelar_edicion = ctk.CTkButton(frame_btns_form, text="Cancelar Edición", font=("Segoe UI", 10, "bold"), fg_color="#94A3B8", hover_color="#64748B", text_color="#FFFFFF", height=30, corner_radius=8, command=self.cancelar_edicion)
+        self.btn_cancelar_edicion = ctk.CTkButton(frame_btns_form, text="Cancelar Edición", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=30, corner_radius=8, command=self.cancelar_edicion)
         self.btn_cancelar_edicion.pack(fill=tk.X)
         self.btn_cancelar_edicion.pack_forget()
 
-        frame_grid = ctk.CTkFrame(self.tab, fg_color="transparent")
-        frame_grid.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(0, 15), pady=15)
+        frame_grid = ctk.CTkFrame(self.tab, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12)
+        frame_grid.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(4, 10), pady=10)
 
         frame_busca = ctk.CTkFrame(frame_grid, fg_color="transparent")
-        frame_busca.pack(fill=tk.X, pady=(0, 10))
-        ctk.CTkLabel(frame_busca, text="Buscar:", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(side=tk.LEFT, padx=(5, 10))
+        frame_busca.pack(fill=tk.X, padx=14, pady=(12, 8))
+        ctk.CTkLabel(frame_busca, text="Buscar:", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(side=tk.LEFT, padx=(2, 8))
 
         self.entry_buscar = ctk.CTkEntry(
-            frame_busca, font=("Segoe UI", 10), fg_color=("#FFFFFF", "#1E293B"),
-            text_color=("#0F172A", "#F8FAFC"), border_color=("#D1D5DB", "#475569"), height=32, corner_radius=6
+            frame_busca, font=("Segoe UI", 10), fg_color=T.SURFACE_SUBTLE,
+            text_color=T.TEXT_PRIMARY, border_color=T.BORDER_STRONG, height=32, corner_radius=8
         )
         self.entry_buscar.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.entry_buscar.bind("<KeyRelease>", lambda e: self.cargar_datos(self.entry_buscar.get()))
 
-        ctk.CTkButton(frame_busca, text="Eliminar", font=("Segoe UI", 10, "bold"), fg_color="#EF4444", hover_color="#DC2626", text_color="#FFFFFF", height=32, width=85, corner_radius=6, command=self.eliminar_proveedor).pack(side=tk.RIGHT, padx=4)
-        ctk.CTkButton(frame_busca, text="Editar", font=("Segoe UI", 10, "bold"), fg_color="#F59E0B", hover_color="#D97706", text_color="#FFFFFF", height=32, width=75, corner_radius=6, command=self.editar_proveedor).pack(side=tk.RIGHT, padx=4)
-        ctk.CTkButton(frame_busca, text="📦 Ingresar Compra", font=("Segoe UI", 10, "bold"), fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", height=32, width=135, corner_radius=6, command=self.registrar_compra).pack(side=tk.RIGHT, padx=4)
-        ctk.CTkButton(frame_busca, text="📜 Historial Compras", font=("Segoe UI", 10, "bold"), fg_color="#8B5CF6", hover_color="#7C3AED", text_color="#FFFFFF", height=32, width=135, corner_radius=6, command=self.mostrar_historial_compras).pack(side=tk.RIGHT, padx=4)
+        ctk.CTkButton(frame_busca, text="Eliminar", font=("Segoe UI", 10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=32, width=78, corner_radius=8, command=self.eliminar_proveedor).pack(side=tk.RIGHT, padx=3)
+        ctk.CTkButton(frame_busca, text="Editar", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=32, width=70, corner_radius=8, command=self.editar_proveedor).pack(side=tk.RIGHT, padx=3)
+        ctk.CTkButton(frame_busca, text="Ingresar Compra", font=("Segoe UI", 10, "bold"), fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT, height=32, width=124, corner_radius=8, command=self.registrar_compra).pack(side=tk.RIGHT, padx=3)
+        ctk.CTkButton(frame_busca, text="Historial Compras", font=("Segoe UI", 10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, height=32, width=126, corner_radius=8, command=self.mostrar_historial_compras).pack(side=tk.RIGHT, padx=3)
 
         frame_tabla = ctk.CTkFrame(frame_grid, fg_color="transparent")
-        frame_tabla.pack(fill=tk.BOTH, expand=True)
+        frame_tabla.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 14))
 
         columnas = ("id", "nombre", "contacto", "telefono", "email", "direccion")
         self.tabla = ttk.Treeview(frame_tabla, columns=columnas, show="headings")
@@ -288,7 +289,7 @@ class ProveedoresTab:
             else:
                 messagebox.showerror("Error", msg, parent=win_compra)
 
-        ctk.CTkButton(win_compra, text="✅ Confirmar Ingreso a Inventario", font=("Segoe UI", 11, "bold"), fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", height=40, corner_radius=8, command=confirmar).pack(fill=tk.X, padx=24, pady=14)
+        ctk.CTkButton(win_compra, text="Confirmar Ingreso a Inventario", font=("Segoe UI", 11, "bold"), fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=40, corner_radius=9, command=confirmar).pack(fill=tk.X, padx=24, pady=14)
 
     def mostrar_historial_compras(self):
         win_hist = ctk.CTkToplevel(self.app.root)

@@ -7,6 +7,7 @@ from tkinter import ttk, messagebox, simpledialog
 import customtkinter as ctk
 import database
 from utils.tickets import abrir_whatsapp
+from utils import theme as T
 
 
 class CreditosTab:
@@ -19,22 +20,26 @@ class CreditosTab:
 
     def construir_tab(self):
         frame_controles = ctk.CTkFrame(self.tab, fg_color="transparent")
-        frame_controles.pack(fill=tk.X, padx=15, pady=(12, 8))
+        frame_controles.pack(fill=tk.X, padx=14, pady=(10, 8))
 
-        ctk.CTkLabel(frame_controles, text="📓 CUENTAS POR COBRAR (FIADOS)", font=("Segoe UI", 15, "bold"), text_color=("#0F172A", "#F8FAFC")).pack(side=tk.LEFT)
+        ctk.CTkLabel(frame_controles, text="CUENTAS POR COBRAR (FIADOS)", font=("Segoe UI", 13, "bold"), text_color=T.TEXT_PRIMARY).pack(side=tk.LEFT)
 
-        self.lbl_total_cartera = ctk.CTkLabel(frame_controles, text="Por cobrar: $0", font=("Segoe UI", 13, "bold"), text_color="#EF4444")
+        self.lbl_total_cartera = ctk.CTkLabel(frame_controles, text="Por cobrar: $0", font=("Segoe UI", 12, "bold"), text_color=T.DANGER_TEXT)
         self.lbl_total_cartera.pack(side=tk.LEFT, padx=20)
 
-        self.btn_recargar = ctk.CTkButton(frame_controles, text="🔄 Recargar", width=95, command=self.cargar_datos)
+        self.btn_recargar = ctk.CTkButton(
+            frame_controles, text="Recargar", width=88, height=30, corner_radius=8,
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
+            text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=self.cargar_datos
+        )
         self.btn_recargar.pack(side=tk.RIGHT, padx=(6, 0))
 
-        self.entry_buscar = ctk.CTkEntry(frame_controles, width=220, placeholder_text="Buscar cliente...")
+        self.entry_buscar = ctk.CTkEntry(frame_controles, width=220, height=30, corner_radius=8, placeholder_text="Buscar cliente...")
         self.entry_buscar.pack(side=tk.RIGHT, padx=6)
         self.entry_buscar.bind("<KeyRelease>", lambda e: self._filtrar_tabla())
 
-        frame_tabla = ctk.CTkFrame(self.tab, fg_color="transparent")
-        frame_tabla.pack(fill=tk.BOTH, expand=True, padx=15, pady=5)
+        frame_tabla = ctk.CTkFrame(self.tab, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12)
+        frame_tabla.pack(fill=tk.BOTH, expand=True, padx=14, pady=4)
 
         columnas = ("id", "cliente", "telefono", "monto", "saldo", "estado", "fecha", "notas")
         self.tabla = ttk.Treeview(frame_tabla, columns=columnas, show="headings")
@@ -48,30 +53,32 @@ class CreditosTab:
             self.tabla.column(col, width=ancho, anchor=tk.CENTER if col not in ("cliente", "notas") else tk.W)
 
         self.tabla.tag_configure("pendiente", background="#FEF2F2", foreground="#991B1B")
-        self.tabla.tag_configure("pagado", background="#F0FDF4", foreground="#166534")
+        self.tabla.tag_configure("pagado", background="#F8FAFC", foreground="#475569")
 
         scrollbar = ttk.Scrollbar(frame_tabla, orient=tk.VERTICAL, command=self.tabla.yview)
         self.tabla.configure(yscrollcommand=scrollbar.set)
-        self.tabla.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.tabla.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(8, 0), pady=8)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 6), pady=8)
 
         frame_acciones = ctk.CTkFrame(self.tab, fg_color="transparent")
-        frame_acciones.pack(fill=tk.X, padx=15, pady=12)
+        frame_acciones.pack(fill=tk.X, padx=14, pady=10)
 
         ctk.CTkButton(
-            frame_acciones, text="📜 Ver Historial de Abonos", fg_color="#6366F1", hover_color="#4F46E5",
-            text_color="#FFFFFF", font=("Segoe UI", 11, "bold"), command=self.ver_historial_abonos
+            frame_acciones, text="Historial de Abonos", height=34, corner_radius=8,
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
+            text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=self.ver_historial_abonos
         ).pack(side=tk.LEFT, padx=(0, 8))
 
         ctk.CTkButton(
-            frame_acciones, text="📱 Cobrar por WhatsApp", fg_color="#16A34A", hover_color="#15803D",
-            text_color="#FFFFFF", font=("Segoe UI", 11, "bold"), command=self.cobrar_whatsapp
+            frame_acciones, text="Cobrar por WhatsApp", height=34, corner_radius=8,
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1,
+            text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=self.cobrar_whatsapp
         ).pack(side=tk.LEFT, padx=4)
 
         ctk.CTkButton(
-            frame_acciones, text="💰 Registrar Abono", fg_color="#10B981", hover_color="#059669",
-            text_color="#FFFFFF", font=("Segoe UI", 12, "bold"), height=36, command=self.registrar_abono
-        ).pack(side=tk.RIGHT, padx=5)
+            frame_acciones, text="Registrar Abono", fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER,
+            text_color=T.PRIMARY_TEXT, font=("Segoe UI", 11, "bold"), height=36, corner_radius=9, command=self.registrar_abono
+        ).pack(side=tk.RIGHT, padx=4)
 
     def cargar_datos(self):
         self.cuentas_cache = database.obtener_cuentas_cobrar()
@@ -128,9 +135,9 @@ class CreditosTab:
         ent_monto = ctk.CTkEntry(row_m, font=("Segoe UI", 12, "bold"), height=34)
         ent_monto.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
         ent_monto.insert(0, f"{saldo_actual:.0f}")
-        ctk.CTkButton(row_m, text="Total", width=65, height=34, fg_color="#4F46E5", command=lambda: (ent_monto.delete(0, tk.END), ent_monto.insert(0, f"{saldo_actual:.0f}"))).pack(side=tk.RIGHT)
+        ctk.CTkButton(row_m, text="Total", width=65, height=34, corner_radius=7, fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.NEUTRAL_BORDER, border_width=1, text_color=T.NEUTRAL_TEXT, font=("Segoe UI", 10, "bold"), command=lambda: (ent_monto.delete(0, tk.END), ent_monto.insert(0, f"{saldo_actual:.0f}"))).pack(side=tk.RIGHT)
 
-        ctk.CTkLabel(body, text="Medio de Pago:", font=("Segoe UI", 10, "bold"), text_color=("#475569", "#CBD5E1")).pack(anchor=tk.W)
+        ctk.CTkLabel(body, text="Medio de Pago:", font=("Segoe UI", 10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W)
         combo_mp = ctk.CTkComboBox(body, values=database.METODOS_PAGO_INDIVIDUALES, height=34)
         combo_mp.pack(fill=tk.X, pady=(2, 16))
         combo_mp.set("Efectivo")
@@ -149,7 +156,7 @@ class CreditosTab:
             else:
                 messagebox.showerror("Error", msg, parent=win)
 
-        ctk.CTkButton(body, text="Confirmar Abono", height=38, fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", font=("Segoe UI", 11, "bold"), command=confirmar).pack(fill=tk.X)
+        ctk.CTkButton(body, text="Confirmar Abono", height=38, corner_radius=9, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, font=("Segoe UI", 11, "bold"), command=confirmar).pack(fill=tk.X)
 
     def ver_historial_abonos(self):
         seleccion = self.tabla.selection()

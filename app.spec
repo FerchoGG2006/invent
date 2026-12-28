@@ -30,6 +30,7 @@ a = Analysis(
         'utils.network',
         'utils.updater',
         'utils.licensing',
+        'utils.theme',
         'modules.usuarios',
         'modules.cobro_modal',
         'modules.mesas',
