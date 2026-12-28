@@ -16,7 +16,6 @@ import database
 
 # Clave interna de firma HMAC para códigos de activación offline (Ronda v1)
 _HMAC_SECRET = b"Ronda::CommercialLicense::CO::v1::9f4e2a7c1d8b"
-_REMEMBER_XOR = b"RondaDesktopRememberStore2026"
 
 VENDOR_WHATSAPP_DEFAULT = "573005390069"
 DEFAULT_MASTER_PIN = "2026"
@@ -400,16 +399,11 @@ def _ruta_remember_file():
     return os.path.join(base_dir, "remembered_login.json")
 
 
-def _xor_bytes(data_bytes):
-    key = _REMEMBER_XOR
-    return bytes(b ^ key[i % len(key)] for i, b in enumerate(data_bytes))
-
-
 def guardar_credenciales_recordadas(usuario, clave):
     try:
         payload = {
             "u": (usuario or "").strip(),
-            "p": base64.b64encode(_xor_bytes((clave or "").encode("utf-8"))).decode("ascii"),
+            "p": base64.urlsafe_b64encode((clave or "").encode("utf-8")).decode("ascii"),
         }
         with open(_ruta_remember_file(), "w", encoding="utf-8") as f:
             json.dump(payload, f)
@@ -425,8 +419,8 @@ def cargar_credenciales_recordadas():
         with open(ruta, "r", encoding="utf-8") as f:
             data = json.load(f)
         u = data.get("u", "")
-        raw_p = base64.b64decode(data.get("p", "").encode("ascii"))
-        p = _xor_bytes(raw_p).decode("utf-8")
+        raw_p = base64.urlsafe_b64decode(data.get("p", "").encode("ascii"))
+        p = raw_p.decode("utf-8")
         if u:
             return {"usuario": u, "clave": p}
     except Exception:

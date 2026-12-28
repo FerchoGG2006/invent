@@ -1,18 +1,21 @@
-; Script de Inno Setup para crear el instalador oficial de Ronda
+; Script de Inno Setup para crear el instalador oficial de Ronda (64-bit, onedir)
 
 [Setup]
 AppId={{A7E4C912-6B3F-4D8A-9F21-5C8B3E1D4A77}
 AppName=Ronda
-AppVersion=1.3.0
+AppVersion=1.3.1
 AppPublisher=Ronda
-AppVerName=Ronda 1.3.0 - Estancos y Resto-bares
+AppVerName=Ronda 1.3.1 - Estancos y Resto-bares
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=lowest
 DefaultDirName={autopf}\Ronda
 DefaultGroupName=Ronda
 DisableProgramGroupPage=yes
 SetupIconFile=assets\logo.ico
 UninstallDisplayIcon={app}\Ronda.exe
 OutputDir=dist
-OutputBaseFilename=Ronda_Setup_1.3.0
+OutputBaseFilename=Ronda_Setup_1.3.1
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
@@ -24,7 +27,7 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
 
 [Files]
-Source: "dist\Ronda.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\Ronda\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\Ronda"; Filename: "{app}\Ronda.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Ronda.exe"
