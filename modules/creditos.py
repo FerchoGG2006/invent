@@ -46,24 +46,29 @@ class CreditosTab:
         frame_tabla = ctk.CTkFrame(self.tab, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_PANEL)
         frame_tabla.pack(fill=tk.BOTH, expand=True, padx=20, pady=4)
 
+        inner_tbl = ctk.CTkFrame(frame_tabla, fg_color="transparent")
+        inner_tbl.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+
         columnas = ("id", "cliente", "telefono", "monto", "saldo", "estado", "fecha", "notas")
-        self.tabla = ttk.Treeview(frame_tabla, columns=columnas, show="headings")
+        self.tabla = ttk.Treeview(inner_tbl, columns=columnas, show="headings")
 
         headers = [
-            ("ID", 44), ("Cliente", 180), ("Teléfono", 112), ("Monto Original", 116),
-            ("Saldo Pendiente", 120), ("Estado", 92), ("Fecha", 132), ("Detalle", 145)
+            ("ID", 44), ("Cliente", 170), ("Teléfono", 110), ("Monto Original", 114),
+            ("Saldo Pendiente", 118), ("Estado", 88), ("Fecha", 132), ("Detalle", 160)
         ]
         for col, (texto, ancho) in zip(columnas, headers):
             self.tabla.heading(col, text=texto)
             anc = tk.E if col in ("monto", "saldo") else (tk.W if col in ("cliente", "notas") else tk.CENTER)
-            self.tabla.column(col, width=ancho, anchor=anc)
+            self.tabla.column(col, width=ancho, minwidth=44, anchor=anc)
 
         aplicar_tags_treeview(self.tabla)
 
-        scrollbar = ttk.Scrollbar(frame_tabla, orient=tk.VERTICAL, command=self.tabla.yview)
-        self.tabla.configure(yscrollcommand=scrollbar.set)
-        self.tabla.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(10, 0), pady=10)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 8), pady=10)
+        scroll_y = ttk.Scrollbar(inner_tbl, orient=tk.VERTICAL, command=self.tabla.yview)
+        scroll_x = ttk.Scrollbar(inner_tbl, orient=tk.HORIZONTAL, command=self.tabla.xview)
+        self.tabla.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        scroll_x.pack(side=tk.BOTTOM, fill=tk.X)
+        self.tabla.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
 
         frame_acciones = ctk.CTkFrame(self.tab, fg_color="transparent")
         frame_acciones.pack(fill=tk.X, padx=20, pady=(10, 16))

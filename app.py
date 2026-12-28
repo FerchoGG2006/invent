@@ -21,6 +21,7 @@ from utils.ui_components import (
     RondaTooltip,
     aplicar_estilos_treeview_global,
     aplicar_tags_treeview,
+    instalar_scroll_global,
 )
 from utils import updater
 from modules import config as config_module
@@ -146,6 +147,7 @@ class InventarioApp:
         self.root.bind("<Control-Shift-R>", _shortcut_creator)
         self.root.bind("<Control-Shift-r>", _shortcut_creator)
         self.root.bind("<Configure>", self._on_root_configure)
+        instalar_scroll_global(self.root)
 
         updater.buscar_actualizaciones(self)
 
@@ -1172,10 +1174,15 @@ def _ejecutar_smoke_test(capture_dir=None):
         root.update_idletasks()
         root.update()
 
-        # Probar cliente desplegable, descuento, propina +10%, métodos de pago y vista tabla
+        # Probar cliente desplegable, acordeón exclusivo con propina +10%, métodos de pago y vista tabla
         pos._alternar_panel_cliente()
-        pos._alternar_panel_cliente()
+        assert pos._cliente_expandido is True
+        root.update_idletasks()
+        root.update()
+        if capture_dir:
+            _capturar_ventana_png(root, os.path.join(capture_dir, "15_venta_rapida_cliente_abierto.png"))
         pos._alternar_ajuste("propina")
+        assert pos._cliente_expandido is False and pos._panel_ajuste_activo == "propina"
         pos.aplicar_propina_10()
         pos._limpiar_ajuste_activo()
         for mp in ("Datáfono", "Transferencia", "Nequi", "Daviplata", "Mixto", "Fiado", "Efectivo"):
@@ -1183,12 +1190,16 @@ def _ejecutar_smoke_test(capture_dir=None):
         pos.alternar_vista()
         pos.alternar_vista()
 
-        # Prueba de estrés: 50 líneas distintas en el carrito sin fallo
+        # Prueba de estrés: 50 líneas distintas en el carrito sin fallo + captura con scroll activo
         app.carrito = [
             {"id": club[0], "codigo": f"REF-{i:02d}", "nombre": f"Producto prueba largo #{i} edición especial 750ml", "precio": 1000.0, "cantidad": 1, "nota": f"Nota {i}", "imagen_ruta": "", "categoria": "Cervezas", "es_combo": 0}
             for i in range(50)
         ]
         assert abs(pos.pos_actualizar_tabla_carrito() - 50000.0) < 0.01
+        root.update_idletasks()
+        root.update()
+        if capture_dir:
+            _capturar_ventana_png(root, os.path.join(capture_dir, "16_venta_rapida_carrito_scroll.png"))
         app.carrito = []
         pos.pos_actualizar_tabla_carrito()
 

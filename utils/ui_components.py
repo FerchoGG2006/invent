@@ -319,3 +319,158 @@ def aplicar_tags_treeview(tree):
         tree.tag_configure("cuadrado", background=T.resolve(T.SURFACE_SUBTLE), foreground=T.resolve(T.TEXT_MUTED))
     except Exception:
         pass
+
+
+def mejorar_scroll_frame(sf, ancho=8):
+    """
+    Perfecciona cualquier CTkScrollableFrame:
+    - Barra de scroll delgada (8px por defecto) con tokens Día/Noche
+    - Auto-oculta la scrollbar cuando todo el contenido cabe sin overflow
+      y la muestra al instante en cuanto hace falta desplazarse
+    - Expone sf._refrescar_scroll() para sincronizar tras cambios dinámicos de hijos
+    """
+    canvas = getattr(sf, "_parent_canvas", None)
+    sb = getattr(sf, "_scrollbar", None)
+    if canvas is None or sb is None:
+        return sf
+
+    sf._ronda_scrollable = True
+    canvas._ronda_owner_sf = sf
+    parent_frame = getattr(sf, "_parent_frame", None)
+    if parent_frame is not None:
+        parent_frame._ronda_owner_sf = sf
+
+    try:
+        sb.configure(
+            width=ancho,
+            fg_color="transparent",
+            button_color=T.BORDER_SUBTLE,
+            button_hover_color=T.BORDER_STRONG,
+        )
+    except Exception:
+        pass
+
+    def _aplicar_visibilidad(first, last):
+        try:
+            sb.set(first, last)
+        except Exception:
+            pass
+        try:
+            f = float(first)
+            l = float(last)
+            necesita = (l - f) < 0.992
+            if necesita:
+                if not sb.winfo_ismapped():
+                    sb.grid()
+            else:
+                if sb.winfo_ismapped():
+                    sb.grid_remove()
+                if f > 0.0:
+                    canvas.yview_moveto(0.0)
+        except Exception:
+            pass
+
+    try:
+        canvas.configure(yscrollcommand=_aplicar_visibilidad)
+    except Exception:
+        return sf
+
+    def _refrescar(_event=None):
+        try:
+            if not canvas.winfo_exists():
+                return
+            bbox = canvas.bbox("all")
+            if bbox is not None:
+                canvas.configure(scrollregion=bbox)
+            first, last = canvas.yview()
+            _aplicar_visibilidad(first, last)
+        except Exception:
+            pass
+
+    sf._refrescar_scroll = _refrescar
+    sf.bind("<Configure>", lambda _e: canvas.after_idle(_refrescar), add="+")
+    canvas.bind("<Configure>", lambda _e: canvas.after_idle(_refrescar), add="+")
+    canvas.after_idle(_refrescar)
+    return sf
+
+
+def _buscar_scrollable_ancestro(widget):
+    """Recorre ancestros de un widget buscando el CTkScrollableFrame más cercano."""
+    cur = widget
+    pasos = 0
+    while cur is not None and pasos < 24:
+        if isinstance(cur, ctk.CTkScrollableFrame):
+            return cur
+        # El canvas o parent_frame interno de CTkScrollableFrame guarda referencia a sus hijos
+        parent_sf = getattr(cur, "_ronda_owner_sf", None)
+        if parent_sf is not None:
+            return parent_sf
+        cur = getattr(cur, "master", None)
+        pasos += 1
+    return None
+
+
+def instalar_scroll_global(root):
+    """
+    Asegura que la rueda del ratón desplace siempre el CTkScrollableFrame bajo el cursor
+    (incluso en Windows cuando el foco de teclado está en el buscador) sin duplicar
+    el desplazamiento ni interferir con tablas ttk.Treeview.
+    """
+    if getattr(root, "_ronda_scroll_installed", False):
+        return
+    root._ronda_scroll_installed = True
+
+    def _on_wheel(event):
+        try:
+            hovered = root.winfo_containing(event.x_root, event.y_root)
+        except Exception:
+            return
+        if hovered is None:
+            return
+        # Dejar que Treeview, Text y Listbox gestionen su propio scroll nativo
+        cur = hovered
+        for _ in range(4):
+            if cur is None:
+                break
+            if isinstance(cur, (ttk.Treeview, tk.Text, tk.Listbox)):
+                return
+            cur = getattr(cur, "master", None)
+
+        target_sf = _buscar_scrollable_ancestro(hovered)
+        if target_sf is None:
+            return
+        # Si el widget que recibió el evento ya pertenece al mismo CTkScrollableFrame,
+        # CustomTkinter lo desplaza por sí mismo; evitar doble scroll.
+        focus_sf = _buscar_scrollable_ancestro(getattr(event, "widget", None))
+        if focus_sf is target_sf:
+            return
+
+        canvas = getattr(target_sf, "_parent_canvas", None)
+        if canvas is None:
+            return
+        try:
+            top, bot = canvas.yview()
+            if (bot - top) >= 0.992:
+                return
+            inc = str(canvas.cget("yscrollincrement") or "0")
+            raw_delta = getattr(event, "delta", 0)
+            if raw_delta:
+                if inc == "1":
+                    pasos = -int(raw_delta / 3)
+                else:
+                    pasos = -3 if raw_delta > 0 else 3
+            else:
+                ev_num = getattr(event, "num", 0)
+                if inc == "1":
+                    pasos = -40 if ev_num == 4 else 40
+                else:
+                    pasos = -3 if ev_num == 4 else 3
+            if pasos != 0:
+                canvas.yview_scroll(pasos, "units")
+        except Exception:
+            pass
+
+    root.bind_all("<MouseWheel>", _on_wheel, add="+")
+    root.bind_all("<Button-4>", _on_wheel, add="+")
+    root.bind_all("<Button-5>", _on_wheel, add="+")
+

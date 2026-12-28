@@ -13,6 +13,7 @@ from utils.fiscal import calcular_impuestos, generar_codigo_fiscal
 from utils.tickets import generar_texto_ticket, abrir_whatsapp
 from utils.branding import BRAND_DARK, BRAND_GOLD_LIGHT
 from utils import theme as T
+from utils.ui_components import mejorar_scroll_frame
 
 
 def mostrar_modal_cobro(
@@ -93,6 +94,7 @@ def mostrar_modal_cobro(
     ctk.CTkLabel(hdr, text=titulo_hdr, font=("Segoe UI", 13, "bold"), text_color=BRAND_GOLD_LIGHT).pack(pady=15)
 
     body = ctk.CTkScrollableFrame(win, fg_color="transparent")
+    mejorar_scroll_frame(body, ancho=8)
     body.pack(fill=tk.BOTH, expand=True, padx=18, pady=10)
 
     # Tarjeta resumen de totales

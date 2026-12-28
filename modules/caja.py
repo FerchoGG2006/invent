@@ -13,7 +13,7 @@ import database
 from utils.tickets import generar_texto_cierre_turno, abrir_whatsapp
 from utils.branding import BRAND_DARK, BRAND_GOLD_LIGHT
 from utils import theme as T
-from utils.ui_components import aplicar_tags_treeview, crear_dialogo
+from utils.ui_components import aplicar_tags_treeview, crear_dialogo, mejorar_scroll_frame
 
 
 DENOMINACIONES_COP = [100000, 50000, 20000, 10000, 5000, 2000, 1000]
@@ -34,25 +34,26 @@ class CajaTab:
             self.tab, width=352, fg_color=T.SURFACE_BG,
             border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_PANEL
         )
+        mejorar_scroll_frame(frame_control, ancho=8)
         frame_control.pack(side=tk.LEFT, fill=tk.Y, padx=(16, 8), pady=16)
 
-        ctk.CTkLabel(frame_control, text="Caja y turnos", font=T.font(20, "bold"), text_color=T.TEXT_PRIMARY).pack(anchor=tk.W, padx=16, pady=(14, 6))
+        ctk.CTkLabel(frame_control, text="Caja y turnos", font=T.font(19, "bold"), text_color=T.TEXT_PRIMARY).pack(anchor=tk.W, padx=14, pady=(10, 4))
 
         # Tarjeta de Estado
         self.frame_estado = ctk.CTkFrame(frame_control, fg_color=T.DANGER_SOFT_BG, border_color=T.DANGER_SOFT_BORDER, border_width=1, corner_radius=12)
-        self.frame_estado.pack(fill=tk.X, padx=14, pady=6)
+        self.frame_estado.pack(fill=tk.X, padx=14, pady=4)
 
         self.lbl_estado_titulo = ctk.CTkLabel(self.frame_estado, text="ESTADO DEL TURNO", font=T.font(9, "bold"), text_color=T.DANGER_TEXT)
-        self.lbl_estado_titulo.pack(pady=(8, 0))
-        self.lbl_estado_valor = ctk.CTkLabel(self.frame_estado, text="■ CERRADO", font=T.font(17, "bold"), text_color=T.DANGER_TEXT)
-        self.lbl_estado_valor.pack(pady=(0, 2))
+        self.lbl_estado_titulo.pack(pady=(6, 0))
+        self.lbl_estado_valor = ctk.CTkLabel(self.frame_estado, text="■ CERRADO", font=T.font(16, "bold"), text_color=T.DANGER_TEXT)
+        self.lbl_estado_valor.pack(pady=(0, 1))
         self.lbl_turno_meta = ctk.CTkLabel(self.frame_estado, text="", font=T.font(9), text_color=T.TEXT_MUTED)
-        self.lbl_turno_meta.pack(pady=(0, 8))
+        self.lbl_turno_meta.pack(pady=(0, 6))
 
         # Monto base
-        ctk.CTkLabel(frame_control, text="Base / Sencillo de Apertura ($)", font=T.font(10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=14, pady=(10, 3))
+        ctk.CTkLabel(frame_control, text="Base / Sencillo de Apertura ($)", font=T.font(10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=14, pady=(6, 2))
         self.entry_apertura = ctk.CTkEntry(
-            frame_control, font=T.font(12, "bold"), height=38, corner_radius=T.RADIUS_CONTROL,
+            frame_control, font=T.font(12, "bold"), height=36, corner_radius=T.RADIUS_CONTROL,
             justify="center", fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY
         )
         self.entry_apertura.pack(fill=tk.X, padx=14)
@@ -61,17 +62,17 @@ class CajaTab:
         self.btn_abrir_turno = ctk.CTkButton(
             frame_control, text="Abrir Turno", font=T.font(12, "bold"),
             fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT,
-            height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, command=self.abrir_turno
+            height=40, corner_radius=T.RADIUS_CONTROL, command=self.abrir_turno
         )
-        self.btn_abrir_turno.pack(fill=tk.X, padx=14, pady=(12, 6))
+        self.btn_abrir_turno.pack(fill=tk.X, padx=14, pady=(8, 4))
 
         # Botones de Gasto / Ingreso rápido
         frame_movs = ctk.CTkFrame(frame_control, fg_color="transparent")
-        frame_movs.pack(fill=tk.X, padx=14, pady=4)
+        frame_movs.pack(fill=tk.X, padx=14, pady=3)
         self.btn_egreso = ctk.CTkButton(
             frame_movs, text="Registrar Gasto", font=T.font(10, "bold"),
             fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1,
-            text_color=T.TEXT_PRIMARY, height=36, corner_radius=T.RADIUS_CONTROL,
+            text_color=T.TEXT_PRIMARY, height=34, corner_radius=T.RADIUS_CONTROL,
             state=tk.DISABLED, command=lambda: self.modal_movimiento("Egreso")
         )
         self.btn_egreso.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
@@ -79,7 +80,7 @@ class CajaTab:
         self.btn_ingreso = ctk.CTkButton(
             frame_movs, text="+ Ingreso", font=T.font(10, "bold"),
             fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1,
-            text_color=T.TEXT_PRIMARY, height=36, corner_radius=T.RADIUS_CONTROL,
+            text_color=T.TEXT_PRIMARY, height=34, corner_radius=T.RADIUS_CONTROL,
             state=tk.DISABLED, command=lambda: self.modal_movimiento("Ingreso")
         )
         self.btn_ingreso.pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(4, 0))
@@ -87,37 +88,37 @@ class CajaTab:
         self.btn_cerrar_turno = ctk.CTkButton(
             frame_control, text="Cerrar Turno (Arqueo)", font=T.font(11, "bold"),
             fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1,
-            text_color=T.DANGER_TEXT, height=40, corner_radius=T.RADIUS_CONTROL,
+            text_color=T.DANGER_TEXT, height=36, corner_radius=T.RADIUS_CONTROL,
             state=tk.DISABLED, command=self.cerrar_turno
         )
-        self.btn_cerrar_turno.pack(fill=tk.X, padx=14, pady=(6, 10))
+        self.btn_cerrar_turno.pack(fill=tk.X, padx=14, pady=(4, 6))
 
         # Resumen en vivo del turno
         self.frame_resumen = ctk.CTkFrame(frame_control, fg_color=T.SURFACE_SUBTLE, corner_radius=12, border_color=T.BORDER_SUBTLE, border_width=1)
-        self.frame_resumen.pack(fill=tk.X, padx=14, pady=6)
+        self.frame_resumen.pack(fill=tk.X, padx=14, pady=4)
 
-        ctk.CTkLabel(self.frame_resumen, text="RESUMEN DEL TURNO", font=T.font(10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=12, pady=(8, 4))
+        ctk.CTkLabel(self.frame_resumen, text="RESUMEN DEL TURNO", font=T.font(10, "bold"), text_color=T.TEXT_MUTED).pack(anchor=tk.W, padx=12, pady=(6, 2))
         self.lbl_resumen_detalle = ctk.CTkLabel(
             self.frame_resumen, text="Sin turno activo", font=("Consolas", 10),
             text_color=T.TEXT_PRIMARY, justify=tk.LEFT, anchor="w"
         )
-        self.lbl_resumen_detalle.pack(fill=tk.X, padx=12, pady=(0, 10))
+        self.lbl_resumen_detalle.pack(fill=tk.X, padx=12, pady=(0, 8))
 
         self.btn_whatsapp_turno = ctk.CTkButton(
             frame_control, text="Enviar Resumen por WhatsApp", font=T.font(10, "bold"),
             fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1,
-            text_color=T.TEXT_PRIMARY, height=36, corner_radius=T.RADIUS_CONTROL,
+            text_color=T.TEXT_PRIMARY, height=34, corner_radius=T.RADIUS_CONTROL,
             state=tk.DISABLED, command=self.enviar_resumen_whatsapp
         )
-        self.btn_whatsapp_turno.pack(fill=tk.X, padx=14, pady=(6, 4))
+        self.btn_whatsapp_turno.pack(fill=tk.X, padx=14, pady=(4, 3))
 
         self.btn_historial_turnos = ctk.CTkButton(
             frame_control, text="Historial de Turnos", font=T.font(10, "bold"),
             fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1,
-            text_color=T.TEXT_PRIMARY, height=36, corner_radius=T.RADIUS_CONTROL,
+            text_color=T.TEXT_PRIMARY, height=34, corner_radius=T.RADIUS_CONTROL,
             command=self.mostrar_historial_turnos
         )
-        self.btn_historial_turnos.pack(fill=tk.X, padx=14, pady=(2, 14))
+        self.btn_historial_turnos.pack(fill=tk.X, padx=14, pady=(2, 10))
 
         # Panel Derecho (Movimientos del turno)
         frame_grid = ctk.CTkFrame(
@@ -350,6 +351,7 @@ class CajaTab:
         ctk.CTkLabel(hdr, text=titulo_hdr, font=T.font(12, "bold"), text_color=BRAND_GOLD_LIGHT).pack(pady=15)
 
         body = ctk.CTkScrollableFrame(win, fg_color="transparent")
+        mejorar_scroll_frame(body, ancho=8)
         body.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
 
         if es_admin:

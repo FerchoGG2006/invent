@@ -18,6 +18,7 @@ from utils.ui_components import (
     aplicar_estilos_treeview_global,
     aplicar_tags_treeview,
     crear_dialogo,
+    mejorar_scroll_frame,
 )
 
 
@@ -76,6 +77,7 @@ class InventarioTab:
             self.tab, fg_color=T.SURFACE_BG,
             border_color=T.BORDER_SUBTLE, border_width=1, width=292, corner_radius=T.RADIUS_PANEL
         )
+        mejorar_scroll_frame(self.frame_form, ancho=8)
         self.frame_form.pack(side=tk.LEFT, fill=tk.Y, padx=(10, 6), pady=10)
 
         ctk.CTkLabel(self.frame_form, text="REGISTRAR PRODUCTO", font=T.font(12, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=(10, 4))
@@ -445,6 +447,7 @@ class InventarioTab:
         win = crear_dialogo(self.app.root, f"Editar Producto: {producto[2]}", width=510, height=580)
 
         frame = ctk.CTkScrollableFrame(win, fg_color="transparent")
+        mejorar_scroll_frame(frame, ancho=8)
         frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=16)
 
         ctk.CTkLabel(frame, text="Editar Producto", font=T.font(15, "bold"), text_color=T.TEXT_PRIMARY).pack(anchor=tk.W, pady=(0, 10))
@@ -767,6 +770,7 @@ class InventarioTab:
         ctk.CTkLabel(win, text="Selecciona productos y su cantidad dentro del combo:", font=T.font(11, "bold"), text_color=T.TEXT_PRIMARY).pack(anchor=tk.W, padx=22, pady=(4, 4))
 
         frame_prods = ctk.CTkScrollableFrame(win, height=260, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_CONTROL)
+        mejorar_scroll_frame(frame_prods, ancho=7)
         frame_prods.pack(fill=tk.BOTH, expand=True, padx=22, pady=4)
 
         productos = database.obtener_productos("")

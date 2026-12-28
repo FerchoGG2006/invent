@@ -15,7 +15,7 @@ import database
 from utils.tickets import generar_texto_comanda, generar_texto_precuenta, abrir_whatsapp
 from utils.branding import BRAND_DARK, BRAND_GOLD_LIGHT
 from utils import theme as T
-from utils.ui_components import aplicar_tags_treeview, crear_dialogo
+from utils.ui_components import aplicar_tags_treeview, crear_dialogo, mejorar_scroll_frame
 from modules.cobro_modal import mostrar_modal_cobro
 
 
@@ -76,6 +76,7 @@ class MesasTab:
 
         # Grid scrollable de tarjetas de mesas
         self.frame_cards = ctk.CTkScrollableFrame(frame_izq, fg_color=T.SURFACE_SUBTLE, corner_radius=12)
+        mejorar_scroll_frame(self.frame_cards, ancho=8)
         self.frame_cards.pack(fill=tk.BOTH, expand=True, padx=16, pady=(0, 16))
         for c in range(3):
             self.frame_cards.columnconfigure(c, weight=1, uniform="mesacol")
@@ -143,6 +144,7 @@ class MesasTab:
 
         # Botones rápidos de productos (2 columnas cómodas, 1 clic suma a la mesa)
         self.frame_quick_mesa = ctk.CTkScrollableFrame(frame_der, height=84, fg_color=T.SURFACE_SUBTLE, corner_radius=10)
+        mejorar_scroll_frame(self.frame_quick_mesa, ancho=7)
         self.frame_quick_mesa.pack(fill=tk.X, padx=14, pady=(2, 4))
         for c in range(2):
             self.frame_quick_mesa.columnconfigure(c, weight=1, uniform="qmesa")
@@ -178,7 +180,7 @@ class MesasTab:
 
         cols = ("item_id", "cmd", "nombre", "cant", "precio", "subtotal", "nota")
         self.tabla_items = ttk.Treeview(frame_tbl, columns=cols, show="headings", height=6)
-        hdrs = [("ID", 32), ("Cmd", 44), ("Producto", 136), ("Cant", 42), ("Unit.", 68), ("Total", 74), ("Nota", 82)]
+        hdrs = [("ID", 32), ("Cmd", 58), ("Producto", 140), ("Cant", 42), ("Unit.", 68), ("Total", 74), ("Nota", 82)]
         for c, (t, w) in zip(cols, hdrs):
             self.tabla_items.heading(c, text=t)
             anc = tk.E if c in ("precio", "subtotal", "cant") else (tk.W if c in ("nombre", "nota") else tk.CENTER)
@@ -710,6 +712,7 @@ class MesasTab:
         ctk.CTkLabel(win, text="2. O selecciona productos para cobrar ahora (cobro parcial):", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(anchor=tk.W, padx=18, pady=(10, 4))
 
         scroll_it = ctk.CTkScrollableFrame(win, height=210, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_CONTROL)
+        mejorar_scroll_frame(scroll_it, ancho=7)
         scroll_it.pack(fill=tk.BOTH, expand=True, padx=18, pady=4)
 
         controles_parcial = []

@@ -149,6 +149,18 @@ class ReportesTab:
         hdr_hist.pack(fill=tk.X, padx=20, pady=(16, 4))
         ctk.CTkLabel(hdr_hist, text="Historial de ventas", font=T.font(22, "bold"), text_color=T.TEXT_PRIMARY).pack(side=tk.LEFT)
 
+        self.btn_corte = ctk.CTkButton(hdr_hist, text="Corte Hoy", font=T.font(10, "bold"), fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=34, width=90, corner_radius=8, command=self.generar_corte_caja)
+        self.btn_corte.pack(side=tk.RIGHT, padx=(4, 0))
+
+        self.btn_backup = ctk.CTkButton(hdr_hist, text="Respaldo", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=82, corner_radius=8, command=self.app.respaldar_base_datos)
+        self.btn_backup.pack(side=tk.RIGHT, padx=4)
+
+        self.btn_exportar_pdf = ctk.CTkButton(hdr_hist, text="PDF", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=58, corner_radius=8, command=self.exportar_reporte_pdf)
+        self.btn_exportar_pdf.pack(side=tk.RIGHT, padx=4)
+
+        self.btn_exportar = ctk.CTkButton(hdr_hist, text="CSV", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=58, corner_radius=8, command=self.exportar_reporte_csv)
+        self.btn_exportar.pack(side=tk.RIGHT, padx=4)
+
         self.frame_cards = ctk.CTkFrame(self.tab, fg_color="transparent")
         self.frame_cards.pack(fill=tk.X, padx=20, pady=(6, 4))
 
@@ -197,42 +209,27 @@ class ReportesTab:
         ctk.CTkLabel(frame_controles_rep, text="Período:", font=T.font(10, "bold"), text_color=T.TEXT_MUTED).pack(side=tk.LEFT, padx=(0, 6))
         self.combo_filtro_fecha = ctk.CTkComboBox(
             frame_controles_rep, values=["Hoy", "Últimos 7 días", "Este Mes", "Todo", "Elegir Día..."],
-            font=T.font(10), height=34, width=136, command=self._on_filtro_changed,
+            font=T.font(10), height=34, width=148, command=self._on_filtro_changed,
             fg_color=T.SURFACE_BG, border_color=T.BORDER_STRONG, text_color=T.TEXT_PRIMARY
         )
         self.combo_filtro_fecha.pack(side=tk.LEFT, padx=(0, 8))
         self.combo_filtro_fecha.set("Hoy")
         self._filtro_fecha_especifica = None
 
-        self.btn_logout = ctk.CTkButton(frame_controles_rep, text="Salir", font=T.font(10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=34, width=64, corner_radius=8, command=self.app.cerrar_sesion)
-        self.btn_logout.pack(side=tk.RIGHT, padx=2)
+        self.btn_config = ctk.CTkButton(frame_controles_rep, text="Ajustes", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=76, corner_radius=8, command=self.app.mostrar_editar_configuracion)
+        self.btn_config.pack(side=tk.RIGHT, padx=(4, 0))
 
-        self.btn_config = ctk.CTkButton(frame_controles_rep, text="Ajustes", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=70, corner_radius=8, command=self.app.mostrar_editar_configuracion)
-        self.btn_config.pack(side=tk.RIGHT, padx=2)
+        self.btn_usuarios = ctk.CTkButton(frame_controles_rep, text="Usuarios", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=82, corner_radius=8, command=self.app.mostrar_gestion_usuarios)
+        self.btn_usuarios.pack(side=tk.RIGHT, padx=4)
 
-        self.btn_usuarios = ctk.CTkButton(frame_controles_rep, text="Usuarios", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=76, corner_radius=8, command=self.app.mostrar_gestion_usuarios)
-        self.btn_usuarios.pack(side=tk.RIGHT, padx=2)
+        self.btn_anular = ctk.CTkButton(frame_controles_rep, text="Anular", font=T.font(10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=34, width=72, corner_radius=8, command=self.anular_venta_seleccionada)
+        self.btn_anular.pack(side=tk.RIGHT, padx=4)
 
-        self.btn_reimprimir = ctk.CTkButton(frame_controles_rep, text="Comprobante", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=96, corner_radius=8, command=self.reimprimir_ticket_seleccionado)
-        self.btn_reimprimir.pack(side=tk.RIGHT, padx=2)
+        self.btn_devolucion = ctk.CTkButton(frame_controles_rep, text="Devolución", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=92, corner_radius=8, command=self.devolver_venta_parcial)
+        self.btn_devolucion.pack(side=tk.RIGHT, padx=4)
 
-        self.btn_anular = ctk.CTkButton(frame_controles_rep, text="Anular", font=T.font(10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=34, width=66, corner_radius=8, command=self.anular_venta_seleccionada)
-        self.btn_anular.pack(side=tk.RIGHT, padx=2)
-
-        self.btn_devolucion = ctk.CTkButton(frame_controles_rep, text="Devolución", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=86, corner_radius=8, command=self.devolver_venta_parcial)
-        self.btn_devolucion.pack(side=tk.RIGHT, padx=2)
-
-        self.btn_backup = ctk.CTkButton(frame_controles_rep, text="Respaldo", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=76, corner_radius=8, command=self.app.respaldar_base_datos)
-        self.btn_backup.pack(side=tk.RIGHT, padx=2)
-
-        self.btn_corte = ctk.CTkButton(frame_controles_rep, text="Corte Hoy", font=T.font(10, "bold"), fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=34, width=84, corner_radius=8, command=self.generar_corte_caja)
-        self.btn_corte.pack(side=tk.RIGHT, padx=2)
-
-        self.btn_exportar = ctk.CTkButton(frame_controles_rep, text="CSV", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=52, corner_radius=8, command=self.exportar_reporte_csv)
-        self.btn_exportar.pack(side=tk.RIGHT, padx=2)
-
-        self.btn_exportar_pdf = ctk.CTkButton(frame_controles_rep, text="PDF", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=52, corner_radius=8, command=self.exportar_reporte_pdf)
-        self.btn_exportar_pdf.pack(side=tk.RIGHT, padx=2)
+        self.btn_reimprimir = ctk.CTkButton(frame_controles_rep, text="Comprobante", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=34, width=102, corner_radius=8, command=self.reimprimir_ticket_seleccionado)
+        self.btn_reimprimir.pack(side=tk.RIGHT, padx=4)
 
         frame_tabla = ctk.CTkFrame(frame_reporte_grid, fg_color="transparent")
         frame_tabla.pack(fill=tk.BOTH, expand=True, padx=16, pady=(0, 16))
@@ -247,18 +244,20 @@ class ReportesTab:
         for col, (texto, ancho) in zip(columnas_rep, headers_rep):
             self.tabla_reporte.heading(col, text=texto)
             anc = tk.E if col in ("cantidad", "precio", "descuento", "total") else (tk.W if col in ("nombre", "cuenta") else tk.CENTER)
-            self.tabla_reporte.column(col, width=ancho, anchor=anc)
+            self.tabla_reporte.column(col, width=ancho, minwidth=46, anchor=anc)
 
-        scroll = ttk.Scrollbar(frame_tabla, orient=tk.VERTICAL, command=self.tabla_reporte.yview)
-        self.tabla_reporte.configure(yscrollcommand=scroll.set)
+        scroll_y = ttk.Scrollbar(frame_tabla, orient=tk.VERTICAL, command=self.tabla_reporte.yview)
+        scroll_x = ttk.Scrollbar(frame_tabla, orient=tk.HORIZONTAL, command=self.tabla_reporte.xview)
+        self.tabla_reporte.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        scroll_x.pack(side=tk.BOTTOM, fill=tk.X)
         self.tabla_reporte.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
 
     def aplicar_permisos_rol(self):
         es_admin = self._es_admin()
         if es_admin:
             if not self.card_utilidad.winfo_ismapped():
-                self.card_utilidad.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6, before=self.card_top)
+                self.card_utilidad.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=6, before=self.card_top)
         else:
             self.card_utilidad.pack_forget()
 

@@ -23,6 +23,7 @@ from utils.ui_components import (
     RondaTooltip,
     aplicar_focus_ring,
     crear_dialogo,
+    mejorar_scroll_frame,
 )
 from modules.cobro_modal import mostrar_modal_cobro
 
@@ -61,6 +62,7 @@ class PosTab:
         self._nota_proxima = ""
         self._procesando_cobro = False
         self._grid_cols = 3
+        self._cat_max_visibles = 2
         self._modo_pedido_drawer = False
         self._drawer_abierto = False
         self._opciones_compactas = False
@@ -75,7 +77,7 @@ class PosTab:
     def construir_tab(self):
         self.tab.configure(fg_color=T.CANVAS_BG)
 
-        # Barra resumen inferior (solo visible en anchos muy estrechos < 860 px lógicos)
+        # Barra resumen inferior (solo visible en anchos muy estrechos < 820 px lógicos)
         self.bar_resumen_movil = ctk.CTkFrame(
             self.tab, height=54, fg_color=T.COAL, corner_radius=0
         )
@@ -95,7 +97,7 @@ class PosTab:
         self.main_split = ctk.CTkFrame(self.tab, fg_color="transparent", corner_radius=0)
         self.main_split.pack(fill=tk.BOTH, expand=True)
 
-        # PANEL DERECHO: PEDIDO ACTUAL (380-400 px en escritorio, adaptable)
+        # PANEL DERECHO: PEDIDO ACTUAL (364-410 px en escritorio, adaptable)
         self.frame_pos_right = ctk.CTkFrame(
             self.main_split, width=396, fg_color=T.SURFACE_BG,
             border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_PANEL
@@ -113,7 +115,7 @@ class PosTab:
         self.actualizar_categorias_rapidas()
 
     def adaptar_viewport(self, avail_w, avail_h):
-        """Adapta columnas de catálogo, ancho de pedido y opciones secundarias según tamaño lógico real."""
+        """Adapta columnas de catálogo, píldoras de categoría, ancho de pedido y opciones según tamaño real."""
         # 1. ¿Modo drawer estrecho (< 820px de área útil)?
         necesita_drawer = avail_w < 820
         if necesita_drawer != self._modo_pedido_drawer:
@@ -138,8 +140,13 @@ class PosTab:
         else:
             cat_w = avail_w - 28
 
-        # 2. Número de columnas de la grilla de productos (3 en escritorio, 2 en compacto)
-        nuevas_cols = 3 if cat_w >= 540 else 2
+        # 2. Número de columnas del catálogo y píldoras de categorías visibles sin recorte
+        nuevas_cols = 3 if cat_w >= 560 else 2
+        nuevo_cat_max = 3 if cat_w >= 620 else 2
+        if nuevo_cat_max != self._cat_max_visibles:
+            self._cat_max_visibles = nuevo_cat_max
+            self.actualizar_categorias_rapidas()
+
         if nuevas_cols != self._grid_cols:
             self._grid_cols = nuevas_cols
             for c in range(3):
@@ -147,20 +154,24 @@ class PosTab:
             if self.modo_vista == "botonera":
                 self._cargar_botonera(self.entry_busca_pos.get())
 
-        # 3. Altura reducida (< 640px lógicos, ej. 1366x768 al 125%-150%): agrupar opciones secundarias
-        necesita_compacto_h = avail_h < 640
+        # 3. Altura reducida (<= 660px lógicos, ej. 1024x640 o 1366x768 al 125%-150%): agrupar opciones secundarias
+        necesita_compacto_h = avail_h <= 660
         if necesita_compacto_h != self._opciones_compactas:
             self._opciones_compactas = necesita_compacto_h
             if necesita_compacto_h:
                 self._opciones_expandidas = False
                 self.btn_toggle_opciones.pack(fill=tk.X, pady=(0, 6), before=self.row_tot)
                 self.secondary_options_wrap.pack_forget()
-                self.btn_toggle_opciones.configure(text="Opciones de cobro y pago  ⌄")
+                self.btn_toggle_opciones.configure(text="Opciones de cobro y pago  ▾")
             else:
                 self._opciones_expandidas = True
                 self.btn_toggle_opciones.pack_forget()
                 if not self.secondary_options_wrap.winfo_ismapped():
                     self.secondary_options_wrap.pack(fill=tk.X, before=self.row_tot)
+
+        for sf in (getattr(self, "frame_botonera", None), getattr(self, "frame_carro_items", None)):
+            if sf is not None and hasattr(sf, "_refrescar_scroll"):
+                sf.after_idle(sf._refrescar_scroll)
 
     def _alternar_drawer_pedido(self):
         if not self._modo_pedido_drawer:
@@ -179,10 +190,12 @@ class PosTab:
         self._opciones_expandidas = not self._opciones_expandidas
         if self._opciones_expandidas:
             self.secondary_options_wrap.pack(fill=tk.X, before=self.row_tot)
-            self.btn_toggle_opciones.configure(text="Ocultar opciones  ⌃")
+            self.btn_toggle_opciones.configure(text="Ocultar opciones  ▴")
         else:
             self.secondary_options_wrap.pack_forget()
-            self.btn_toggle_opciones.configure(text="Opciones de cobro y pago  ⌄")
+            self.btn_toggle_opciones.configure(text="Opciones de cobro y pago  ▾")
+        if hasattr(self.frame_carro_items, "_refrescar_scroll"):
+            self.frame_carro_items.after_idle(self.frame_carro_items._refrescar_scroll)
 
     def _construir_panel_catalogo(self):
         # 1. Encabezado: "Venta rápida" + estado real de red / sincronización
@@ -263,6 +276,7 @@ class PosTab:
             scrollbar_button_color=T.BORDER_SUBTLE,
             scrollbar_button_hover_color=T.BORDER_STRONG,
         )
+        mejorar_scroll_frame(self.frame_botonera, ancho=8)
         for c in range(3):
             self.frame_botonera.columnconfigure(c, weight=1, uniform="prodcol")
 
@@ -287,14 +301,22 @@ class PosTab:
         )
         self.btn_toggle_vista.pack(side=tk.RIGHT)
 
+        tbl_wrap = ctk.CTkFrame(self.frame_vista_tabla, fg_color="transparent")
+        tbl_wrap.pack(fill=tk.BOTH, expand=True, padx=14, pady=4)
+
         columnas_prod = ("id", "codigo", "nombre", "precio", "stock")
-        self.tabla_pos_prod = ttk.Treeview(self.frame_vista_tabla, columns=columnas_prod, show="headings")
+        self.tabla_pos_prod = ttk.Treeview(tbl_wrap, columns=columnas_prod, show="headings")
         headers_prod = [("ID", 40), ("Ref", 92), ("Nombre", 190), ("Precio", 90), ("Stock", 64)]
         for col, (texto, ancho) in zip(columnas_prod, headers_prod):
             self.tabla_pos_prod.heading(col, text=texto)
             anc = tk.E if col in ("precio", "stock") else (tk.W if col == "nombre" else tk.CENTER)
-            self.tabla_pos_prod.column(col, width=ancho, anchor=anc)
-        self.tabla_pos_prod.pack(fill=tk.BOTH, expand=True, padx=14, pady=4)
+            self.tabla_pos_prod.column(col, width=ancho, minwidth=36, anchor=anc)
+        sb_ty = ttk.Scrollbar(tbl_wrap, orient=tk.VERTICAL, command=self.tabla_pos_prod.yview)
+        sb_tx = ttk.Scrollbar(tbl_wrap, orient=tk.HORIZONTAL, command=self.tabla_pos_prod.xview)
+        self.tabla_pos_prod.configure(yscrollcommand=sb_ty.set, xscrollcommand=sb_tx.set)
+        sb_tx.pack(side=tk.BOTTOM, fill=tk.X)
+        self.tabla_pos_prod.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        sb_ty.pack(side=tk.RIGHT, fill=tk.Y)
         self.tabla_pos_prod.bind("<<TreeviewSelect>>", self.pos_on_producto_select)
         self.tabla_pos_prod.bind("<Double-1>", lambda e: self.pos_agregar_al_carrito())
 
@@ -343,19 +365,19 @@ class PosTab:
 
         self.frame_botonera.pack(fill=tk.BOTH, expand=True)
 
-        # Toast flotante agrupado ("✓ Producto agregado") — no intercepta ni roba foco
+        # Toast flotante agrupado ("✓ Producto agregado") ubicado en la cabecera para nunca tapar tarjetas
         self.toast_frame = ctk.CTkFrame(
-            self.frame_catalogo_wrap, height=40, corner_radius=20,
-            fg_color=T.TOAST_BG, border_color=T.TOAST_BORDER, border_width=2
+            self.frame_pos_left, height=34, corner_radius=17,
+            fg_color=T.TOAST_BG, border_color=T.TOAST_BORDER, border_width=1
         )
-        ico_check = cargar_icono_ctk("check_green", "solid", (18, 18))
+        ico_check = cargar_icono_ctk("check_green", "solid", (15, 15))
         if ico_check:
-            ctk.CTkLabel(self.toast_frame, text="", image=ico_check).pack(side=tk.LEFT, padx=(14, 6), pady=8)
+            ctk.CTkLabel(self.toast_frame, text="", image=ico_check).pack(side=tk.LEFT, padx=(12, 5), pady=6)
         self.lbl_toast = ctk.CTkLabel(
-            self.toast_frame, text="Producto agregado", font=T.font(12, "bold"),
+            self.toast_frame, text="Producto agregado", font=T.font(11, "bold"),
             text_color=T.ON_COAL
         )
-        self.lbl_toast.pack(side=tk.LEFT, padx=(2, 16), pady=8)
+        self.lbl_toast.pack(side=tk.LEFT, padx=(2, 14), pady=6)
 
     def _construir_panel_pedido(self):
         # 1. Encabezado "Pedido actual" + menú •••
@@ -403,14 +425,15 @@ class PosTab:
 
         # 3. Pie fijo inferior (Total + Cobrar 60 px SIEMPRE visibles; opciones colapsables en poca altura)
         self.footer_wrap = ctk.CTkFrame(self.frame_pos_right, fg_color="transparent")
-        self.footer_wrap.pack(side=tk.BOTTOM, fill=tk.X, padx=16, pady=(2, 12))
+        self.footer_wrap.pack(side=tk.BOTTOM, fill=tk.X, padx=16, pady=(4, 12))
 
-        ctk.CTkFrame(self.footer_wrap, height=1, fg_color=T.BORDER_SUBTLE, corner_radius=0).pack(fill=tk.X, pady=(0, 4))
+        ctk.CTkFrame(self.footer_wrap, height=1, fg_color=T.BORDER_SUBTLE, corner_radius=0).pack(fill=tk.X, pady=(0, 8))
 
-        # Botón colapsable de opciones (solo se muestra cuando altura < 640px)
+        # Botón colapsable de opciones (solo se muestra cuando altura <= 660px)
         self.btn_toggle_opciones = ctk.CTkButton(
-            self.footer_wrap, text="Opciones de cobro y pago  ⌄", height=30, corner_radius=8,
+            self.footer_wrap, text="Opciones de cobro y pago  ▾", height=32, corner_radius=8,
             fg_color=T.SURFACE_SUBTLE, hover_color=T.NEUTRAL_HOVER,
+            border_color=T.BORDER_SUBTLE, border_width=1,
             text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"),
             command=self._alternar_opciones_secundarias
         )
@@ -419,54 +442,56 @@ class PosTab:
         self.secondary_options_wrap = ctk.CTkFrame(self.footer_wrap, fg_color="transparent")
         self.secondary_options_wrap.pack(fill=tk.X)
 
-        # -- 3a. Fila Añadir nota | Dividir cuenta
+        # -- 3a. Fila Añadir nota | Dividir cuenta (botones limpios con contorno uniforme)
         row_actions = ctk.CTkFrame(self.secondary_options_wrap, fg_color="transparent")
-        row_actions.pack(fill=tk.X, pady=(0, 4))
-        row_actions.columnconfigure(0, weight=1)
-        row_actions.columnconfigure(1, weight=0)
-        row_actions.columnconfigure(2, weight=1)
+        row_actions.pack(fill=tk.X, pady=(0, 6))
+        row_actions.columnconfigure(0, weight=1, uniform="rowact")
+        row_actions.columnconfigure(1, weight=1, uniform="rowact")
 
         ico_note = cargar_icono_ctk("note", "auto", (14, 14))
         ctk.CTkButton(
             row_actions, text=" Añadir nota", image=ico_note, compound="left",
-            height=30, corner_radius=8, fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
+            width=10, height=32, corner_radius=8,
+            fg_color=T.SURFACE_SUBTLE, hover_color=T.NEUTRAL_HOVER,
+            border_color=T.BORDER_SUBTLE, border_width=1,
             text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
             command=self._abrir_dialogo_nota
         ).grid(row=0, column=0, sticky="ew", padx=(0, 4))
 
-        ctk.CTkFrame(row_actions, width=1, height=16, fg_color=T.BORDER_SUBTLE, corner_radius=0).grid(row=0, column=1, padx=4)
-
         ico_split = cargar_icono_ctk("split", "auto", (14, 14))
         ctk.CTkButton(
             row_actions, text=" Dividir cuenta", image=ico_split, compound="left",
-            height=30, corner_radius=8, fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
+            width=10, height=32, corner_radius=8,
+            fg_color=T.SURFACE_SUBTLE, hover_color=T.NEUTRAL_HOVER,
+            border_color=T.BORDER_SUBTLE, border_width=1,
             text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
             command=self.pos_dividir_cuenta
-        ).grid(row=0, column=2, sticky="ew", padx=(4, 0))
+        ).grid(row=0, column=1, sticky="ew", padx=(4, 0))
 
-        # -- 3b. Tarjeta desplegable "Agregar cliente ⌄"
+        # -- 3b. Tarjeta desplegable "Agregar cliente ▾" (padding interior de 3px para no pisar el borde)
         self.cliente_card = ctk.CTkFrame(
-            self.secondary_options_wrap, fg_color=T.SURFACE_BG,
+            self.secondary_options_wrap, height=36, fg_color=T.SURFACE_BG,
             border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_CONTROL
         )
-        self.cliente_card.pack(fill=tk.X, pady=(0, 4))
+        self.cliente_card.pack(fill=tk.X, pady=(0, 6))
+        self.cliente_card.pack_propagate(False)
 
-        ico_user = cargar_icono_ctk("user", "auto", (15, 15))
+        self.lbl_cliente_chevron = ctk.CTkLabel(
+            self.cliente_card, text="▾", font=T.font(11, "bold"),
+            text_color=T.TEXT_MUTED, width=22
+        )
+        self.lbl_cliente_chevron.pack(side=tk.RIGHT, padx=(0, 8), pady=3)
+        self.lbl_cliente_chevron.bind("<Button-1>", lambda _e: self._alternar_panel_cliente())
+
+        ico_user = cargar_icono_ctk("user", "auto", (14, 14))
         self.btn_toggle_cliente = ctk.CTkButton(
             self.cliente_card, text="  Agregar cliente", image=ico_user, compound="left",
-            anchor="w", height=32, corner_radius=T.RADIUS_CONTROL,
+            anchor="w", height=28, corner_radius=8,
             fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
             text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
             command=self._alternar_panel_cliente
         )
-        self.btn_toggle_cliente.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(4, 0))
-
-        self.lbl_cliente_chevron = ctk.CTkLabel(
-            self.cliente_card, text="⌄", font=T.font(13, "bold"),
-            text_color=T.TEXT_MUTED, width=26
-        )
-        self.lbl_cliente_chevron.pack(side=tk.RIGHT, padx=(0, 6))
-        self.lbl_cliente_chevron.bind("<Button-1>", lambda _e: self._alternar_panel_cliente())
+        self.btn_toggle_cliente.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(4, 2), pady=3)
 
         self.frame_cliente_body = ctk.CTkFrame(
             self.secondary_options_wrap, fg_color=T.SURFACE_SUBTLE,
@@ -671,13 +696,14 @@ class PosTab:
             w.bind("<Enter>", _hover_in)
             w.bind("<Leave>", _hover_out)
 
-        # 4. Lista moderna scrolleable de ítems del pedido (desplaza independiente del catálogo)
+        # 4. Lista moderna scrolleable de ítems del pedido (auto-oculta barra cuando no hay overflow)
         self.frame_carro_items = ctk.CTkScrollableFrame(
             self.frame_pos_right, fg_color="transparent", corner_radius=0,
             scrollbar_button_color=T.BORDER_SUBTLE,
             scrollbar_button_hover_color=T.BORDER_STRONG,
         )
-        self.frame_carro_items.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 2))
+        mejorar_scroll_frame(self.frame_carro_items, ancho=7)
+        self.frame_carro_items.pack(fill=tk.BOTH, expand=True, padx=10, pady=(2, 0))
         self.pos_actualizar_tabla_carrito()
 
     # ==========================================================
@@ -710,12 +736,18 @@ class PosTab:
     def _alternar_panel_cliente(self):
         self._cliente_expandido = not self._cliente_expandido
         if self._cliente_expandido:
+            # Acordeón exclusivo: cerrar editor inline de descuento/propina para no aplastar el carrito
+            if self._panel_ajuste_activo is not None:
+                self._panel_ajuste_activo = None
+                self.frame_ajuste_inline.pack_forget()
             self.frame_cliente_body.pack(fill=tk.X, pady=(0, 6), after=self.cliente_card)
-            self.lbl_cliente_chevron.configure(text="⌃")
+            self.lbl_cliente_chevron.configure(text="▴")
             self.app.entry_cliente_nombre.focus_set()
         else:
             self.frame_cliente_body.pack_forget()
-            self.lbl_cliente_chevron.configure(text="⌄")
+            self.lbl_cliente_chevron.configure(text="▾")
+        if hasattr(self.frame_carro_items, "_refrescar_scroll"):
+            self.frame_carro_items.after_idle(self.frame_carro_items._refrescar_scroll)
 
     def _refrescar_label_cliente(self):
         nom = self.app.entry_cliente_nombre.get().strip()
@@ -729,7 +761,15 @@ class PosTab:
         if self._panel_ajuste_activo == tipo:
             self._panel_ajuste_activo = None
             self.frame_ajuste_inline.pack_forget()
+            if hasattr(self.frame_carro_items, "_refrescar_scroll"):
+                self.frame_carro_items.after_idle(self.frame_carro_items._refrescar_scroll)
             return
+
+        # Acordeón exclusivo: colapsar formulario de cliente para mantener visibilidad del carrito
+        if self._cliente_expandido:
+            self._cliente_expandido = False
+            self.frame_cliente_body.pack_forget()
+            self.lbl_cliente_chevron.configure(text="▾")
 
         self._panel_ajuste_activo = tipo
         self.entry_descuento.pack_forget()
@@ -752,6 +792,8 @@ class PosTab:
             self.frame_ajuste_inline.pack(fill=tk.X, pady=(0, 6), after=self.row_adj)
             self.entry_propina.focus_set()
             self.entry_propina.select_range(0, tk.END)
+        if hasattr(self.frame_carro_items, "_refrescar_scroll"):
+            self.frame_carro_items.after_idle(self.frame_carro_items._refrescar_scroll)
 
     def _limpiar_ajuste_activo(self):
         if self._panel_ajuste_activo == "descuento":
@@ -879,7 +921,7 @@ class PosTab:
                 self._nota_proxima = nota.strip()
 
     def _mostrar_toast(self, pid=None, texto_base="Producto agregado"):
-        """Muestra aviso breve y agrupa escaneos consecutivos sin robar foco al lector."""
+        """Muestra aviso breve en la cabecera (sin tapar tarjetas ni robar foco al lector)."""
         try:
             if self._toast_after_id:
                 self.app.root.after_cancel(self._toast_after_id)
@@ -891,7 +933,7 @@ class PosTab:
                 self._toast_count = 1
             txt = f"{texto_base} (×{self._toast_count})" if self._toast_count > 1 else texto_base
             self.lbl_toast.configure(text=txt)
-            self.toast_frame.place(relx=0.5, rely=0.96, anchor="s")
+            self.toast_frame.place(relx=1.0, rely=0.0, x=0, y=0, anchor="ne")
             self.toast_frame.lift()
             self._toast_after_id = self.app.root.after(1800, self._ocultar_toast)
         except Exception:
@@ -943,28 +985,42 @@ class PosTab:
             w.destroy()
 
         db_cats = [c[1] for c in database.obtener_categorias()]
-        visibles = ["Populares", "Todas"] + db_cats[:3]
-        ocultas = db_cats[3:]
+        max_db = max(1, int(getattr(self, "_cat_max_visibles", 2)))
+        visibles = ["Populares", "Todas"] + db_cats[:max_db]
+        ocultas = db_cats[max_db:]
 
         if self.categoria_activa not in visibles and self.categoria_activa in ocultas:
-            visibles = ["Populares", "Todas"] + db_cats[:2] + [self.categoria_activa]
+            visibles = ["Populares", "Todas"] + db_cats[:max(0, max_db - 1)] + [self.categoria_activa]
             ocultas = [c for c in db_cats if c not in visibles]
 
-        ico_star = cargar_icono_ctk("star_gold", "solid", (15, 15))
+        # Empaquetar "Más ▾" primero a la derecha para que SIEMPRE quede visible y nunca se corte
+        if ocultas:
+            btn_mas = ctk.CTkButton(
+                self.frame_cats, text=" Más ▾ ", height=36, width=68, corner_radius=T.RADIUS_PILL,
+                font=T.font(11, "bold"),
+                fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER,
+                border_color=T.BORDER_SUBTLE, border_width=1,
+                text_color=T.TEXT_PRIMARY,
+            )
+            btn_mas.configure(command=lambda b=btn_mas, o=ocultas: self._abrir_menu_mas_categorias(b, o))
+            btn_mas.pack(side=tk.RIGHT, padx=(6, 0))
+
+        ico_star = cargar_icono_ctk("star_gold", "solid", (14, 14))
         oscuro = T.is_dark()
+        max_chars = 14 if max_db >= 3 else 11
 
         for cat_nom in visibles:
             activa = (cat_nom == self.categoria_activa)
             es_pop = (cat_nom == "Populares")
-            label_corto = (cat_nom[:14] + "…") if len(cat_nom) > 15 else cat_nom
+            label_corto = (cat_nom[:max_chars] + "…") if len(cat_nom) > (max_chars + 1) else cat_nom
             if es_pop and activa and oscuro:
-                chip_txt = f"  ★ {label_corto}  "
+                chip_txt = f" ★ {label_corto} "
                 chip_img = None
             elif es_pop and ico_star:
                 chip_txt = f" {label_corto} "
                 chip_img = ico_star
             else:
-                chip_txt = f"  {label_corto}  "
+                chip_txt = f" {label_corto} "
                 chip_img = None
             b = ctk.CTkButton(
                 self.frame_cats,
@@ -974,26 +1030,16 @@ class PosTab:
                 height=36,
                 width=24,
                 corner_radius=T.RADIUS_PILL,
-                font=T.font(12, "bold"),
+                font=T.font(11, "bold"),
                 fg_color=T.ACTIVE_BG if activa else T.NEUTRAL_BG,
                 hover_color=T.ACTIVE_HOVER if activa else T.NEUTRAL_HOVER,
                 text_color=T.ACTIVE_TEXT if activa else T.TEXT_PRIMARY,
                 border_width=0,
                 command=lambda cn=cat_nom: self._seleccionar_categoria(cn),
             )
-            b.pack(side=tk.LEFT, padx=(0, 7))
-            if len(cat_nom) > 15:
+            b.pack(side=tk.LEFT, padx=(0, 6))
+            if len(cat_nom) > (max_chars + 1):
                 RondaTooltip(b, cat_nom)
-
-        if ocultas:
-            btn_mas = ctk.CTkButton(
-                self.frame_cats, text="  Más ⌄  ", height=36, width=74, corner_radius=T.RADIUS_PILL,
-                font=T.font(12, "bold"),
-                fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER,
-                text_color=T.TEXT_PRIMARY, border_width=0,
-            )
-            btn_mas.configure(command=lambda b=btn_mas, o=ocultas: self._abrir_menu_mas_categorias(b, o))
-            btn_mas.pack(side=tk.LEFT, padx=(0, 4))
 
     def _abrir_menu_mas_categorias(self, boton, categorias_extra):
         menu = tk.Menu(
@@ -1168,6 +1214,9 @@ class PosTab:
 
                 for w in (card, img_wrap, lbl_img, info, lbl_nom, lbl_pres, lbl_stock, row_bottom, lbl_precio):
                     w.bind("<Button-1>", _on_card_click)
+
+        if hasattr(self.frame_botonera, "_refrescar_scroll"):
+            self.frame_botonera.after_idle(self.frame_botonera._refrescar_scroll)
 
     def _agregar_rapido_click(self, pid, codigo, nombre, precio, imagen_ruta="", categoria="", es_combo=0):
         nota = self._nota_proxima
@@ -1374,6 +1423,8 @@ class PosTab:
         total_final = max(0.0, total_acumulado - desc) + prop
         self.lbl_total_pos.configure(text=T.fmt_cop(total_final))
         self.lbl_resumen_movil.configure(text=f"{total_uds} uds · {T.fmt_cop(total_final)}")
+        if hasattr(self.frame_carro_items, "_refrescar_scroll"):
+            self.frame_carro_items.after_idle(self.frame_carro_items._refrescar_scroll)
         return total_final
 
     def _ajustar_item_por_indice(self, idx, delta):

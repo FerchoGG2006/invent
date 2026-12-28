@@ -22,7 +22,7 @@ from utils import licensing
 from utils import theme as T
 from utils.branding import APP_NAME, BRAND_DARK, BRAND_GOLD_LIGHT
 from utils.sync import probar_conexion_supabase
-from utils.ui_components import crear_dialogo
+from utils.ui_components import crear_dialogo, mejorar_scroll_frame
 
 
 BG_CANVAS = T.CANVAS_BG
@@ -521,6 +521,7 @@ def abrir_panel_maestro(app, on_changed=None, on_enter_local=None):
     combo_r_new.set("Administrador")
 
     lista_usr = ctk.CTkScrollableFrame(card_usr, fg_color=INPUT_BG, border_color=CARD_BORDER, border_width=1, corner_radius=T.RADIUS_CONTROL, height=130)
+    mejorar_scroll_frame(lista_usr, ancho=7)
     lista_usr.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 10))
 
     def reset_clave_dialog(uid, username):
@@ -586,6 +587,7 @@ def abrir_panel_maestro(app, on_changed=None, on_enter_local=None):
     # TAB 3: SOPORTE TÉCNICO, RESPALDOS Y NUBE (OCULTO AL CLIENTE)
     # ==========================================================
     scroll_sop = ctk.CTkScrollableFrame(tab_soporte, fg_color="transparent")
+    mejorar_scroll_frame(scroll_sop, ancho=8)
     scroll_sop.pack(fill=tk.BOTH, expand=True, padx=2, pady=2)
 
     # Card 1: Respaldos y mantenimiento
