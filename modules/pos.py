@@ -360,15 +360,15 @@ class PosTab:
     def _construir_panel_pedido(self):
         # 1. Encabezado "Pedido actual" + menú •••
         hdr_carro = ctk.CTkFrame(self.frame_pos_right, fg_color="transparent")
-        hdr_carro.pack(fill=tk.X, padx=18, pady=(16, 10))
+        hdr_carro.pack(fill=tk.X, padx=16, pady=(12, 6))
 
         ctk.CTkLabel(
-            hdr_carro, text="Pedido actual", font=T.font(18, "bold"),
+            hdr_carro, text="Pedido actual", font=T.font(17, "bold"),
             text_color=T.TEXT_PRIMARY, anchor="w"
         ).pack(side=tk.LEFT)
 
         self.btn_menu_pedido = ctk.CTkButton(
-            hdr_carro, text="•••", width=36, height=34, corner_radius=T.RADIUS_CONTROL,
+            hdr_carro, text="•••", width=34, height=30, corner_radius=T.RADIUS_CONTROL,
             fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
             text_color=T.TEXT_PRIMARY, font=T.font(13, "bold"),
             command=self._abrir_menu_pedido
@@ -378,38 +378,38 @@ class PosTab:
 
         # 2. Selector de servicio: [ Mostrador ]  [ Enviar a mesa ]
         row_serv = ctk.CTkFrame(self.frame_pos_right, fg_color="transparent")
-        row_serv.pack(fill=tk.X, padx=18, pady=(0, 10))
+        row_serv.pack(fill=tk.X, padx=16, pady=(0, 6))
         row_serv.columnconfigure(0, weight=1)
         row_serv.columnconfigure(1, weight=1)
 
-        ico_store = cargar_icono_ctk("store", "auto", (16, 16))
+        ico_store = cargar_icono_ctk("store", "auto", (15, 15))
         ctk.CTkButton(
             row_serv, text=" Mostrador", image=ico_store, compound="left",
-            height=40, corner_radius=T.RADIUS_CONTROL,
+            height=36, corner_radius=T.RADIUS_CONTROL,
             fg_color=T.SURFACE_SUBTLE, hover_color=T.NEUTRAL_HOVER,
-            text_color=T.TEXT_PRIMARY, font=T.font(12, "bold"),
+            text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
             border_width=0, command=self._enfocar_buscador
-        ).grid(row=0, column=0, sticky="ew", padx=(0, 5))
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 4))
 
-        ico_table = cargar_icono_ctk("table", "auto", (16, 16))
+        ico_table = cargar_icono_ctk("table", "auto", (15, 15))
         ctk.CTkButton(
             row_serv, text=" Enviar a mesa", image=ico_table, compound="left",
-            height=40, corner_radius=T.RADIUS_CONTROL,
+            height=36, corner_radius=T.RADIUS_CONTROL,
             fg_color=T.SURFACE_BG, hover_color=T.SURFACE_SUBTLE,
             border_color=T.BORDER_STRONG, border_width=1,
-            text_color=T.TEXT_PRIMARY, font=T.font(12, "bold"),
+            text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
             command=self.enviar_carrito_a_mesa
-        ).grid(row=0, column=1, sticky="ew", padx=(5, 0))
+        ).grid(row=0, column=1, sticky="ew", padx=(4, 0))
 
         # 3. Pie fijo inferior (Total + Cobrar 60 px SIEMPRE visibles; opciones colapsables en poca altura)
         self.footer_wrap = ctk.CTkFrame(self.frame_pos_right, fg_color="transparent")
-        self.footer_wrap.pack(side=tk.BOTTOM, fill=tk.X, padx=16, pady=(4, 16))
+        self.footer_wrap.pack(side=tk.BOTTOM, fill=tk.X, padx=16, pady=(2, 12))
 
-        ctk.CTkFrame(self.footer_wrap, height=1, fg_color=T.BORDER_SUBTLE, corner_radius=0).pack(fill=tk.X, pady=(0, 6))
+        ctk.CTkFrame(self.footer_wrap, height=1, fg_color=T.BORDER_SUBTLE, corner_radius=0).pack(fill=tk.X, pady=(0, 4))
 
         # Botón colapsable de opciones (solo se muestra cuando altura < 640px)
         self.btn_toggle_opciones = ctk.CTkButton(
-            self.footer_wrap, text="Opciones de cobro y pago  ⌄", height=32, corner_radius=8,
+            self.footer_wrap, text="Opciones de cobro y pago  ⌄", height=30, corner_radius=8,
             fg_color=T.SURFACE_SUBTLE, hover_color=T.NEUTRAL_HOVER,
             text_color=T.TEXT_PRIMARY, font=T.font(10, "bold"),
             command=self._alternar_opciones_secundarias
@@ -421,25 +421,25 @@ class PosTab:
 
         # -- 3a. Fila Añadir nota | Dividir cuenta
         row_actions = ctk.CTkFrame(self.secondary_options_wrap, fg_color="transparent")
-        row_actions.pack(fill=tk.X, pady=(0, 6))
+        row_actions.pack(fill=tk.X, pady=(0, 4))
         row_actions.columnconfigure(0, weight=1)
         row_actions.columnconfigure(1, weight=0)
         row_actions.columnconfigure(2, weight=1)
 
-        ico_note = cargar_icono_ctk("note", "auto", (15, 15))
+        ico_note = cargar_icono_ctk("note", "auto", (14, 14))
         ctk.CTkButton(
             row_actions, text=" Añadir nota", image=ico_note, compound="left",
-            height=34, corner_radius=8, fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
+            height=30, corner_radius=8, fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
             text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
             command=self._abrir_dialogo_nota
         ).grid(row=0, column=0, sticky="ew", padx=(0, 4))
 
-        ctk.CTkFrame(row_actions, width=1, height=18, fg_color=T.BORDER_SUBTLE, corner_radius=0).grid(row=0, column=1, padx=4)
+        ctk.CTkFrame(row_actions, width=1, height=16, fg_color=T.BORDER_SUBTLE, corner_radius=0).grid(row=0, column=1, padx=4)
 
-        ico_split = cargar_icono_ctk("split", "auto", (15, 15))
+        ico_split = cargar_icono_ctk("split", "auto", (14, 14))
         ctk.CTkButton(
             row_actions, text=" Dividir cuenta", image=ico_split, compound="left",
-            height=34, corner_radius=8, fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
+            height=30, corner_radius=8, fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
             text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
             command=self.pos_dividir_cuenta
         ).grid(row=0, column=2, sticky="ew", padx=(4, 0))
@@ -449,12 +449,12 @@ class PosTab:
             self.secondary_options_wrap, fg_color=T.SURFACE_BG,
             border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=T.RADIUS_CONTROL
         )
-        self.cliente_card.pack(fill=tk.X, pady=(2, 6))
+        self.cliente_card.pack(fill=tk.X, pady=(0, 4))
 
-        ico_user = cargar_icono_ctk("user", "auto", (16, 16))
+        ico_user = cargar_icono_ctk("user", "auto", (15, 15))
         self.btn_toggle_cliente = ctk.CTkButton(
             self.cliente_card, text="  Agregar cliente", image=ico_user, compound="left",
-            anchor="w", height=36, corner_radius=T.RADIUS_CONTROL,
+            anchor="w", height=32, corner_radius=T.RADIUS_CONTROL,
             fg_color="transparent", hover_color=T.SURFACE_SUBTLE,
             text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
             command=self._alternar_panel_cliente
@@ -462,8 +462,8 @@ class PosTab:
         self.btn_toggle_cliente.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(4, 0))
 
         self.lbl_cliente_chevron = ctk.CTkLabel(
-            self.cliente_card, text="⌄", font=T.font(14, "bold"),
-            text_color=T.TEXT_MUTED, width=28
+            self.cliente_card, text="⌄", font=T.font(13, "bold"),
+            text_color=T.TEXT_MUTED, width=26
         )
         self.lbl_cliente_chevron.pack(side=tk.RIGHT, padx=(0, 6))
         self.lbl_cliente_chevron.bind("<Button-1>", lambda _e: self._alternar_panel_cliente())
@@ -506,14 +506,14 @@ class PosTab:
 
         # -- 3c. Botones [ Descuento ] y [ Propina ] + editor inline compacto
         self.row_adj = ctk.CTkFrame(self.secondary_options_wrap, fg_color="transparent")
-        self.row_adj.pack(fill=tk.X, pady=(0, 6))
+        self.row_adj.pack(fill=tk.X, pady=(0, 4))
         self.row_adj.columnconfigure(0, weight=1)
         self.row_adj.columnconfigure(1, weight=1)
 
-        ico_tag = cargar_icono_ctk("tag", "auto", (15, 15))
+        ico_tag = cargar_icono_ctk("tag", "auto", (14, 14))
         self.btn_descuento = ctk.CTkButton(
             self.row_adj, text=" Descuento", image=ico_tag, compound="left",
-            height=38, corner_radius=T.RADIUS_CONTROL,
+            height=34, corner_radius=T.RADIUS_CONTROL,
             fg_color=T.SURFACE_BG, hover_color=T.SURFACE_SUBTLE,
             border_color=T.BORDER_SUBTLE, border_width=1,
             text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
@@ -521,10 +521,10 @@ class PosTab:
         )
         self.btn_descuento.grid(row=0, column=0, sticky="ew", padx=(0, 4))
 
-        ico_tip = cargar_icono_ctk("tip", "auto", (15, 15))
+        ico_tip = cargar_icono_ctk("tip", "auto", (14, 14))
         self.btn_propina = ctk.CTkButton(
             self.row_adj, text=" Propina", image=ico_tip, compound="left",
-            height=38, corner_radius=T.RADIUS_CONTROL,
+            height=34, corner_radius=T.RADIUS_CONTROL,
             fg_color=T.SURFACE_BG, hover_color=T.SURFACE_SUBTLE,
             border_color=T.BORDER_SUBTLE, border_width=1,
             text_color=T.TEXT_PRIMARY, font=T.font(11, "bold"),
@@ -575,39 +575,40 @@ class PosTab:
 
         # -- 3d. Sección "Método de pago" (3 tarjetas principales + chips Colombia)
         ctk.CTkLabel(
-            self.secondary_options_wrap, text="Método de pago", font=T.font(12, "bold"),
+            self.secondary_options_wrap, text="Método de pago", font=T.font(11, "bold"),
             text_color=T.TEXT_PRIMARY, anchor="w"
-        ).pack(fill=tk.X, pady=(4, 6))
+        ).pack(fill=tk.X, pady=(2, 4))
 
         pay_main = ctk.CTkFrame(self.secondary_options_wrap, fg_color="transparent")
-        pay_main.pack(fill=tk.X, pady=(0, 5))
+        pay_main.pack(fill=tk.X, pady=(0, 4))
         for c in range(3):
             pay_main.columnconfigure(c, weight=1, uniform="paymain")
 
         principales = [
-            ("Efectivo", "Efectivo", "cash"),
-            ("Datáfono", "Tarjeta", "card"),
-            ("Transferencia", "Transferencia", "transfer"),
+            ("Efectivo", "Efectivo", "cash", "Pago en efectivo"),
+            ("Datáfono", "Tarjeta", "card", "Datáfono / Tarjeta débito o crédito"),
+            ("Transferencia", "Transf.", "transfer", "Transferencia bancaria"),
         ]
-        for idx, (clave, titulo, ico_nom) in enumerate(principales):
-            ico = cargar_icono_ctk(ico_nom, "auto", (15, 15))
+        for idx, (clave, titulo, ico_nom, tip) in enumerate(principales):
+            ico = cargar_icono_ctk(ico_nom, "auto", (14, 14))
             btn = ctk.CTkButton(
                 pay_main, text=f" {titulo}", image=ico, compound="left",
-                height=40, corner_radius=T.RADIUS_CONTROL,
-                font=T.font(11, "bold"),
+                height=36, corner_radius=T.RADIUS_CONTROL,
+                font=T.font(10, "bold"),
                 command=lambda k=clave: self._seleccionar_metodo_pago(k)
             )
             btn.grid(row=0, column=idx, sticky="ew", padx=(0 if idx == 0 else 3, 0 if idx == 2 else 3))
+            RondaTooltip(btn, tip)
             self._pay_buttons[clave] = btn
 
         pay_extra = ctk.CTkFrame(self.secondary_options_wrap, fg_color="transparent")
-        pay_extra.pack(fill=tk.X, pady=(0, 8))
+        pay_extra.pack(fill=tk.X, pady=(0, 6))
         for c in range(4):
             pay_extra.columnconfigure(c, weight=1, uniform="payextra")
 
         for idx, clave in enumerate(("Nequi", "Daviplata", "Mixto", "Fiado")):
             btn = ctk.CTkButton(
-                pay_extra, text=clave, height=28, corner_radius=8,
+                pay_extra, text=clave, height=26, corner_radius=8,
                 font=T.font(10, "bold"),
                 command=lambda k=clave: self._seleccionar_metodo_pago(k)
             )
@@ -618,7 +619,7 @@ class PosTab:
 
         # -- 3e. Fila Total grande + Botón dorado Cobrar → [F12] de 60 px (SIEMPRE visible)
         self.row_tot = ctk.CTkFrame(self.footer_wrap, fg_color="transparent")
-        self.row_tot.pack(fill=tk.X, pady=(2, 10))
+        self.row_tot.pack(fill=tk.X, pady=(2, 8))
 
         ctk.CTkLabel(
             self.row_tot, text="Total", font=T.font(15, "bold"),
@@ -950,15 +951,25 @@ class PosTab:
             ocultas = [c for c in db_cats if c not in visibles]
 
         ico_star = cargar_icono_ctk("star_gold", "solid", (15, 15))
+        oscuro = T.is_dark()
 
         for cat_nom in visibles:
             activa = (cat_nom == self.categoria_activa)
             es_pop = (cat_nom == "Populares")
             label_corto = (cat_nom[:14] + "…") if len(cat_nom) > 15 else cat_nom
+            if es_pop and activa and oscuro:
+                chip_txt = f"  ★ {label_corto}  "
+                chip_img = None
+            elif es_pop and ico_star:
+                chip_txt = f" {label_corto} "
+                chip_img = ico_star
+            else:
+                chip_txt = f"  {label_corto}  "
+                chip_img = None
             b = ctk.CTkButton(
                 self.frame_cats,
-                text=f" {label_corto} " if (es_pop and ico_star) else f"  {label_corto}  ",
-                image=ico_star if es_pop else None,
+                text=chip_txt,
+                image=chip_img,
                 compound="left",
                 height=36,
                 width=24,
@@ -1243,46 +1254,46 @@ class PosTab:
                     self.frame_carro_items, corner_radius=12,
                     fg_color=row_bg, border_color=row_bd, border_width=1 if es_ultimo else 0
                 )
-                row.pack(fill=tk.X, padx=4, pady=3)
+                row.pack(fill=tk.X, padx=3, pady=2)
 
                 # Miniatura del producto
                 thumb = cargar_imagen_producto_ctk(
                     item.get("imagen_ruta", ""), item["nombre"],
                     item.get("categoria", ""), item.get("es_combo", 0),
-                    tamano=(28, 40)
+                    tamano=(24, 34)
                 )
-                lbl_thumb = ctk.CTkLabel(row, text="" if thumb else "•", image=thumb, width=32)
-                lbl_thumb.pack(side=tk.LEFT, padx=(6, 6), pady=6)
+                lbl_thumb = ctk.CTkLabel(row, text="" if thumb else "•", image=thumb, width=28)
+                lbl_thumb.pack(side=tk.LEFT, padx=(5, 4), pady=4)
 
                 # Subtotal a la derecha (alineado a la derecha)
                 lbl_sub = ctk.CTkLabel(
                     row, text=T.fmt_cop(total_item), font=T.font(12, "bold"),
-                    text_color=T.TEXT_PRIMARY, width=74, anchor="e"
+                    text_color=T.TEXT_PRIMARY, width=66, anchor="e"
                 )
-                lbl_sub.pack(side=tk.RIGHT, padx=(4, 8))
+                lbl_sub.pack(side=tk.RIGHT, padx=(3, 7))
 
                 # Stepper compacto (− qty +)
                 stepper = ctk.CTkFrame(
-                    row, height=32, corner_radius=9,
+                    row, height=28, corner_radius=8,
                     fg_color=T.SURFACE_BG if es_ultimo else T.SURFACE_SUBTLE,
                     border_color=T.BORDER_SUBTLE, border_width=1
                 )
-                stepper.pack(side=tk.RIGHT, padx=4, pady=8)
+                stepper.pack(side=tk.RIGHT, padx=3, pady=6)
 
                 ctk.CTkButton(
-                    stepper, text="−", width=26, height=26, corner_radius=6,
+                    stepper, text="−", width=24, height=24, corner_radius=6,
                     fg_color="transparent", hover_color=T.DANGER_SOFT_BG,
                     text_color=T.TEXT_PRIMARY, font=T.font(12, "bold"),
                     command=lambda i=idx: self._ajustar_item_por_indice(i, -1)
                 ).pack(side=tk.LEFT, padx=(2, 0), pady=2)
 
                 ctk.CTkLabel(
-                    stepper, text=str(item["cantidad"]), width=24,
+                    stepper, text=str(item["cantidad"]), width=20,
                     font=T.font(11, "bold"), text_color=T.TEXT_PRIMARY
                 ).pack(side=tk.LEFT)
 
                 ctk.CTkButton(
-                    stepper, text="+", width=26, height=26, corner_radius=6,
+                    stepper, text="+", width=24, height=24, corner_radius=6,
                     fg_color="transparent", hover_color=T.ACCENT_SOFT_BG,
                     text_color=T.TEXT_PRIMARY, font=T.font(12, "bold"),
                     command=lambda i=idx: self._ajustar_item_por_indice(i, 1)
@@ -1290,10 +1301,10 @@ class PosTab:
 
                 # Nombre + precio unitario (+ badge +1 breve con contraste onGold)
                 mid = ctk.CTkFrame(row, fg_color="transparent")
-                mid.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, pady=6)
+                mid.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, pady=4)
 
                 nom_limpio, _pres = separar_nombre_presentacion(item["nombre"], "", item.get("es_combo", 0))
-                nom_corto = (nom_limpio[:18] + "…") if len(nom_limpio) > 19 else nom_limpio
+                nom_corto = (nom_limpio[:21] + "…") if len(nom_limpio) > 22 else nom_limpio
 
                 top_mid = ctk.CTkFrame(mid, fg_color="transparent")
                 top_mid.pack(fill=tk.X)

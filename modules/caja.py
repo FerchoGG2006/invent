@@ -141,18 +141,20 @@ class CajaTab:
         columnas = ("id", "fecha", "tipo", "metodo", "monto", "descripcion")
         self.tabla = ttk.Treeview(frame_tbl, columns=columnas, show="headings", height=15)
         headers = [
-            ("Ref", 58), ("Fecha / Hora", 136), ("Tipo", 90),
-            ("Medio", 104), ("Monto", 112), ("Descripción", 240)
+            ("Ref", 48), ("Fecha / Hora", 122), ("Tipo", 66),
+            ("Medio", 76), ("Monto", 92), ("Descripción", 160)
         ]
         for col, (texto, ancho) in zip(columnas, headers):
             self.tabla.heading(col, text=texto)
             anc = tk.E if col == "monto" else (tk.W if col == "descripcion" else tk.CENTER)
-            self.tabla.column(col, width=ancho, anchor=anc)
+            self.tabla.column(col, width=ancho, minwidth=44, anchor=anc)
 
-        scroll = ttk.Scrollbar(frame_tbl, orient=tk.VERTICAL, command=self.tabla.yview)
-        self.tabla.configure(yscrollcommand=scroll.set)
+        scroll_y = ttk.Scrollbar(frame_tbl, orient=tk.VERTICAL, command=self.tabla.yview)
+        scroll_x = ttk.Scrollbar(frame_tbl, orient=tk.HORIZONTAL, command=self.tabla.xview)
+        self.tabla.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        scroll_x.pack(side=tk.BOTTOM, fill=tk.X)
         self.tabla.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
 
         aplicar_tags_treeview(self.tabla)
         self.verificar_estado()
@@ -171,7 +173,10 @@ class CajaTab:
             self.lbl_estado_valor.configure(text=f"● ABIERTO (#{self.turno_actual})", text_color=T.SUCCESS_TEXT)
             self.lbl_turno_meta.configure(text=f"Cajero: {cajero}  •  Desde: {str(fecha_ap)[:16]}", text_color=T.TEXT_SECONDARY)
 
-            self.btn_abrir_turno.configure(state=tk.DISABLED)
+            self.btn_abrir_turno.configure(
+                state=tk.DISABLED, fg_color=T.SURFACE_SUBTLE, text_color=T.TEXT_MUTED,
+                border_color=T.BORDER_SUBTLE, border_width=1, text="Turno Abierto",
+            )
             self.btn_cerrar_turno.configure(state=tk.NORMAL)
             self.btn_egreso.configure(state=tk.NORMAL)
             self.btn_ingreso.configure(state=tk.NORMAL)
@@ -219,7 +224,10 @@ class CajaTab:
             self.lbl_estado_valor.configure(text="■ CERRADO", text_color=T.DANGER_TEXT)
             self.lbl_turno_meta.configure(text="Abre un turno antes de iniciar ventas", text_color=T.TEXT_SECONDARY)
 
-            self.btn_abrir_turno.configure(state=tk.NORMAL)
+            self.btn_abrir_turno.configure(
+                state=tk.NORMAL, fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER,
+                text_color=T.PRIMARY_TEXT, border_width=0, text="Abrir Turno",
+            )
             self.btn_cerrar_turno.configure(state=tk.DISABLED)
             self.btn_egreso.configure(state=tk.DISABLED)
             self.btn_ingreso.configure(state=tk.DISABLED)

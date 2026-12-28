@@ -204,21 +204,57 @@ class InventarioApp:
 
         if compact:
             self.brand_txt.pack_forget()
-            self.btn_toggle_sidebar.configure(text="»")
+            if getattr(self, "lbl_logo_sidebar", None):
+                self.lbl_logo_sidebar.pack_forget()
+                self.lbl_logo_sidebar.pack(side=tk.TOP, pady=(0, 6))
+            self.btn_toggle_sidebar.pack_forget()
+            self.btn_toggle_sidebar.configure(text="»", width=36, height=24)
+            self.btn_toggle_sidebar.pack(side=tk.TOP)
+            self.brand_box.pack_configure(padx=8, pady=(14, 8))
+
+            if getattr(self, "lbl_moon", None):
+                self.lbl_moon.pack_forget()
             self.lbl_tema_txt.pack_forget()
+            self.row_tema.pack_configure(padx=10)
+            self.switch_tema.pack_forget()
+            self.switch_tema.configure(width=40, switch_width=36)
+            self.switch_tema.pack(side=tk.TOP, pady=8)
+
             self.user_info.pack_forget()
             self.avatar_frame.pack_forget()
+            self.user_row.pack_configure(padx=10)
+            self.btn_logout_sidebar.pack_forget()
+            self.btn_logout_sidebar.pack(side=tk.TOP)
+
             self.btn_header_ajustes.configure(text="", anchor="center")
         else:
+            self.brand_box.pack_configure(padx=14, pady=(18, 14))
+            self.btn_toggle_sidebar.pack_forget()
+            if getattr(self, "lbl_logo_sidebar", None):
+                self.lbl_logo_sidebar.pack_forget()
+                self.lbl_logo_sidebar.pack(side=tk.LEFT, padx=(2, 10))
             if not self.brand_txt.winfo_ismapped():
                 self.brand_txt.pack(side=tk.LEFT, fill=tk.X, expand=True)
-            self.btn_toggle_sidebar.configure(text="«")
+            self.btn_toggle_sidebar.configure(text="«", width=26, height=26)
+            self.btn_toggle_sidebar.pack(side=tk.RIGHT)
+
+            self.row_tema.pack_configure(padx=16)
+            self.switch_tema.pack_forget()
+            if getattr(self, "lbl_moon", None) and not self.lbl_moon.winfo_ismapped():
+                self.lbl_moon.pack(side=tk.LEFT, padx=(0, 8))
             if not self.lbl_tema_txt.winfo_ismapped():
-                self.lbl_tema_txt.pack(side=tk.LEFT, before=self.switch_tema)
+                self.lbl_tema_txt.pack(side=tk.LEFT)
+            self.switch_tema.configure(width=42, switch_width=38)
+            self.switch_tema.pack(side=tk.RIGHT)
+
+            self.user_row.pack_configure(padx=14)
+            self.btn_logout_sidebar.pack_forget()
             if not self.avatar_frame.winfo_ismapped():
-                self.avatar_frame.pack(side=tk.LEFT, padx=(0, 10), before=self.btn_logout_sidebar)
+                self.avatar_frame.pack(side=tk.LEFT, padx=(0, 10))
             if not self.user_info.winfo_ismapped():
-                self.user_info.pack(side=tk.LEFT, fill=tk.X, expand=True, before=self.btn_logout_sidebar)
+                self.user_info.pack(side=tk.LEFT, fill=tk.X, expand=True)
+            self.btn_logout_sidebar.pack(side=tk.RIGHT)
+
             self.btn_header_ajustes.configure(text="  Ajustes", anchor="w")
 
     # ==========================================
@@ -313,7 +349,9 @@ class InventarioApp:
         self.actualizar_estilos_treeview()
         self._sincronizar_switch_tema()
 
-        # Actualizar vistas sensibles al tema (gráficos Matplotlib y etiquetas) sin reiniciar el pedido activo
+        # Actualizar vistas sensibles al tema (gráficos Matplotlib, chips POS y etiquetas) sin reiniciar el pedido activo
+        if hasattr(self, "pos_controller"):
+            self.pos_controller.actualizar_categorias_rapidas()
         if hasattr(self, "reportes_controller") and self.notebook.get().strip() == "📈 Analíticas":
             self.reportes_controller.analitica_actualizar_datos()
         if hasattr(self, "caja_controller"):
@@ -477,14 +515,16 @@ class InventarioApp:
         self.sidebar.pack_propagate(False)
 
         # Bloque de marca (Copa 40px con margen libre + RONDA + Nombre dinámico del negocio)
-        brand_box = ctk.CTkFrame(self.sidebar, fg_color="transparent")
-        brand_box.pack(fill=tk.X, padx=14, pady=(18, 14))
+        self.brand_box = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        self.brand_box.pack(fill=tk.X, padx=14, pady=(18, 14))
 
         self._logo_header_img = cargar_logo_ctk((40, 40))
+        self.lbl_logo_sidebar = None
         if self._logo_header_img:
-            ctk.CTkLabel(brand_box, text="", image=self._logo_header_img).pack(side=tk.LEFT, padx=(2, 10))
+            self.lbl_logo_sidebar = ctk.CTkLabel(self.brand_box, text="", image=self._logo_header_img)
+            self.lbl_logo_sidebar.pack(side=tk.LEFT, padx=(2, 10))
 
-        self.brand_txt = ctk.CTkFrame(brand_box, fg_color="transparent")
+        self.brand_txt = ctk.CTkFrame(self.brand_box, fg_color="transparent")
         self.brand_txt.pack(side=tk.LEFT, fill=tk.X, expand=True)
         ctk.CTkLabel(
             self.brand_txt, text=APP_NAME.upper(), font=T.font(17, "bold"),
@@ -500,7 +540,7 @@ class InventarioApp:
 
         # Botón discreto para contraer / expandir navegación en pantallas medianas
         self.btn_toggle_sidebar = ctk.CTkButton(
-            brand_box, text="«", width=26, height=26, corner_radius=8,
+            self.brand_box, text="«", width=26, height=26, corner_radius=8,
             fg_color="transparent", hover_color=T.SIDEBAR_HOVER,
             text_color=T.SIDEBAR_MUTED, font=T.font(12, "bold"),
             command=self.alternar_sidebar,
@@ -533,24 +573,25 @@ class InventarioApp:
         RondaTooltip(self.btn_header_ajustes, "Ajustes del negocio (Solo Administrador)")
 
         # Fila Modo noche con Switch interactivo
-        row_tema = ctk.CTkFrame(bottom_frame, fg_color="transparent", height=40)
-        row_tema.pack(fill=tk.X, padx=16, pady=(2, 8))
-        row_tema.pack_propagate(False)
+        self.row_tema = ctk.CTkFrame(bottom_frame, fg_color="transparent", height=40)
+        self.row_tema.pack(fill=tk.X, padx=16, pady=(2, 8))
+        self.row_tema.pack_propagate(False)
 
         icon_moon = cargar_icono_ctk("moon", "light", (17, 17))
+        self.lbl_moon = None
         if icon_moon:
-            lbl_moon = ctk.CTkLabel(row_tema, text="", image=icon_moon)
-            lbl_moon.pack(side=tk.LEFT, padx=(0, 8))
-            lbl_moon.bind("<Button-1>", lambda _e: self.alternar_tema_rapido())
-            RondaTooltip(lbl_moon, "Cambiar entre modo día y modo noche")
+            self.lbl_moon = ctk.CTkLabel(self.row_tema, text="", image=icon_moon)
+            self.lbl_moon.pack(side=tk.LEFT, padx=(0, 8))
+            self.lbl_moon.bind("<Button-1>", lambda _e: self.alternar_tema_rapido())
+            RondaTooltip(self.lbl_moon, "Cambiar entre modo día y modo noche")
         self.lbl_tema_txt = ctk.CTkLabel(
-            row_tema, text="Modo noche", font=T.font(12),
+            self.row_tema, text="Modo noche", font=T.font(12),
             text_color=T.SIDEBAR_TEXT, anchor="w"
         )
         self.lbl_tema_txt.pack(side=tk.LEFT)
 
         self.switch_tema = ctk.CTkSwitch(
-            row_tema, text="", width=42, switch_width=38, switch_height=20,
+            self.row_tema, text="", width=42, switch_width=38, switch_height=20,
             fg_color=T.SIDEBAR_DIVIDER, progress_color=T.GOLD,
             button_color=T.ON_COAL, button_hover_color=T.SUN,
             command=self._on_switch_tema,
@@ -564,16 +605,16 @@ class InventarioApp:
         )
 
         # Bloque de usuario y cierre de sesión siempre accesible
-        user_row = ctk.CTkFrame(bottom_frame, fg_color="transparent")
-        user_row.pack(fill=tk.X, padx=14, pady=(0, 2))
+        self.user_row = ctk.CTkFrame(bottom_frame, fg_color="transparent")
+        self.user_row.pack(fill=tk.X, padx=14, pady=(0, 2))
 
-        self.avatar_frame = ctk.CTkFrame(user_row, width=36, height=36, corner_radius=18, fg_color=T.SIDEBAR_DIVIDER)
+        self.avatar_frame = ctk.CTkFrame(self.user_row, width=36, height=36, corner_radius=18, fg_color=T.SIDEBAR_DIVIDER)
         self.avatar_frame.pack(side=tk.LEFT, padx=(0, 10))
         self.avatar_frame.pack_propagate(False)
         icon_user = cargar_icono_ctk("user", "light", (18, 18))
         ctk.CTkLabel(self.avatar_frame, text="" if icon_user else "U", image=icon_user, text_color=T.ON_COAL).pack(expand=True)
 
-        self.user_info = ctk.CTkFrame(user_row, fg_color="transparent")
+        self.user_info = ctk.CTkFrame(self.user_row, fg_color="transparent")
         self.user_info.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.lbl_header_usuario = ctk.CTkLabel(
             self.user_info, text="Administrador", font=T.font(11, "bold"),
@@ -588,7 +629,7 @@ class InventarioApp:
 
         icon_logout = cargar_icono_ctk("logout", "light", (17, 17))
         self.btn_logout_sidebar = ctk.CTkButton(
-            user_row, text="" if icon_logout else "Salir", image=icon_logout,
+            self.user_row, text="" if icon_logout else "Salir", image=icon_logout,
             width=36, height=36, corner_radius=T.RADIUS_CONTROL,
             fg_color="transparent", hover_color=T.DANGER_SOLID_BG,
             text_color=T.SIDEBAR_MUTED, command=self.cerrar_sesion,
@@ -1164,6 +1205,8 @@ def _ejecutar_smoke_test(capture_dir=None):
         for tab_name in app.tabs_orden:
             app.notebook.set(tab_name)
             app.on_tab_changed()
+            if tab_name == " 🍻 Mesas y Barra " and mesas:
+                app.mesas_controller.seleccionar_mesa(mesas[0]["id"])
             root.update_idletasks()
             root.update()
             if capture_dir and tab_name in capturas_tabs:

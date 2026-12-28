@@ -81,21 +81,27 @@ class ProveedoresTab:
         self.entry_buscar.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
         self.entry_buscar.bind("<KeyRelease>", lambda e: self.cargar_datos(self.entry_buscar.get()))
 
-        ctk.CTkButton(frame_busca, text="Eliminar", font=T.font(10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=36, width=80, corner_radius=T.RADIUS_CONTROL, command=self.eliminar_proveedor).pack(side=tk.RIGHT, padx=3)
-        ctk.CTkButton(frame_busca, text="Editar", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=36, width=72, corner_radius=T.RADIUS_CONTROL, command=self.editar_proveedor).pack(side=tk.RIGHT, padx=3)
-        ctk.CTkButton(frame_busca, text="Ingresar Compra", font=T.font(10, "bold"), fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT, height=36, width=128, corner_radius=T.RADIUS_CONTROL, command=self.registrar_compra).pack(side=tk.RIGHT, padx=3)
-        ctk.CTkButton(frame_busca, text="Historial Compras", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=36, width=130, corner_radius=T.RADIUS_CONTROL, command=self.mostrar_historial_compras).pack(side=tk.RIGHT, padx=3)
+        ctk.CTkButton(frame_busca, text="Eliminar", font=T.font(10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=36, width=74, corner_radius=T.RADIUS_CONTROL, command=self.eliminar_proveedor).pack(side=tk.RIGHT, padx=2)
+        ctk.CTkButton(frame_busca, text="Editar", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=36, width=64, corner_radius=T.RADIUS_CONTROL, command=self.editar_proveedor).pack(side=tk.RIGHT, padx=2)
+        ctk.CTkButton(frame_busca, text="+ Compra", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_STRONG, border_width=1, text_color=T.TEXT_PRIMARY, height=36, width=88, corner_radius=T.RADIUS_CONTROL, command=self.registrar_compra).pack(side=tk.RIGHT, padx=2)
+        ctk.CTkButton(frame_busca, text="Historial", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.TEXT_PRIMARY, height=36, width=78, corner_radius=T.RADIUS_CONTROL, command=self.mostrar_historial_compras).pack(side=tk.RIGHT, padx=2)
 
         frame_tabla = ctk.CTkFrame(frame_grid, fg_color="transparent")
         frame_tabla.pack(fill=tk.BOTH, expand=True, padx=16, pady=(0, 16))
 
         columnas = ("id", "nombre", "contacto", "telefono", "email", "direccion")
         self.tabla = ttk.Treeview(frame_tabla, columns=columnas, show="headings")
-        headers = [("ID", 42), ("Nombre", 165), ("Contacto", 125), ("Teléfono", 105), ("Email", 145), ("Dirección", 145)]
+        headers = [("ID", 38), ("Nombre", 150), ("Contacto", 110), ("Teléfono", 96), ("Email", 140), ("Dirección", 130)]
         for col, (texto, ancho) in zip(columnas, headers):
             self.tabla.heading(col, text=texto)
-            self.tabla.column(col, width=ancho, anchor=tk.CENTER if col == "id" else tk.W)
-        self.tabla.pack(fill=tk.BOTH, expand=True)
+            self.tabla.column(col, width=ancho, minwidth=36, anchor=tk.CENTER if col == "id" else tk.W)
+
+        scroll_y = ttk.Scrollbar(frame_tabla, orient=tk.VERTICAL, command=self.tabla.yview)
+        scroll_x = ttk.Scrollbar(frame_tabla, orient=tk.HORIZONTAL, command=self.tabla.xview)
+        self.tabla.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        scroll_x.pack(side=tk.BOTTOM, fill=tk.X)
+        self.tabla.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
 
         self.tabla.bind("<Double-1>", lambda e: self.editar_proveedor())
         self.cargar_datos()

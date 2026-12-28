@@ -614,6 +614,8 @@ class ReportesTab:
         ventas = database.obtener_ventas_reporte(filtro)
         resumen = database.obtener_resumen_ventas(filtro)
 
+        from matplotlib.ticker import FuncFormatter, MaxNLocator
+
         # 1. Tendencia de Ingresos con etiquetas de valor exacto y marcador
         fig_t = Figure(figsize=(5, 3), dpi=90)
         fig_t.patch.set_facecolor(bg_card)
@@ -633,7 +635,10 @@ class ReportesTab:
             ax_t.fill_between(fechas_labels, montos_plot, color=accent_line, alpha=0.14)
             for xl, yv in zip(fechas_labels, montos_plot):
                 ax_t.annotate(T.fmt_cop(yv), (xl, yv), textcoords="offset points", xytext=(0, 7), ha="center", fontsize=7.5, color=txt_pri, weight="bold")
-            ax_t.margins(y=0.22)
+            max_m = max(montos_plot) if montos_plot else 1000.0
+            ax_t.set_ylim(bottom=0, top=max(max_m * 1.28, 1000.0))
+            ax_t.yaxis.set_major_formatter(FuncFormatter(lambda val, _pos: T.fmt_cop(val)))
+            ax_t.yaxis.set_major_locator(MaxNLocator(nbins=5))
         else:
             ax_t.text(0.5, 0.5, "Sin datos registrados en este período", ha='center', va='center', color=txt_sec, fontsize=9)
             ax_t.set_xticks([])
@@ -670,7 +675,9 @@ class ReportesTab:
                 bar.set_hatch(tramas[idx % len(tramas)])
                 pct = (val / tot_p) * 100.0
                 ax_p.text(val * 1.02, bar.get_y() + bar.get_height() / 2, f" {T.fmt_cop(val)} ({pct:.0f}%)", ha='left', va='center', color=txt_pri, fontsize=8, weight='bold')
-            ax_p.set_xlim(0, max(valores) * 1.48)
+            ax_p.set_xlim(0, max(valores) * 1.56)
+            ax_p.xaxis.set_major_formatter(FuncFormatter(lambda val, _pos: T.fmt_cop(val)))
+            ax_p.xaxis.set_major_locator(MaxNLocator(nbins=4))
         else:
             ax_p.text(0.5, 0.5, "Sin datos de cobros en este período", ha='center', va='center', color=txt_sec, fontsize=9)
             ax_p.set_xticks([])
@@ -685,7 +692,7 @@ class ReportesTab:
         fig_p.tight_layout()
         FigureCanvasTkAgg(fig_p, master=frame_der_up).get_tk_widget().pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
-        # 3. Top 5 Productos (con unidades exactas)
+        # 3. Top 5 Productos (con unidades exactas enteras)
         fig_pr = Figure(figsize=(8, 2.5), dpi=90)
         fig_pr.patch.set_facecolor(bg_card)
         ax_pr = fig_pr.add_subplot(111)
@@ -703,8 +710,9 @@ class ReportesTab:
             bars = ax_pr.barh(nombres_cortos, cants, color=bar_main, height=0.58)
             for bar in bars:
                 w = bar.get_width()
-                ax_pr.text(w + 0.12, bar.get_y() + bar.get_height() / 2, f"{int(w)} uds", ha='left', va='center', color=txt_pri, fontsize=8.5, weight='bold')
-            ax_pr.set_xlim(0, max(cants) * 1.2)
+                ax_pr.text(w + 0.08, bar.get_y() + bar.get_height() / 2, f"{int(w)} uds", ha='left', va='center', color=txt_pri, fontsize=8.5, weight='bold')
+            ax_pr.set_xlim(0, max(max(cants) * 1.25, 1))
+            ax_pr.xaxis.set_major_locator(MaxNLocator(integer=True))
         else:
             ax_pr.text(0.5, 0.5, "Sin datos de productos vendidos en este período", ha='center', va='center', color=txt_sec, fontsize=9)
             ax_pr.set_xticks([])

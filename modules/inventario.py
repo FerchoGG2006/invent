@@ -74,9 +74,9 @@ class InventarioTab:
         # Panel Izquierdo (Formulario)
         self.frame_form = ctk.CTkScrollableFrame(
             self.tab, fg_color=T.SURFACE_BG,
-            border_color=T.BORDER_SUBTLE, border_width=1, width=340, corner_radius=T.RADIUS_PANEL
+            border_color=T.BORDER_SUBTLE, border_width=1, width=292, corner_radius=T.RADIUS_PANEL
         )
-        self.frame_form.pack(side=tk.LEFT, fill=tk.Y, padx=(10, 8), pady=10)
+        self.frame_form.pack(side=tk.LEFT, fill=tk.Y, padx=(10, 6), pady=10)
 
         ctk.CTkLabel(self.frame_form, text="REGISTRAR PRODUCTO", font=T.font(12, "bold"), text_color=T.TEXT_PRIMARY).pack(pady=(10, 4))
 
@@ -153,7 +153,7 @@ class InventarioTab:
         self.lbl_img_path = ctk.CTkLabel(frame_img_sel, text="Sin foto", font=T.font(10), text_color=T.TEXT_MUTED, anchor=tk.W)
         self.lbl_img_path.pack(side=tk.LEFT, padx=8, fill=tk.X, expand=True)
 
-        frame_form_img_container = ctk.CTkFrame(self.frame_form, fg_color=T.SURFACE_SUBTLE, border_color=T.BORDER_SUBTLE, border_width=1, height=78, corner_radius=T.RADIUS_CONTROL)
+        frame_form_img_container = ctk.CTkFrame(self.frame_form, fg_color=T.SURFACE_SUBTLE, border_color=T.BORDER_SUBTLE, border_width=1, height=72, corner_radius=T.RADIUS_CONTROL)
         frame_form_img_container.pack(pady=4, padx=14, fill=tk.X)
         frame_form_img_container.pack_propagate(False)
         self.lbl_img_preview = tk.Label(
@@ -171,8 +171,8 @@ class InventarioTab:
 
         self.btn_combo = ctk.CTkButton(
             self.frame_form, text="Crear Combo / Cubeta", font=T.font(10, "bold"),
-            fg_color=T.ACTIVE_BG, hover_color=T.ACTIVE_HOVER, text_color=T.ACTIVE_TEXT,
-            height=38, corner_radius=T.RADIUS_CONTROL, command=self.modal_nuevo_combo,
+            fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_STRONG, border_width=1,
+            text_color=T.NEUTRAL_TEXT, height=38, corner_radius=T.RADIUS_CONTROL, command=self.modal_nuevo_combo,
         )
         self.btn_combo.pack(fill=tk.X, padx=14, pady=(2, 6))
 
@@ -200,42 +200,42 @@ class InventarioTab:
         self.frame_grid.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(4, 10), pady=10)
 
         frame_busca = ctk.CTkFrame(self.frame_grid, fg_color="transparent")
-        frame_busca.pack(fill=tk.X, padx=14, pady=(12, 8))
-        ctk.CTkLabel(frame_busca, text="Buscar:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(side=tk.LEFT, padx=(2, 8))
+        frame_busca.pack(fill=tk.X, padx=12, pady=(12, 8))
+        ctk.CTkLabel(frame_busca, text="Buscar:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(side=tk.LEFT, padx=(2, 6))
 
         self.entry_buscar = ctk.CTkEntry(
-            frame_busca, font=T.font(11), fg_color=T.SURFACE_SUBTLE,
+            frame_busca, font=T.font(10), fg_color=T.SURFACE_SUBTLE,
             text_color=T.TEXT_PRIMARY, placeholder_text_color=T.TEXT_MUTED,
-            border_color=T.BORDER_STRONG, height=38, corner_radius=T.RADIUS_CONTROL,
+            border_color=T.BORDER_STRONG, height=36, corner_radius=T.RADIUS_CONTROL,
             placeholder_text="Nombre, código o categoría...",
         )
-        self.entry_buscar.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.entry_buscar.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
         self.entry_buscar.bind("<KeyRelease>", lambda e: self.cargar_datos(self.entry_buscar.get()))
 
-        self.btn_eliminar = ctk.CTkButton(frame_busca, text="Eliminar", font=T.font(10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=38, width=82, corner_radius=T.RADIUS_CONTROL, command=self.eliminar_producto)
-        self.btn_eliminar.pack(side=tk.RIGHT, padx=3)
+        self.btn_eliminar = ctk.CTkButton(frame_busca, text="Eliminar", font=T.font(10, "bold"), fg_color=T.DANGER_SOFT_BG, hover_color=T.DANGER_SOFT_HOVER, border_color=T.DANGER_SOFT_BORDER, border_width=1, text_color=T.DANGER_TEXT, height=36, width=74, corner_radius=T.RADIUS_CONTROL, command=self.eliminar_producto)
+        self.btn_eliminar.pack(side=tk.RIGHT, padx=2)
 
-        self.btn_merma = ctk.CTkButton(frame_busca, text="Merma", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.NEUTRAL_TEXT, height=38, width=72, corner_radius=T.RADIUS_CONTROL, command=self.registrar_merma)
-        self.btn_merma.pack(side=tk.RIGHT, padx=3)
+        self.btn_merma = ctk.CTkButton(frame_busca, text="Merma", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.NEUTRAL_TEXT, height=36, width=64, corner_radius=T.RADIUS_CONTROL, command=self.registrar_merma)
+        self.btn_merma.pack(side=tk.RIGHT, padx=2)
 
-        self.btn_kardex = ctk.CTkButton(frame_busca, text="Kardex", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.NEUTRAL_TEXT, height=38, width=76, corner_radius=T.RADIUS_CONTROL, command=self.mostrar_kardex_seleccionado)
-        self.btn_kardex.pack(side=tk.RIGHT, padx=3)
+        self.btn_kardex = ctk.CTkButton(frame_busca, text="Kardex", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.NEUTRAL_TEXT, height=36, width=68, corner_radius=T.RADIUS_CONTROL, command=self.mostrar_kardex_seleccionado)
+        self.btn_kardex.pack(side=tk.RIGHT, padx=2)
 
-        self.btn_etiqueta = ctk.CTkButton(frame_busca, text="Etiqueta", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.NEUTRAL_TEXT, height=38, width=82, corner_radius=T.RADIUS_CONTROL, command=self.imprimir_etiqueta)
-        self.btn_etiqueta.pack(side=tk.RIGHT, padx=3)
+        self.btn_etiqueta = ctk.CTkButton(frame_busca, text="Etiqueta", font=T.font(10, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_SUBTLE, border_width=1, text_color=T.NEUTRAL_TEXT, height=36, width=74, corner_radius=T.RADIUS_CONTROL, command=self.imprimir_etiqueta)
+        self.btn_etiqueta.pack(side=tk.RIGHT, padx=2)
 
         # Botones laterales de ajuste rápido
         frame_botones = ctk.CTkFrame(self.frame_grid, fg_color="transparent")
-        frame_botones.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 12), pady=(0, 12))
+        frame_botones.pack(side=tk.RIGHT, fill=tk.Y, padx=(6, 10), pady=(0, 12))
 
-        self.btn_mas = ctk.CTkButton(frame_botones, text="+", font=T.font(15, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_STRONG, border_width=1, text_color=T.NEUTRAL_TEXT, width=44, height=44, corner_radius=T.RADIUS_CONTROL, command=lambda: self.ajustar_stock(1))
+        self.btn_mas = ctk.CTkButton(frame_botones, text="+", font=T.font(15, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_STRONG, border_width=1, text_color=T.NEUTRAL_TEXT, width=42, height=42, corner_radius=T.RADIUS_CONTROL, command=lambda: self.ajustar_stock(1))
         self.btn_mas.pack(pady=4)
 
-        self.btn_menos = ctk.CTkButton(frame_botones, text="-", font=T.font(15, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_STRONG, border_width=1, text_color=T.NEUTRAL_TEXT, width=44, height=44, corner_radius=T.RADIUS_CONTROL, command=lambda: self.ajustar_stock(-1))
+        self.btn_menos = ctk.CTkButton(frame_botones, text="-", font=T.font(15, "bold"), fg_color=T.NEUTRAL_BG, hover_color=T.NEUTRAL_HOVER, border_color=T.BORDER_STRONG, border_width=1, text_color=T.NEUTRAL_TEXT, width=42, height=42, corner_radius=T.RADIUS_CONTROL, command=lambda: self.ajustar_stock(-1))
         self.btn_menos.pack(pady=4)
 
-        ctk.CTkLabel(frame_botones, text="Foto:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(pady=(12, 2))
-        frame_inv_img_container = ctk.CTkFrame(frame_botones, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, width=110, height=110, corner_radius=T.RADIUS_CONTROL)
+        ctk.CTkLabel(frame_botones, text="Foto:", font=T.font(10, "bold"), text_color=T.TEXT_SECONDARY).pack(pady=(10, 2))
+        frame_inv_img_container = ctk.CTkFrame(frame_botones, fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1, width=84, height=84, corner_radius=T.RADIUS_CONTROL)
         frame_inv_img_container.pack(pady=2)
         frame_inv_img_container.pack_propagate(False)
         self.lbl_inv_foto_preview = tk.Label(
@@ -244,25 +244,27 @@ class InventarioTab:
         )
         self.lbl_inv_foto_preview.pack(expand=True, fill=tk.BOTH)
 
-        # Tabla de alta densidad con alineación numérica a la derecha
+        # Tabla de alta densidad con alineación numérica a la derecha y scroll horizontal + vertical
         frame_tabla = ctk.CTkFrame(self.frame_grid, fg_color="transparent")
-        frame_tabla.pack(fill=tk.BOTH, expand=True, side=tk.LEFT, padx=(14, 0), pady=(0, 14))
+        frame_tabla.pack(fill=tk.BOTH, expand=True, side=tk.LEFT, padx=(12, 0), pady=(0, 12))
 
         self.columnas_todas = ("id", "codigo", "nombre", "categoria", "costo", "venta", "margen", "stock", "min_stock", "unidad")
         self.columnas_cajero = ("id", "codigo", "nombre", "categoria", "venta", "stock", "min_stock", "unidad")
         self.tabla = ttk.Treeview(frame_tabla, columns=self.columnas_todas, show="headings")
 
         headers = [
-            ("ID", 38, tk.CENTER), ("Ref", 84, tk.W), ("Nombre", 175, tk.W), ("Categoría", 96, tk.W),
-            ("Costo", 74, tk.E), ("Venta", 74, tk.E), ("Margen %", 68, tk.E),
-            ("Stock", 66, tk.E), ("Mín", 48, tk.E), ("Unidad", 68, tk.W),
+            ("ID", 34, tk.CENTER), ("Ref", 82, tk.W), ("Nombre", 155, tk.W), ("Categoría", 88, tk.W),
+            ("Costo", 68, tk.E), ("Venta", 68, tk.E), ("Margen", 58, tk.E),
+            ("Stock", 58, tk.E), ("Mín", 42, tk.E), ("Unidad", 62, tk.W),
         ]
         for col, (texto, ancho, aln) in zip(self.columnas_todas, headers):
             self.tabla.heading(col, text=texto)
-            self.tabla.column(col, width=ancho, anchor=aln)
+            self.tabla.column(col, width=ancho, minwidth=34, anchor=aln)
 
         scroll_y = ttk.Scrollbar(frame_tabla, orient=tk.VERTICAL, command=self.tabla.yview)
-        self.tabla.configure(yscrollcommand=scroll_y.set)
+        scroll_x = ttk.Scrollbar(frame_tabla, orient=tk.HORIZONTAL, command=self.tabla.xview)
+        self.tabla.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        scroll_x.pack(side=tk.BOTTOM, fill=tk.X)
         self.tabla.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
 
