@@ -1513,13 +1513,19 @@ class RondaAPI:
         ok, msg = self._require_admin()
         if not ok:
             return {"ok": False, "error": msg}
-        path = self._open_dialog("Importar inventario CSV", ("Archivos CSV (*.csv)",))
+        path = self._open_dialog(
+            "Importar inventario (Excel o CSV)",
+            ("Excel o CSV (*.xlsx;*.csv)", "Archivos Excel (*.xlsx)", "Archivos CSV (*.csv)"),
+        )
         if not path:
             return {"ok": False, "cancelled": True}
-        res = database.importar_productos_csv(path, self._usuario_id())
+        res = database.importar_productos_archivo(path, self._usuario_id())
         ok_i = res[0] if isinstance(res, tuple) else bool(res)
-        msg_i = res[1] if isinstance(res, tuple) and len(res) > 1 else "CSV importado."
+        msg_i = res[1] if isinstance(res, tuple) and len(res) > 1 else "Archivo importado."
         return {"ok": bool(ok_i), "mensaje": msg_i}
+
+    def import_inventory_dialog(self):
+        return self.import_csv_dialog()
 
     def create_combo(self, payload):
         ok, msg = self._require_admin()

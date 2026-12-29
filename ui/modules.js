@@ -671,7 +671,7 @@
           '<div class="view-actions">' +
             (adm ? (
               '<button type="button" class="r-btn r-btn-sm" id="iv-tpl">Plantilla bar</button>' +
-              '<button type="button" class="r-btn r-btn-sm" id="iv-csv">' + window.rIcon('upload', 'icon-sm') + '<span>Importar CSV</span></button>' +
+              '<button type="button" class="r-btn r-btn-sm" id="iv-csv">' + window.rIcon('upload', 'icon-sm') + '<span>Importar Excel / CSV</span></button>' +
               '<button type="button" class="r-btn r-btn-sm" id="iv-cats">Categorías</button>' +
               '<button type="button" class="r-btn r-btn-sm" id="iv-combo">Nuevo combo</button>' +
               '<button type="button" class="r-btn r-btn-sm r-primary" id="iv-new">' + window.rIcon('plus', 'icon-sm') + '<span>Nuevo producto</span></button>'

@@ -839,6 +839,114 @@ def cargar_plantilla_estanco_bar():
     return True, f"Plantilla Estanco / Resto-bar cargada ({insertados} productos/combos nuevos agregados)."
 
 
+def _parse_num_flexible(val, default=0.0):
+    """Convierte números nativos de Excel o texto regional (Colombia/US) a float sin romper miles ni decimales."""
+    if val is None or isinstance(val, bool):
+        return default
+    if isinstance(val, (int, float)):
+        return float(val)
+    raw = str(val).strip()
+    if not raw or raw.startswith("#"):
+        return default
+    cleaned = raw.replace("$", "").replace("COP", "").replace("\xa0", "").replace(" ", "").strip()
+    if not cleaned:
+        return default
+    neg = cleaned.startswith("-")
+    if neg or cleaned.startswith("+"):
+        cleaned = cleaned[1:]
+    if not cleaned:
+        return default
+    if "," in cleaned and "." in cleaned:
+        if cleaned.rfind(",") > cleaned.rfind("."):
+            cleaned = cleaned.replace(".", "").replace(",", ".")
+        else:
+            cleaned = cleaned.replace(",", "")
+    elif "," in cleaned:
+        if cleaned.count(",") > 1 or re.fullmatch(r"[1-9]\d{0,2},\d{3}", cleaned):
+            cleaned = cleaned.replace(",", "")
+        else:
+            cleaned = cleaned.replace(",", ".")
+    elif "." in cleaned:
+        if cleaned.count(".") > 1 or re.fullmatch(r"[1-9]\d{0,2}\.\d{3}", cleaned):
+            cleaned = cleaned.replace(".", "")
+    try:
+        num = float(cleaned)
+        return -num if neg else num
+    except ValueError:
+        return default
+
+
+def _normalizar_titulo_es(texto):
+    """Convierte encabezados en MAYÚSCULAS (ej: 'GASEOSAS Y JUGOS') a formato legible en español."""
+    raw = re.sub(r"\s+", " ", str(texto or "").strip())
+    if not raw:
+        return ""
+    conectores = {"y", "e", "o", "de", "del", "la", "las", "el", "los", "en", "con", "sin", "para", "por"}
+    if raw.isupper():
+        palabras = raw.lower().split(" ")
+        return " ".join(p if (i > 0 and p in conectores) else p.capitalize() for i, p in enumerate(palabras))
+    return raw
+
+
+def _codigo_estable_nombre(categoria, nombre):
+    """Genera un código estable basado en categoría y nombre para importaciones sin columna SKU."""
+    cat_ascii = re.sub(r"[^A-Z]", "", (categoria or "PRO").upper())[:3] or "PRO"
+    norm = re.sub(r"\s+", " ", (nombre or "").strip().lower()).encode("utf-8")
+    digest = hashlib.sha1(norm).hexdigest()[:5].upper()
+    return f"{cat_ascii}-{digest}"
+
+
+def _upsert_producto_importado(cursor, codigo, nombre, categoria, costo, venta, stock, min_stock, unidad, origen_label, usuario_id):
+    """Inserta o actualiza un producto importado desde CSV o Excel. Retorna 'created' o 'updated'."""
+    if categoria:
+        cursor.execute("INSERT OR IGNORE INTO categorias (nombre) VALUES (?)", (categoria,))
+
+    existente = None
+    if codigo:
+        cursor.execute("SELECT id, stock FROM productos WHERE codigo = ?", (codigo,))
+        existente = cursor.fetchone()
+    if existente is None:
+        cursor.execute("SELECT id, stock FROM productos WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?)) LIMIT 1", (nombre,))
+        existente = cursor.fetchone()
+
+    margen = ((venta - costo) / costo * 100) if costo > 0 else 0.0
+    if existente:
+        pid, stock_ant = existente
+        cursor.execute("""
+            UPDATE productos
+            SET nombre=?, categoria=?, precio_costo=?, precio_venta=?, stock=?, stock_minimo=?, unidad_medida=?, margen_utilidad=?
+            WHERE id=?
+        """, (nombre, categoria, costo, venta, stock, min_stock, unidad, margen, pid))
+        if stock != stock_ant:
+            diff = stock - stock_ant
+            registrar_movimiento_inventario(cursor, pid, 'Entrada' if diff >= 0 else 'Salida', diff, origen_label, stock_ant, stock, usuario_id)
+        return "updated"
+
+    final_codigo = codigo or _codigo_estable_nombre(categoria, nombre)
+    cursor.execute("SELECT id FROM productos WHERE codigo = ?", (final_codigo,))
+    if cursor.fetchone():
+        final_codigo = f"{final_codigo}-{uuid.uuid4().hex[:3].upper()}"
+    cursor.execute("""
+        INSERT INTO productos (codigo, nombre, categoria, precio_costo, precio_venta, stock, stock_minimo, imagen_ruta, unidad_medida, margen_utilidad, es_combo)
+        VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0)
+    """, (final_codigo, nombre, categoria, costo, venta, stock, min_stock, unidad, margen))
+    pid = cursor.lastrowid
+    registrar_movimiento_inventario(cursor, pid, 'Entrada', stock, origen_label, 0, stock, usuario_id)
+    return "created"
+
+
+def _mensaje_resumen_importacion(creados, actualizados, omitidos, sin_precio, sin_costo=0, extra=""):
+    notas = []
+    if sin_precio > 0:
+        notas.append(f"{sin_precio} sin precio de venta (ocultos en Venta Rápida hasta asignar precio)")
+    if sin_costo > 0:
+        notas.append(f"{sin_costo} sin costo registrado")
+    if extra:
+        notas.append(extra)
+    sufijo = f" ({'; '.join(notas)})." if notas else ""
+    return f"Importación completada: {creados} creados, {actualizados} actualizados, {omitidos} omitidos.{sufijo}"
+
+
 def importar_productos_csv(ruta_csv, usuario_id=1):
     """
     Importa o actualiza productos desde CSV (separado por ';' o ',').
@@ -871,87 +979,250 @@ def importar_productos_csv(ruta_csv, usuario_id=1):
                 return (row[k] or "").strip()
         return default
 
-    def _num(val, default=0.0):
-        cleaned = str(val or "").replace("$", "").replace("COP", "").replace("\xa0", "").replace(" ", "").strip()
-        if not cleaned:
-            return default
-        neg = cleaned.startswith("-")
-        if neg or cleaned.startswith("+"):
-            cleaned = cleaned[1:]
-        if not cleaned:
-            return default
-        if "," in cleaned and "." in cleaned:
-            if cleaned.rfind(",") > cleaned.rfind("."):
-                cleaned = cleaned.replace(".", "").replace(",", ".")
-            else:
-                cleaned = cleaned.replace(",", "")
-        elif "," in cleaned:
-            if cleaned.count(",") > 1 or re.fullmatch(r"[1-9]\d{0,2},\d{3}", cleaned):
-                cleaned = cleaned.replace(",", "")
-            else:
-                cleaned = cleaned.replace(",", ".")
-        elif "." in cleaned:
-            if cleaned.count(".") > 1 or re.fullmatch(r"[1-9]\d{0,2}\.\d{3}", cleaned):
-                cleaned = cleaned.replace(".", "")
-        try:
-            num = float(cleaned)
-            return -num if neg else num
-        except ValueError:
-            return default
-
     creados = 0
     actualizados = 0
     omitidos = 0
     sin_precio = 0
+    sin_costo = 0
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         for row in reader:
             codigo = _get(row, {"codigo", "código", "referencia", "ref", "sku"})
-            nombre = _get(row, {"nombre", "producto", "descripcion", "descripción"})
+            nombre = re.sub(r"\s+", " ", _get(row, {"nombre", "producto", "descripcion", "descripción"}))
             if not nombre:
                 omitidos += 1
                 continue
-            if not codigo:
-                codigo = f"IMP-{uuid.uuid4().hex[:6].upper()}"
             categoria = _get(row, {"categoria", "categoría", "linea", "línea"}, "")
-            costo = max(0.0, _num(_get(row, {"costo", "precio_costo", "precio costo"}, "0"), 0.0))
-            venta = max(0.0, _num(_get(row, {"venta", "precio", "precio_venta", "precio venta"}, "0"), 0.0))
+            costo = max(0.0, _parse_num_flexible(_get(row, {"costo", "precio_costo", "precio costo"}, "0"), 0.0))
+            venta = max(0.0, _parse_num_flexible(_get(row, {"venta", "precio", "precio_venta", "precio venta"}, "0"), 0.0))
             if venta <= 0:
                 sin_precio += 1
-            stock = max(0, int(_num(_get(row, {"stock", "cantidad", "existencia"}, "0"), 0)))
-            min_stock = max(0, int(_num(_get(row, {"stock_minimo", "minimo", "mínimo", "stock minimo"}, "3"), 3)))
+            if costo <= 0:
+                sin_costo += 1
+            stock = max(0, int(_parse_num_flexible(_get(row, {"stock", "cantidad", "existencia"}, "0"), 0)))
+            min_stock = max(0, int(_parse_num_flexible(_get(row, {"stock_minimo", "minimo", "mínimo", "stock minimo"}, "3"), 3)))
             unidad = _get(row, {"unidad", "unidad_medida", "medida"}, "Unidad") or "Unidad"
 
-            if categoria:
-                cursor.execute("INSERT OR IGNORE INTO categorias (nombre) VALUES (?)", (categoria,))
-
-            cursor.execute("SELECT id, stock FROM productos WHERE codigo = ?", (codigo,))
-            existente = cursor.fetchone()
-            margen = ((venta - costo) / costo * 100) if costo > 0 else 0.0
-
-            if existente:
-                pid, stock_ant = existente
-                cursor.execute("""
-                    UPDATE productos
-                    SET nombre=?, categoria=?, precio_costo=?, precio_venta=?, stock=?, stock_minimo=?, unidad_medida=?, margen_utilidad=?
-                    WHERE id=?
-                """, (nombre, categoria, costo, venta, stock, min_stock, unidad, margen, pid))
-                if stock != stock_ant:
-                    diff = stock - stock_ant
-                    registrar_movimiento_inventario(cursor, pid, 'Entrada' if diff >= 0 else 'Salida', diff, 'Importación CSV', stock_ant, stock, usuario_id)
-                actualizados += 1
-            else:
-                cursor.execute("""
-                    INSERT INTO productos (codigo, nombre, categoria, precio_costo, precio_venta, stock, stock_minimo, imagen_ruta, unidad_medida, margen_utilidad, es_combo)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0)
-                """, (codigo, nombre, categoria, costo, venta, stock, min_stock, unidad, margen))
-                pid = cursor.lastrowid
-                registrar_movimiento_inventario(cursor, pid, 'Entrada', stock, 'Importación CSV', 0, stock, usuario_id)
+            estado = _upsert_producto_importado(
+                cursor, codigo, nombre, categoria, costo, venta, stock, min_stock, unidad, "Importación CSV", usuario_id
+            )
+            if estado == "created":
                 creados += 1
+            else:
+                actualizados += 1
         conn.commit()
 
-    aviso_precio = f" ({sin_precio} sin precio de venta: ocultos en Venta Rápida hasta asignar precio)." if sin_precio > 0 else ""
-    return True, f"Importación completada: {creados} creados, {actualizados} actualizados, {omitidos} omitidos.{aviso_precio}"
+    return True, _mensaje_resumen_importacion(creados, actualizados, omitidos, sin_precio, sin_costo)
+
+
+def importar_productos_excel(ruta_xlsx, usuario_id=1):
+    """
+    Importa o actualiza productos desde Excel (.xlsx / .xlsm) usando openpyxl.
+    Soporta tanto tablas planas estándar como hojas de inventario reales tipo Estanco/Bar
+    (encabezados con UND POR CAJAS / COSTO POR CAJA / COSTO POR UNIDAD / PRECIO VENTA,
+    sub-encabezado UNIDADES en filas siguientes y filas separadoras de categoría como CERVEZAS).
+    """
+    try:
+        import openpyxl
+    except ImportError:
+        return False, "Falta la librería openpyxl para leer archivos Excel (.xlsx). Instala la última versión de Ronda."
+
+    HEADER_ALIASES = {
+        "codigo": {"codigo", "código", "referencia", "ref", "sku"},
+        "nombre": {"nombre", "producto", "productos", "descripcion", "descripción", "articulo", "artículo"},
+        "categoria": {"categoria", "categoría", "linea", "línea", "grupo"},
+        "und_caja": {"und por caja", "und por cajas", "unidades por caja", "unidades caja", "und_caja", "empaque", "paca"},
+        "costo_caja": {"costo por caja", "costo caja", "valor caja", "precio caja", "costo_caja"},
+        "costo": {"costo", "precio_costo", "precio costo", "costo por unidad", "costo unidad", "costo unitario", "costo und", "costo_unitario"},
+        "venta": {"venta", "precio", "precio_venta", "precio venta", "precio de venta", "pvp", "valor venta"},
+        "stock": {"stock", "cantidad", "existencia", "existencias", "unidades", "cant", "inventario"},
+        "stock_minimo": {"stock_minimo", "minimo", "mínimo", "stock minimo", "stock_min"},
+        "unidad": {"unidad", "unidad_medida", "medida", "presentacion", "presentación"},
+    }
+
+    def _match_header(text):
+        norm = re.sub(r"\s+", " ", str(text or "").strip().lower())
+        if not norm:
+            return None
+        for field, aliases in HEADER_ALIASES.items():
+            if norm in aliases:
+                return field
+        return None
+
+    def _is_blank_cell(v):
+        return v is None or str(v).strip() == ""
+
+    def _cell_str(row, idx):
+        if idx is None or idx >= len(row) or row[idx] is None:
+            return ""
+        return re.sub(r"\s+", " ", str(row[idx]).strip())
+
+    wb = None
+    try:
+        wb = openpyxl.load_workbook(ruta_xlsx, data_only=True, read_only=True)
+        ws = None
+        rows_cache = []
+        col_map = {}
+        header_idx = None
+        max_col = 0
+
+        for name in wb.sheetnames:
+            cand_ws = wb[name]
+            cand_rows = [list(r) for r in cand_ws.iter_rows(values_only=True)]
+            if not cand_rows:
+                continue
+            for ri in range(min(6, len(cand_rows))):
+                row = cand_rows[ri]
+                found = {}
+                gap = 0
+                last_col = -1
+                for ci, cell in enumerate(row):
+                    if _is_blank_cell(cell):
+                        if found:
+                            gap += 1
+                            # Cortar antes de bloques laterales separados por 2+ columnas vacías (ej: tablas de ventas)
+                            if gap >= 2:
+                                break
+                        continue
+                    gap = 0
+                    field = _match_header(cell)
+                    if field and field not in found:
+                        found[field] = ci
+                        last_col = ci
+                    elif found:
+                        # Incluir columnas vecinas del mismo bloque (ej: VALOR EN INVENTARIO)
+                        last_col = ci
+                if "nombre" in found and any(k in found for k in ("venta", "costo", "costo_caja", "stock", "codigo")):
+                    ws = cand_ws
+                    rows_cache = cand_rows
+                    col_map = found
+                    header_idx = ri
+                    max_col = max(last_col, max(found.values()))
+                    break
+            if ws is not None:
+                break
+
+        if ws is None or header_idx is None:
+            return False, "No se encontró una tabla de productos válida en el archivo Excel."
+
+        # Detectar sub-encabezado (ej: 'UNIDADES' en fila 3 debajo de cabecera principal) sin leer tablas laterales
+        start_idx = header_idx + 1
+        cat_actual = ""
+        if "stock" not in col_map:
+            for ri in range(header_idx + 1, min(header_idx + 3, len(rows_cache))):
+                row = rows_cache[ri]
+                for ci in range(min(max_col + 1, len(row))):
+                    if _match_header(row[ci]) == "stock" and ci not in col_map.values():
+                        col_map["stock"] = ci
+                        start_idx = ri + 1
+                        # Si la fila del sub-encabezado ya trae nombre de categoría (ej: A3='CERVEZAS'), tomarla
+                        nom_sub = _cell_str(row, col_map.get("nombre"))
+                        if nom_sub and _match_header(nom_sub) is None:
+                            cat_actual = _normalizar_titulo_es(nom_sub)
+                        break
+                if "stock" in col_map:
+                    break
+
+        creados = 0
+        actualizados = 0
+        omitidos = 0
+        sin_precio = 0
+        sin_costo = 0
+        empty_streak = 0
+        seen_products = False
+
+        with sqlite3.connect(DB_NAME) as conn:
+            cursor = conn.cursor()
+            for row in rows_cache[start_idx:]:
+                nombre = _cell_str(row, col_map.get("nombre"))
+                if not nombre:
+                    empty_streak += 1
+                    if seen_products and empty_streak >= 2:
+                        break
+                    continue
+                empty_streak = 0
+                if nombre.upper().startswith(("TOTAL", "GRAN TOTAL", "RESUMEN")):
+                    if seen_products:
+                        break
+                    continue
+
+                codigo = _cell_str(row, col_map.get("codigo"))
+                num_keys = ("und_caja", "costo_caja", "costo", "venta", "stock")
+                all_num_blank = all(
+                    (col_map.get(k) is None) or (col_map[k] >= len(row)) or _is_blank_cell(row[col_map[k]])
+                    for k in num_keys
+                )
+                # Fila divisora de categoría (ej: CERVEZAS, GASEOSAS Y JUGOS, WHISKEY, RON Y AGUARDIENTE)
+                if not codigo and all_num_blank and "categoria" not in col_map:
+                    cat_actual = _normalizar_titulo_es(nombre)
+                    continue
+
+                categoria = _cell_str(row, col_map.get("categoria")) if "categoria" in col_map else ""
+                if not categoria:
+                    categoria = cat_actual
+
+                und_caja_raw = row[col_map["und_caja"]] if ("und_caja" in col_map and col_map["und_caja"] < len(row)) else None
+                und_caja = _parse_num_flexible(und_caja_raw, 0.0)
+                costo_caja_raw = row[col_map["costo_caja"]] if ("costo_caja" in col_map and col_map["costo_caja"] < len(row)) else None
+                costo_caja = max(0.0, _parse_num_flexible(costo_caja_raw, 0.0))
+                costo_raw = row[col_map["costo"]] if ("costo" in col_map and col_map["costo"] < len(row)) else None
+                costo = max(0.0, _parse_num_flexible(costo_raw, 0.0))
+                if costo <= 0 and costo_caja > 0 and und_caja > 0:
+                    costo = round(costo_caja / und_caja, 2)
+                venta_raw = row[col_map["venta"]] if ("venta" in col_map and col_map["venta"] < len(row)) else None
+                venta = max(0.0, _parse_num_flexible(venta_raw, 0.0))
+
+                stock_raw = row[col_map["stock"]] if ("stock" in col_map and col_map["stock"] < len(row)) else None
+                if isinstance(stock_raw, str) and stock_raw.strip().upper() == "O":
+                    stock = 0
+                else:
+                    stock = max(0, int(_parse_num_flexible(stock_raw, 0.0)))
+
+                if "stock_minimo" in col_map and col_map["stock_minimo"] < len(row) and not _is_blank_cell(row[col_map["stock_minimo"]]):
+                    min_stock = max(0, int(_parse_num_flexible(row[col_map["stock_minimo"]], 3.0)))
+                elif und_caja >= 6:
+                    min_stock = max(3, min(12, int(und_caja) // 3))
+                elif und_caja > 0:
+                    min_stock = 2
+                else:
+                    min_stock = 3
+
+                unidad = _cell_str(row, col_map.get("unidad")) or "Unidad"
+                if venta <= 0:
+                    sin_precio += 1
+                if costo <= 0:
+                    sin_costo += 1
+
+                estado = _upsert_producto_importado(
+                    cursor, codigo, nombre, categoria, round(costo, 2), round(venta, 2), stock, min_stock, unidad, "Importación Excel", usuario_id
+                )
+                seen_products = True
+                if estado == "created":
+                    creados += 1
+                else:
+                    actualizados += 1
+            conn.commit()
+
+        hoja_info = f"hoja '{ws.title}'"
+        return True, _mensaje_resumen_importacion(creados, actualizados, omitidos, sin_precio, sin_costo, extra=hoja_info)
+    except Exception as exc:
+        return False, f"Error leyendo archivo Excel: {str(exc)}"
+    finally:
+        if wb is not None:
+            try:
+                wb.close()
+            except Exception:
+                pass
+
+
+def importar_productos_archivo(ruta_archivo, usuario_id=1):
+    """Enruta la importación según extensión (.xlsx/.xlsm o .csv)."""
+    ext = os.path.splitext(str(ruta_archivo or ""))[1].lower()
+    if ext in (".xlsx", ".xlsm"):
+        return importar_productos_excel(ruta_archivo, usuario_id)
+    if ext == ".xls":
+        return False, "Formato antiguo .xls no soportado. Guarda el archivo como .xlsx o .csv en Excel."
+    return importar_productos_csv(ruta_archivo, usuario_id)
 
 
 # ==========================================
