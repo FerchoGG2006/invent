@@ -7,11 +7,13 @@ on:
       - main
     paths:
       - "version.json"
+      - "app.py"
       - "app.spec"
       - "installer.iss"
+      - "requirements.txt"
       - "assets/**"
-      - "api_bridge.py"
-      - "database.py"
+      - "utils/py_hotupdate.py"
+      - "utils/updater.py"
       - ".github/workflows/build-windows.yml"
 
 permissions:
@@ -111,7 +113,7 @@ jobs:
           if ($setupFile) { $files += $setupFile.FullName }
           $zipFile = Get-ChildItem -Path "dist" -Filter "Ronda_Portable_*.zip" | Select-Object -First 1
           if ($zipFile) { $files += $zipFile.FullName }
-          $notes = "Ronda $tag - Correcciones de cuadre y datos reales (detectadas en auditoria de Zona Alta): 1) Cortesia registra total `$0 y no infla Ventas Totales ni Otros (sigue descontando stock e imputando costo a la utilidad). 2) Importador CSV ahora parsea correctamente formatos numericos de Excel Colombia (coma decimal y puntos de miles). 3) Productos importados con precio de venta `$0 se conservan en Inventario pero se ocultan de Venta Rapida y Añadir a Mesa hasta asignar precio. Compatible con actualizaciones silenciosas de interfaz (min_exe_version 2.1.0)."
+          $notes = "Ronda $tag - Actualizacion silenciosa in-place tanto de INTERFAZ (ui_manifest.json) como de BACKEND PYTHON (py_manifest.json: database.py, api_bridge.py y utils/*.py en %APPDATA%\Ronda\py_cache). A partir de esta version solo se descargan los archivos que cambian (unos pocos KB, sin duplicar lo incluido en el .exe, con SHA-256, compilacion de sintaxis, rollback automatico anti-fallos y sin volver a reinstalar .exe salvo cambios de librerias nativas). Incluye tambien los 3 arreglos de v2.1.1."
           $exists = $true
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) { $exists = $false }

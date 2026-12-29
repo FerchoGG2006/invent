@@ -1,0 +1,54 @@
+{
+  "py_version": "2.2.0",
+  "min_exe_version": "2.2.0",
+  "files": {
+    "api_bridge.py": {
+      "sha256": "2c82140b0ad7d156ca113718e6a5d7af148c548a32d0726efd8c1996c76a99cc",
+      "size": 90010
+    },
+    "database.py": {
+      "sha256": "f6f81703740aba27c325d57812d85d715d4fa0c8840654d806a86d77cde76ffe",
+      "size": 109342
+    },
+    "utils/branding.py": {
+      "sha256": "31b7ab9c873c07561f6d99857417802156cae8d2e19e1421c6e2305c87bf49f0",
+      "size": 8901
+    },
+    "utils/fiscal.py": {
+      "sha256": "f2eaa2f3d02b719e81badf9f89ba662d953ca859a03dd865987aecd01ac81f53",
+      "size": 2197
+    },
+    "utils/licensing.py": {
+      "sha256": "6309a550db5024c9bae08b92b3aa0f55ffd010ab3148da87d9bbed6eee7c9573",
+      "size": 15131
+    },
+    "utils/network.py": {
+      "sha256": "391f9d1db3a915cb51c197e00cba2aa241d435adec605a72103133eca9e2ad9a",
+      "size": 800
+    },
+    "utils/pdf.py": {
+      "sha256": "6349ac45ccbc469dd7cce37ef1227afe237140fdaa2bc3a479598da1a5abd009",
+      "size": 2744
+    },
+    "utils/pdf_export.py": {
+      "sha256": "62bdea884a87ca353d808542821e05e8fb31e1465f368d636b16bc2d23ba9895",
+      "size": 4711
+    },
+    "utils/printer.py": {
+      "sha256": "5ca9b6ee1845002c02c38c6023e2ecace7e59a62e5e95ce0412299787ce62efa",
+      "size": 3803
+    },
+    "utils/sync.py": {
+      "sha256": "63595dbe459e6d2e76ac4106f6849d0cf967961014eb2d926ac0f9139417d1ef",
+      "size": 7496
+    },
+    "utils/tickets.py": {
+      "sha256": "a44b3c72b0cb39e2a668ca3d3344257323592c350f7c5944271d622b37168a4f",
+      "size": 13042
+    },
+    "utils/ui_hotupdate.py": {
+      "sha256": "0bb5ba69594e0cab7bfb9a3d8708368c0ac5bcecedab35042226dac691e6dea6",
+      "size": 9182
+    }
+  }
+}

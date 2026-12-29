@@ -13,14 +13,60 @@ import tempfile
 import time
 import traceback
 
-import database
-from api_bridge import LocalAssetServer, RondaAPI
-from utils import branding, licensing, sync
+from utils import py_hotupdate
+from utils.updater import APP_VERSION
+
+database = None
+LocalAssetServer = None
+RondaAPI = None
+branding = None
+licensing = None
+sync = None
+
+
+def _cargar_backend(permitir_hotupdate=True):
+    """Carga database/api_bridge/utils.* aplicando el parche Python verificado si existe, con rollback automático."""
+    global database, LocalAssetServer, RondaAPI, branding, licensing, sync
+    overlay_activo = False
+    if permitir_hotupdate and getattr(sys, "frozen", False):
+        bundled_root = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        try:
+            overlay_activo, _py_ver = py_hotupdate.preparar_backend_al_arrancar(
+                bundled_root=bundled_root,
+                exe_version=APP_VERSION,
+                max_wait=2.5,
+            )
+        except Exception:
+            overlay_activo = False
+
+    try:
+        import database as _db
+        from api_bridge import LocalAssetServer as _srv, RondaAPI as _api
+        from utils import branding as _branding, licensing as _licensing, sync as _sync
+    except Exception as exc:
+        if overlay_activo:
+            py_hotupdate.rollback_y_desactivar(reason=f"error_import:{type(exc).__name__}: {exc}")
+            import database as _db
+            from api_bridge import LocalAssetServer as _srv, RondaAPI as _api
+            from utils import branding as _branding, licensing as _licensing, sync as _sync
+        else:
+            raise
+
+    database = _db
+    LocalAssetServer = _srv
+    RondaAPI = _api
+    branding = _branding
+    licensing = _licensing
+    sync = _sync
+    return overlay_activo
 
 
 def _reportar_error_fatal(tb_texto):
     try:
-        data_dir = os.path.dirname(os.path.abspath(database.obtener_ruta_db()))
+        if database is not None:
+            data_dir = os.path.dirname(os.path.abspath(database.obtener_ruta_db()))
+        else:
+            data_dir = py_hotupdate.get_data_dir()
         os.makedirs(data_dir, exist_ok=True)
         log_path = os.path.join(data_dir, "crash.log")
         with open(log_path, "a", encoding="utf-8") as f:
@@ -270,6 +316,7 @@ def _poblar_datos_demo():
 
 def _ejecutar_app(smoke_test=False, capture_dir=None):
     title = "Ronda — Estancos y Resto-bares"
+    overlay_activo = _cargar_backend(permitir_hotupdate=not (smoke_test or capture_dir))
     tmp_db = None
     orig_db = database.DB_NAME
 
@@ -283,7 +330,15 @@ def _ejecutar_app(smoke_test=False, capture_dir=None):
             os.makedirs(capture_dir, exist_ok=True)
     else:
         _verificar_y_migrar_datos()
-        database.init_db()
+        try:
+            database.init_db()
+        except Exception as exc:
+            if overlay_activo:
+                py_hotupdate.rollback_y_desactivar(reason=f"error_init_db:{type(exc).__name__}: {exc}")
+                overlay_activo = _cargar_backend(permitir_hotupdate=False)
+                database.init_db()
+            else:
+                raise
         try:
             from api_bridge import _base_resource_dir
             from utils import ui_hotupdate
@@ -306,6 +361,11 @@ def _ejecutar_app(smoke_test=False, capture_dir=None):
         text_select=True,
     )
     api.attach_window(window)
+    if overlay_activo:
+        try:
+            window.events.loaded += lambda: py_hotupdate.marcar_arranque_ok()
+        except Exception:
+            py_hotupdate.marcar_arranque_ok()
 
     result = {"code": 0}
 
