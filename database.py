@@ -5,6 +5,9 @@ import hashlib
 import csv
 import uuid
 import re
+import json
+import shutil
+import unicodedata
 
 METODOS_PAGO = [
     "Efectivo",
@@ -2815,3 +2818,376 @@ def modificar_codigo_producto(producto_id, nuevo_codigo):
         cursor = conn.cursor()
         cursor.execute("UPDATE productos SET codigo = ? WHERE id = ?", (nuevo_codigo, producto_id))
         conn.commit()
+
+
+# ==========================================
+# GESTIÓN MULTI-NEGOCIO LOCAL (AISLADA POR SQLITE)
+# ==========================================
+
+def _negocios_root_dir():
+    return os.path.dirname(os.path.abspath(obtener_ruta_db()))
+
+
+def _negocios_registry_path():
+    return os.path.join(_negocios_root_dir(), "negocios.json")
+
+
+def _slug_negocio(nombre):
+    base = unicodedata.normalize("NFKD", str(nombre or "")).encode("ascii", "ignore").decode("ascii").lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", base).strip("-")[:32]
+    return slug or "negocio"
+
+
+def _resolver_ruta_negocio(entry):
+    root = _negocios_root_dir()
+    if not entry or entry.get("principal"):
+        return os.path.abspath(obtener_ruta_db())
+    rel = str(entry.get("db_rel") or "").replace("\\", "/")
+    cand = os.path.realpath(os.path.join(root, rel))
+    base = os.path.realpath(root)
+    if cand.startswith(base + os.sep):
+        return cand
+    return os.path.abspath(obtener_ruta_db())
+
+
+def _leer_meta_db(db_path):
+    """Lee nombre, licencia, conteo de productos/usuarios y WhatsApp de un archivo SQLite sin mutar DB_NAME."""
+    info = {
+        "nombre_db": "",
+        "whatsapp_dueno": "",
+        "local_id": "",
+        "lic_estado": "SIN_ACTIVAR",
+        "lic_plan": "",
+        "lic_vence": "",
+        "num_productos": 0,
+        "num_usuarios": 0,
+    }
+    if not os.path.isfile(db_path):
+        return info
+    try:
+        with sqlite3.connect(db_path) as conn:
+            cur = conn.cursor()
+            try:
+                row = cur.execute("SELECT nombre_empresa, COALESCE(whatsapp_dueno, '') FROM configuracion WHERE id = 1").fetchone()
+                if row:
+                    info["nombre_db"] = row[0] or ""
+                    info["whatsapp_dueno"] = row[1] or ""
+            except Exception:
+                pass
+            try:
+                metas = dict(cur.execute("SELECT clave, valor FROM sistema_meta").fetchall())
+                info["local_id"] = metas.get("local.id") or ""
+                info["lic_estado"] = metas.get("local.license_status") or "SIN_ACTIVAR"
+                info["lic_plan"] = metas.get("local.license_plan") or ""
+                info["lic_vence"] = metas.get("local.license_expires_at") or ""
+            except Exception:
+                pass
+            try:
+                info["num_productos"] = int(cur.execute("SELECT COUNT(*) FROM productos").fetchone()[0] or 0)
+            except Exception:
+                pass
+            try:
+                info["num_usuarios"] = int(cur.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0] or 0)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return info
+
+
+def _leer_registro_negocios():
+    root = _negocios_root_dir()
+    principal_path = os.path.abspath(obtener_ruta_db())
+    principal_rel = os.path.relpath(principal_path, root).replace("\\", "/")
+    rpath = _negocios_registry_path()
+    reg = None
+    if os.path.isfile(rpath):
+        try:
+            with open(rpath, "r", encoding="utf-8") as f:
+                reg = json.load(f)
+        except Exception:
+            reg = None
+    if not isinstance(reg, dict) or not isinstance(reg.get("negocios"), list):
+        reg = {"active_id": "principal", "negocios": []}
+
+    principal_meta = _leer_meta_db(principal_path)
+    principal_entry = next((n for n in reg["negocios"] if n.get("id") == "principal" or n.get("principal")), None)
+    if principal_entry is None:
+        reg["negocios"].insert(0, {
+            "id": "principal",
+            "nombre": principal_meta["nombre_db"] or "Local principal",
+            "db_rel": principal_rel,
+            "principal": True,
+        })
+    else:
+        principal_entry["id"] = "principal"
+        principal_entry["principal"] = True
+        principal_entry["db_rel"] = principal_rel
+        if principal_meta["nombre_db"]:
+            principal_entry["nombre"] = principal_meta["nombre_db"]
+
+    ids = {n.get("id") for n in reg["negocios"]}
+    if reg.get("active_id") not in ids:
+        reg["active_id"] = "principal"
+    return reg
+
+
+def _guardar_registro_negocios(reg):
+    rpath = _negocios_registry_path()
+    os.makedirs(os.path.dirname(rpath), exist_ok=True)
+    tmp = rpath + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(reg, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, rpath)
+
+
+def obtener_negocio_activo_id():
+    reg = _leer_registro_negocios()
+    cur_abs = os.path.abspath(DB_NAME)
+    for n in reg["negocios"]:
+        if os.path.abspath(_resolver_ruta_negocio(n)) == cur_abs:
+            return str(n.get("id") or "principal")
+    return str(reg.get("active_id") or "principal")
+
+
+def cargar_negocio_activo():
+    """Activa el último negocio seleccionado en negocios.json si su BD existe."""
+    global DB_NAME
+    reg = _leer_registro_negocios()
+    active_id = reg.get("active_id") or "principal"
+    entry = next((n for n in reg["negocios"] if n.get("id") == active_id), None)
+    if entry and not entry.get("principal"):
+        cand = _resolver_ruta_negocio(entry)
+        if os.path.isfile(cand):
+            DB_NAME = cand
+            return active_id
+        # Si fue borrada externamente, regresar seguro al principal
+        reg["active_id"] = "principal"
+        _guardar_registro_negocios(reg)
+    DB_NAME = os.path.abspath(obtener_ruta_db())
+    return "principal"
+
+
+def listar_negocios():
+    reg = _leer_registro_negocios()
+    active_abs = os.path.abspath(DB_NAME)
+    out = []
+    for n in reg["negocios"]:
+        path = _resolver_ruta_negocio(n)
+        meta = _leer_meta_db(path)
+        out.append({
+            "id": str(n.get("id")),
+            "nombre": meta["nombre_db"] or str(n.get("nombre") or n.get("id")),
+            "principal": bool(n.get("principal")),
+            "activo": os.path.abspath(path) == active_abs,
+            "db_path": path,
+            "whatsapp_dueno": meta["whatsapp_dueno"],
+            "local_id": meta["local_id"],
+            "lic_estado": meta["lic_estado"],
+            "lic_plan": meta["lic_plan"],
+            "lic_vence": meta["lic_vence"],
+            "num_productos": meta["num_productos"],
+            "num_usuarios": meta["num_usuarios"],
+        })
+    return out
+
+
+def renombrar_negocio_en_registro(negocio_id, nuevo_nombre):
+    clean = str(nuevo_nombre or "").strip()
+    if not clean:
+        return
+    reg = _leer_registro_negocios()
+    changed = False
+    for n in reg["negocios"]:
+        if n.get("id") == negocio_id:
+            n["nombre"] = clean
+            changed = True
+            break
+    if changed:
+        _guardar_registro_negocios(reg)
+
+
+def propagar_meta_negocios(clave, valor):
+    """Mantiene sincronizadas claves globales del creador (PIN maestro / WhatsApp soporte) en todos los negocios locales."""
+    reg = _leer_registro_negocios()
+    for n in reg["negocios"]:
+        path = _resolver_ruta_negocio(n)
+        if not os.path.isfile(path):
+            continue
+        try:
+            with sqlite3.connect(path) as conn:
+                conn.execute(
+                    "INSERT INTO sistema_meta (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
+                    (clave, str(valor)),
+                )
+                conn.commit()
+        except Exception:
+            pass
+
+
+def cambiar_negocio_activo(negocio_id):
+    global DB_NAME
+    reg = _leer_registro_negocios()
+    entry = next((n for n in reg["negocios"] if n.get("id") == negocio_id), None)
+    if not entry:
+        return False, "Negocio no encontrado.", None
+    target_path = _resolver_ruta_negocio(entry)
+    if not entry.get("principal") and not os.path.isfile(target_path):
+        return False, "No se encontró la base de datos de ese negocio.", None
+    os.makedirs(os.path.dirname(target_path), exist_ok=True)
+    DB_NAME = target_path
+    init_db()
+    reg["active_id"] = str(entry["id"])
+    _guardar_registro_negocios(reg)
+    return True, f"Cambiado a {entry.get('nombre') or entry['id']}.", {"id": entry["id"], "db_path": target_path}
+
+
+def crear_negocio_local(
+    nombre,
+    tipo_negocio="Estanco / Resto-bar",
+    whatsapp_dueno="",
+    admin_usuario="",
+    admin_clave="",
+    plan="Anual",
+    fecha_vence="",
+    plantilla_bar=False,
+    activar_ahora=True,
+    meta_copiar=None,
+):
+    """Crea un nuevo negocio 100% aislado en su propia BD SQLite (negocios/<slug>/ronda.db)."""
+    global DB_NAME
+    nom = str(nombre or "").strip()
+    usr = str(admin_usuario or "").strip()
+    pwd = str(admin_clave or "")
+    if not nom:
+        return False, "Ingresa el nombre del nuevo negocio.", None
+    if not usr:
+        return False, "Ingresa el usuario Administrador para este negocio.", None
+    if len(pwd) < 4:
+        return False, "La contraseña del Administrador debe tener al menos 4 caracteres.", None
+
+    reg = _leer_registro_negocios()
+    existing_ids = {n.get("id") for n in reg["negocios"]}
+    base_slug = _slug_negocio(nom)
+    slug = base_slug
+    counter = 2
+    while slug in existing_ids or slug == "principal":
+        slug = f"{base_slug}-{counter}"
+        counter += 1
+
+    root = _negocios_root_dir()
+    db_rel = os.path.join("negocios", slug, "ronda.db").replace("\\", "/")
+    target_path = os.path.join(root, "negocios", slug, "ronda.db")
+    os.makedirs(os.path.dirname(target_path), exist_ok=True)
+
+    prev_db = DB_NAME
+    created_ok = False
+    try:
+        # Leer PIN maestro y WhatsApp vendedor del negocio actual si no se pasaron
+        if meta_copiar is None:
+            meta_copiar = {}
+            if os.path.isfile(prev_db):
+                try:
+                    with sqlite3.connect(prev_db) as c_prev:
+                        rows = c_prev.execute(
+                            "SELECT clave, valor FROM sistema_meta WHERE clave IN ('creator.master_pin_hash', 'creator.vendor_whatsapp')"
+                        ).fetchall()
+                        meta_copiar = dict(rows)
+                except Exception:
+                    pass
+
+        DB_NAME = target_path
+        init_db()
+
+        propina = 0.0 if "Licorera" in (tipo_negocio or "") else 10.0
+        guardar_configuracion(
+            nombre_empresa=nom,
+            propietario="",
+            telefono="",
+            direccion="",
+            mensaje_ticket=f"¡Gracias por visitar {nom}!",
+            impresora_ticket="",
+            pais_operacion="Colombia",
+            supabase_url="",
+            supabase_key="",
+            tema="Light",
+            whatsapp_dueno=str(whatsapp_dueno or "").strip(),
+            propina_porcentaje=propina,
+            tipo_negocio=str(tipo_negocio or "Estanco / Resto-bar").strip(),
+        )
+        res_u = crear_usuario(usr, pwd, "Administrador", nombre=usr)
+        if isinstance(res_u, tuple):
+            ok_u, msg_u = bool(res_u[0]), str(res_u[1])
+        else:
+            ok_u, msg_u = bool(res_u), "El usuario ya existe o los datos son inválidos."
+        if not ok_u:
+            return False, f"No se pudo crear el usuario Administrador: {msg_u}", None
+
+        for mk, mv in (meta_copiar or {}).items():
+            guardar_meta(mk, mv)
+
+        # Generar licencia firmada con el plan elegido
+        from utils import licensing as _lic
+        code, vence = _lic.generar_codigo_activacion(str(plan or "Anual"), str(fecha_vence or "").strip() or None)
+        _lic.guardar_licencia_manual(estado="ACTIVA", plan=str(plan or "Anual"), fecha_vence=vence or "", codigo=code)
+
+        if plantilla_bar:
+            cargar_plantilla_estanco_bar()
+
+        reg["negocios"].append({
+            "id": slug,
+            "nombre": nom,
+            "db_rel": db_rel,
+            "principal": False,
+        })
+        if activar_ahora:
+            reg["active_id"] = slug
+        _guardar_registro_negocios(reg)
+        created_ok = True
+        return True, f"Negocio '{nom}' creado correctamente.", {"id": slug, "nombre": nom, "db_path": target_path, "codigo": code, "vence": vence or ""}
+    except Exception as exc:
+        return False, f"Error creando el negocio: {exc}", None
+    finally:
+        if not (created_ok and activar_ahora):
+            DB_NAME = prev_db
+        if not created_ok and os.path.isdir(os.path.dirname(target_path)):
+            shutil.rmtree(os.path.dirname(target_path), ignore_errors=True)
+
+
+def exportar_negocio_db(negocio_id, dest_path):
+    """Exporta una copia consistente SQLite (.db) del negocio seleccionado."""
+    reg = _leer_registro_negocios()
+    entry = next((n for n in reg["negocios"] if n.get("id") == negocio_id), None)
+    if not entry:
+        return False, "Negocio no encontrado."
+    src = _resolver_ruta_negocio(entry)
+    if not os.path.isfile(src):
+        return False, "No se encontró la base de datos del negocio."
+    try:
+        with sqlite3.connect(src) as sconn, sqlite3.connect(dest_path) as dconn:
+            sconn.backup(dconn)
+        return True, f"Base de datos de '{entry.get('nombre') or negocio_id}' exportada en {dest_path}."
+    except Exception as exc:
+        return False, f"Error exportando BD: {exc}"
+
+
+def eliminar_negocio_local(negocio_id):
+    reg = _leer_registro_negocios()
+    entry = next((n for n in reg["negocios"] if n.get("id") == negocio_id), None)
+    if not entry:
+        return False, "Negocio no encontrado."
+    if entry.get("principal"):
+        return False, "No se puede eliminar el local principal."
+    target_path = _resolver_ruta_negocio(entry)
+    if os.path.abspath(target_path) == os.path.abspath(DB_NAME):
+        return False, "Primero cambia a otro negocio antes de eliminar este."
+    reg["negocios"] = [n for n in reg["negocios"] if n.get("id") != negocio_id]
+    if reg.get("active_id") == negocio_id:
+        reg["active_id"] = "principal"
+    _guardar_registro_negocios(reg)
+    target_dir = os.path.dirname(target_path)
+    root = os.path.realpath(_negocios_root_dir())
+    if os.path.realpath(target_dir).startswith(os.path.join(root, "negocios") + os.sep):
+        shutil.rmtree(target_dir, ignore_errors=True)
+    return True, f"Negocio '{entry.get('nombre') or negocio_id}' eliminado."

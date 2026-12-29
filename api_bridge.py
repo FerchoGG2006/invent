@@ -484,6 +484,12 @@ class RondaAPI:
         self._checkout_lock = threading.Lock()
         self._online = True
         try:
+            if os.path.abspath(database.DB_NAME) == os.path.abspath(database.obtener_ruta_db()):
+                database.cargar_negocio_activo()
+                database.init_db()
+        except Exception:
+            pass
+        try:
             _inapp_cleanup_update_dir()
         except Exception:
             pass
@@ -767,7 +773,9 @@ class RondaAPI:
                 "supabase_url": cfg.get("supabase_url") or "",
                 "supabase_key": cfg.get("supabase_key") or "",
             },
-            "db_path": database.obtener_ruta_db(),
+            "db_path": database.DB_NAME,
+            "negocio_activo_id": database.obtener_negocio_activo_id(),
+            "negocios": database.listar_negocios(),
             "users": users,
         }
 
@@ -777,14 +785,80 @@ class RondaAPI:
             return {"ok": False, "error": msg}
         return {"ok": True, "state": self._creator_state_dict()}
 
+    def creator_list_negocios(self):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        return {"ok": True, "negocios": database.listar_negocios(), "activo_id": database.obtener_negocio_activo_id()}
+
+    def creator_create_negocio(self, payload):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        p = payload or {}
+        activar = bool(p.get("activar_ahora", True))
+        prev_user = self._current_user
+        ok_n, msg_n, info = database.crear_negocio_local(
+            nombre=str(p.get("nombre") or "").strip(),
+            tipo_negocio=str(p.get("tipo_negocio") or "Estanco / Resto-bar").strip(),
+            whatsapp_dueno=str(p.get("whatsapp_dueno") or "").strip(),
+            admin_usuario=str(p.get("admin_usuario") or "").strip(),
+            admin_clave=str(p.get("admin_clave") or ""),
+            plan=str(p.get("plan") or "Anual").strip(),
+            fecha_vence=str(p.get("fecha_vence") or "").strip(),
+            plantilla_bar=bool(p.get("plantilla_bar", False)),
+            activar_ahora=activar,
+        )
+        if not ok_n:
+            return {"ok": False, "error": msg_n}
+        boot = None
+        if activar:
+            self._current_user = None
+            boot = self.bootstrap()
+        else:
+            self._current_user = prev_user
+        return {"ok": True, "mensaje": msg_n, "negocio": info, "state": self._creator_state_dict(), "bootstrap": boot}
+
+    def creator_switch_negocio(self, negocio_id):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        ok_s, msg_s, info = database.cambiar_negocio_activo(str(negocio_id or "").strip())
+        if not ok_s:
+            return {"ok": False, "error": msg_s}
+        self._current_user = None
+        return {"ok": True, "mensaje": msg_s, "negocio": info, "state": self._creator_state_dict(), "bootstrap": self.bootstrap()}
+
+    def creator_export_negocio_db(self, negocio_id):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        nid = str(negocio_id or "").strip()
+        default_name = f"ronda_{nid}_{datetime.datetime.now().strftime('%Y%m%d_%H%M')}.db"
+        path = self._save_dialog("Exportar base de datos del negocio", default_name, ("Base SQLite (*.db)",))
+        if not path:
+            return {"ok": False, "cancelled": True}
+        ok_e, msg_e = database.exportar_negocio_db(nid, path)
+        return {"ok": bool(ok_e), "mensaje": msg_e if ok_e else "", "error": "" if ok_e else msg_e}
+
+    def creator_delete_negocio(self, negocio_id):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        ok_d, msg_d = database.eliminar_negocio_local(str(negocio_id or "").strip())
+        if not ok_d:
+            return {"ok": False, "error": msg_d}
+        return {"ok": True, "mensaje": msg_d, "state": self._creator_state_dict()}
+
     def creator_save_local_config(self, payload):
         ok, msg = self._require_creator()
         if not ok:
             return {"ok": False, "error": msg}
         p = payload or {}
         cfg = self._cfg()
+        nuevo_nom = str(p.get("nombre_empresa") or cfg.get("nombre_empresa") or "Mi Estanco").strip()
         database.guardar_configuracion(
-            str(p.get("nombre_empresa") or cfg.get("nombre_empresa") or "Mi Estanco").strip(),
+            nuevo_nom,
             str(p.get("propietario") or cfg.get("propietario") or "").strip(),
             str(p.get("telefono") or cfg.get("telefono") or "").strip(),
             str(p.get("direccion") or cfg.get("direccion") or "").strip(),
@@ -798,7 +872,8 @@ class RondaAPI:
             float(cfg.get("propina_porcentaje") if cfg.get("propina_porcentaje") is not None else 10.0),
             str(p.get("tipo_negocio") or cfg.get("tipo_negocio") or "Estanco / Resto-bar").strip(),
         )
-        return {"ok": True, "mensaje": "Datos del local actualizados.", "config": self._public_config()}
+        database.renombrar_negocio_en_registro(database.obtener_negocio_activo_id(), nuevo_nom)
+        return {"ok": True, "mensaje": "Datos del local actualizados.", "config": self._public_config(), "state": self._creator_state_dict()}
 
     def creator_save_license(self, estado, plan, fecha_vence=""):
         ok, msg = self._require_creator()
@@ -827,6 +902,7 @@ class RondaAPI:
         if not ok:
             return {"ok": False, "error": msg}
         licensing.guardar_whatsapp_vendedor(str(telefono or "").strip())
+        database.propagar_meta_negocios(licensing.META_VENDOR_WHATSAPP, licensing.obtener_whatsapp_vendedor())
         return {"ok": True, "mensaje": "WhatsApp de soporte guardado."}
 
     def creator_change_pin(self, nuevo_pin):
@@ -837,7 +913,10 @@ class RondaAPI:
         if len(pin) < 4:
             return {"ok": False, "error": "El PIN debe tener al menos 4 caracteres."}
         licensing.cambiar_pin_maestro(pin)
-        return {"ok": True, "mensaje": "PIN maestro actualizado."}
+        pin_hash = database.obtener_meta(licensing.META_MASTER_PIN_HASH, "")
+        if pin_hash:
+            database.propagar_meta_negocios(licensing.META_MASTER_PIN_HASH, pin_hash)
+        return {"ok": True, "mensaje": "PIN maestro actualizado en todos los negocios."}
 
     def creator_create_user(self, usuario, clave, rol, nombre):
         ok, msg = self._require_creator()
@@ -2037,13 +2116,15 @@ class RondaAPI:
         return self._do_backup_db()
 
     def _do_backup_db(self):
-        default_name = f"ronda_respaldo_{datetime.datetime.now().strftime('%Y%m%d_%H%M')}.db"
+        nid = database.obtener_negocio_activo_id()
+        default_name = f"ronda_{nid}_{datetime.datetime.now().strftime('%Y%m%d_%H%M')}.db"
         path = self._save_dialog("Guardar respaldo de base de datos", default_name, ("Base SQLite (*.db)",))
         if not path:
             return {"ok": False, "cancelled": True}
         try:
-            src = database.obtener_ruta_db()
-            shutil.copy2(src, path)
+            src = database.DB_NAME
+            with sqlite3.connect(src) as sconn, sqlite3.connect(path) as dconn:
+                sconn.backup(dconn)
             return {"ok": True, "mensaje": f"Respaldo guardado en {path}"}
         except Exception as e:
             return {"ok": False, "error": str(e)}

@@ -258,12 +258,26 @@
   function showCreatorModal(st) {
     const lic = st.licencia || {};
     const cfg = st.config || {};
+    const negocios = st.negocios || [];
     const usersHtml = (st.users || []).map((u) =>
       '<tr><td>' + esc(u.usuario) + '</td><td>' + esc(u.nombre) + '</td><td>' + esc(u.rol) + '</td>' +
       '<td class="num"><div class="table-actions">' +
         '<button type="button" class="r-btn r-btn-sm cr-reset-pw" data-uid="' + u.id + '">Clave</button>' +
         '<button type="button" class="icon-btn danger cr-del-user" data-uid="' + u.id + '" title="Eliminar">' + window.rIcon('trash', 'icon-sm') + '</button>' +
       '</div></td></tr>'
+    ).join('');
+    const negociosHtml = negocios.map((n) =>
+      '<div class="negocio-row' + (n.activo ? ' is-active' : '') + '">' +
+        '<div class="negocio-meta">' +
+          '<strong>' + esc(n.nombre) + (n.activo ? ' <span class="badge badge-success" style="margin-left:4px;">En uso</span>' : '') + '</strong>' +
+          '<span><code>' + esc(n.local_id || n.id) + '</code> · ' + esc(n.lic_estado || '') + ' ' + esc(n.lic_plan || '') + ' · ' + Number(n.num_productos || 0) + ' prod. · ' + Number(n.num_usuarios || 0) + ' usr.</span>' +
+        '</div>' +
+        '<div class="negocio-actions">' +
+          (n.activo ? '' : '<button type="button" class="r-btn r-btn-sm r-primary cr-sw-neg" data-nid="' + esc(n.id) + '">Usar</button>') +
+          '<button type="button" class="r-btn r-btn-sm cr-exp-neg" data-nid="' + esc(n.id) + '">Exportar BD</button>' +
+          ((n.principal || n.activo) ? '' : '<button type="button" class="icon-btn danger cr-del-neg" data-nid="' + esc(n.id) + '" data-nom="' + esc(n.nombre) + '" title="Eliminar">' + window.rIcon('trash', 'icon-sm') + '</button>') +
+        '</div>' +
+      '</div>'
     ).join('');
 
     openModal({
@@ -272,6 +286,37 @@
       onClose: () => { api('creator_lock'); },
       bodyHtml:
         '<div class="diff-box"><span>ID Local: <code>' + esc(st.local_id) + '</code></span><span class="badge ' + (lic.acceso_permitido ? 'badge-success' : 'badge-warning') + '">' + esc(lic.estado || '') + ' · ' + esc(lic.plan || '') + '</span></div>' +
+        '<div class="r-panel" style="padding:14px;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">' +
+            '<h4 style="margin:0;">Negocios en este PC (' + negocios.length + ')</h4>' +
+            '<button type="button" class="r-btn r-btn-sm r-primary" id="cr-toggle-new-neg">+ Nuevo negocio</button>' +
+          '</div>' +
+          '<div class="negocios-list">' + (negociosHtml || '<span style="color:var(--r-muted);font-size:13px;">Solo el negocio actual.</span>') + '</div>' +
+          '<div id="cr-new-neg-form" class="negocio-form hidden">' +
+            '<div class="form-grid-2">' +
+              '<input id="cn-nom" class="r-input" placeholder="Nombre del negocio (ej. Zona Alta)">' +
+              '<select id="cn-tipo" class="r-select"><option selected>Estanco / Resto-bar</option><option>Licorera</option><option>Bar / Discoteca</option></select>' +
+            '</div>' +
+            '<div class="form-grid-3">' +
+              '<input id="cn-usr" class="r-input" placeholder="Usuario admin (ej. admin-za)">' +
+              '<input id="cn-pwd" class="r-input" type="password" placeholder="Contraseña (mín. 4)">' +
+              '<input id="cn-wa" class="r-input" placeholder="WhatsApp dueño (opcional)">' +
+            '</div>' +
+            '<div class="form-grid-2">' +
+              '<select id="cn-plan" class="r-select"><option>Prueba</option><option>Mensual</option><option>Trimestral</option><option selected>Anual</option><option>Vitalicia</option></select>' +
+              '<input id="cn-vence" class="r-input" placeholder="Vence YYYY-MM-DD (opcional)">' +
+            '</div>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:14px;font-size:13px;">' +
+              '<label style="display:inline-flex;align-items:center;gap:6px;"><input type="checkbox" id="cn-tpl"> Cargar plantilla bar de ejemplo</label>' +
+              '<label style="display:inline-flex;align-items:center;gap:6px;"><input type="checkbox" id="cn-switch" checked> Entrar a este negocio al crearlo</label>' +
+            '</div>' +
+            '<div style="display:flex;justify-content:flex-end;gap:8px;">' +
+              '<button type="button" class="r-btn r-btn-sm" id="cn-cancel">Cancelar</button>' +
+              '<button type="button" class="r-btn r-btn-sm r-primary" id="cn-create">Crear negocio</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="negocio-note">Cada negocio usa su propia base aislada en este equipo. Usa <strong>Exportar BD</strong> para llevarlo ya cargado a otro PC; para que sus credenciales funcionen por internet en otros dispositivos se requiere conectar <strong>Supabase</strong>.</div>' +
+        '</div>' +
         '<div class="r-panel" style="padding:14px;">' +
           '<h4 style="margin:0 0 10px;">Generar código de activación</h4>' +
           '<div class="form-grid-3">' +
@@ -290,7 +335,7 @@
           '</div>' +
         '</div>' +
         '<div class="r-panel" style="padding:14px;">' +
-          '<h4 style="margin:0 0 10px;">Datos del local</h4>' +
+          '<h4 style="margin:0 0 10px;">Datos del local activo</h4>' +
           '<div class="form-grid-2">' +
             '<input id="cr-nom" class="r-input" placeholder="Nombre local" value="' + esc(cfg.nombre_empresa || '') + '">' +
             '<input id="cr-wa-dueno" class="r-input" placeholder="WhatsApp dueño" value="' + esc(cfg.whatsapp_dueno || '') + '">' +
@@ -298,7 +343,7 @@
           '<button type="button" class="r-btn r-btn-sm" id="cr-save-local" style="margin-top:8px;">Guardar local</button>' +
         '</div>' +
         '<div class="r-panel" style="padding:14px;">' +
-          '<h4 style="margin:0 0 10px;">Usuarios del equipo</h4>' +
+          '<h4 style="margin:0 0 10px;">Usuarios de ' + esc(cfg.nombre_empresa || 'este local') + '</h4>' +
           '<table class="r-table"><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th class="num">Acciones</th></tr></thead><tbody>' + usersHtml + '</tbody></table>' +
           '<div class="form-grid-3" style="margin-top:10px;">' +
             '<input id="cr-new-u" class="r-input" placeholder="Usuario">' +
@@ -312,13 +357,87 @@
             '<button type="button" class="r-btn r-btn-sm" id="cr-backup">Respaldar BD</button>' +
             '<button type="button" class="r-btn r-btn-sm" id="cr-pin">Cambiar PIN</button>' +
           '</div>' +
-          '<button type="button" class="r-btn r-btn-sm r-btn-danger" id="cr-reset-db">Reiniciar BD</button>' +
+          '<button type="button" class="r-btn r-btn-sm r-btn-danger" id="cr-reset-db">Reiniciar BD actual</button>' +
         '</div>',
       onMount: (root) => {
+        const negForm = document.getElementById('cr-new-neg-form');
+        document.getElementById('cr-toggle-new-neg').onclick = () => negForm.classList.toggle('hidden');
+        document.getElementById('cn-cancel').onclick = () => negForm.classList.add('hidden');
+        document.getElementById('cn-create').onclick = async () => {
+          const btn = document.getElementById('cn-create');
+          btn.disabled = true;
+          const r = await api('creator_create_negocio', {
+            nombre: document.getElementById('cn-nom').value.trim(),
+            tipo_negocio: document.getElementById('cn-tipo').value,
+            admin_usuario: document.getElementById('cn-usr').value.trim(),
+            admin_clave: document.getElementById('cn-pwd').value,
+            whatsapp_dueno: document.getElementById('cn-wa').value.trim(),
+            plan: document.getElementById('cn-plan').value,
+            fecha_vence: document.getElementById('cn-vence').value.trim(),
+            plantilla_bar: document.getElementById('cn-tpl').checked,
+            activar_ahora: document.getElementById('cn-switch').checked,
+          });
+          btn.disabled = false;
+          toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+          if (r.ok && r.state) {
+            if (r.bootstrap) {
+              state.config = r.bootstrap.config || state.config;
+              state.licencia = r.bootstrap.licencia || state.licencia;
+              state.hasUsers = Boolean(r.bootstrap.has_users);
+              state.remembered = r.bootstrap.remembered || { usuario: '', clave: '' };
+              window.RondaApp.syncBrandLabels();
+              renderLoginView();
+            }
+            showCreatorModal(r.state);
+          }
+        };
+        root.querySelectorAll('.cr-sw-neg').forEach((b) => {
+          b.onclick = async () => {
+            const r = await api('creator_switch_negocio', b.dataset.nid);
+            toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+            if (r.ok && r.state) {
+              if (r.bootstrap) {
+                state.user = null;
+                state.config = r.bootstrap.config || state.config;
+                state.licencia = r.bootstrap.licencia || state.licencia;
+                state.hasUsers = Boolean(r.bootstrap.has_users);
+                state.remembered = r.bootstrap.remembered || { usuario: '', clave: '' };
+                window.RondaApp.syncBrandLabels();
+                renderLoginView();
+              }
+              showCreatorModal(r.state);
+            }
+          };
+        });
+        root.querySelectorAll('.cr-exp-neg').forEach((b) => {
+          b.onclick = async () => {
+            const r = await api('creator_export_negocio_db', b.dataset.nid);
+            if (!r.cancelled) toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+          };
+        });
+        root.querySelectorAll('.cr-del-neg').forEach((b) => {
+          b.onclick = async () => {
+            const ok = await confirmModal({
+              title: 'Eliminar negocio',
+              message: 'Se eliminará "' + (b.dataset.nom || '') + '" y todos sus datos locales en este PC. Esta acción no se puede deshacer.',
+              confirmLabel: 'Eliminar',
+              danger: true,
+            });
+            if (!ok) return;
+            const r = await api('creator_delete_negocio', b.dataset.nid);
+            toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+            if (r.ok && r.state) showCreatorModal(r.state);
+          };
+        });
         document.getElementById('cr-gen-btn').onclick = async () => {
           const r = await api('creator_generate_code', document.getElementById('cr-plan').value, document.getElementById('cr-vence').value.trim(), cfg.nombre_empresa || '');
           if (r.ok) {
-            document.getElementById('cr-code-out').innerHTML = 'Código: <strong>' + esc(r.codigo) + '</strong> ' + (r.fecha_vence ? '(vence ' + esc(r.fecha_vence) + ')' : '');
+            document.getElementById('cr-code-out').innerHTML = 'Código: <strong>' + esc(r.codigo) + '</strong> ' + (r.fecha_vence ? '(vence ' + esc(r.fecha_vence) + ') ' : '') + '<button type="button" class="r-btn r-btn-sm" id="cr-copy-code">Copiar</button>';
+            const cp = document.getElementById('cr-copy-code');
+            if (cp) cp.onclick = () => {
+              if (navigator.clipboard) navigator.clipboard.writeText(r.codigo).catch(() => {});
+              toast('Código copiado', 'success');
+            };
             toast('Código generado', 'success');
           } else toast(r.error || 'Error', 'error');
         };
@@ -332,7 +451,7 @@
         };
         document.getElementById('cr-save-local').onclick = async () => {
           const r = await api('creator_save_local_config', { nombre_empresa: document.getElementById('cr-nom').value.trim(), whatsapp_dueno: document.getElementById('cr-wa-dueno').value.trim() });
-          if (r.ok) { state.config = r.config; toast('Local actualizado', 'success'); renderLoginView(); }
+          if (r.ok) { state.config = r.config; toast('Local actualizado', 'success'); renderLoginView(); if (r.state) showCreatorModal(r.state); }
         };
         document.getElementById('cr-add-u').onclick = async () => {
           const u = document.getElementById('cr-new-u').value.trim();
@@ -371,7 +490,7 @@
           toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
         };
         document.getElementById('cr-reset-db').onclick = async () => {
-          const ok = await confirmModal({ title: 'Reiniciar base de datos', message: 'Se borrarán TODOS los productos, ventas y usuarios. Esta acción no se puede deshacer.', confirmLabel: 'Reiniciar todo', danger: true });
+          const ok = await confirmModal({ title: 'Reiniciar base de datos actual', message: 'Se borrarán TODOS los productos, ventas y usuarios de "' + (cfg.nombre_empresa || 'este local') + '". Esta acción no se puede deshacer.', confirmLabel: 'Reiniciar todo', danger: true });
           if (!ok) return;
           const r = await api('creator_reset_db');
           toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
