@@ -244,6 +244,18 @@ def _poblar_datos_demo():
         usuario_id=uid,
     )
 
+    # Backdate 2 ventas de muestra para mostrar curva multi-día real en Analíticas
+    try:
+        import sqlite3
+        with sqlite3.connect(database.DB_NAME) as conn:
+            rows = conn.execute("SELECT id FROM ventas ORDER BY id ASC").fetchall()
+            if len(rows) >= 4:
+                conn.execute("UPDATE ventas SET fecha = datetime('now', '-2 days', 'localtime') WHERE id = ?", (rows[0][0],))
+                conn.execute("UPDATE ventas SET fecha = datetime('now', '-1 days', 'localtime') WHERE id = ?", (rows[1][0],))
+                conn.commit()
+    except Exception:
+        pass
+
     # Sembrar gasto en turno y proveedor + mesa ocupada
     t = database.obtener_turno_abierto()
     if t:
@@ -283,7 +295,7 @@ def _ejecutar_app(smoke_test=False, capture_dir=None):
         js_api=api,
         width=1366,
         height=768,
-        min_size=(900, 560),
+        min_size=(840, 560),
         background_color="#101114",
         text_select=True,
     )
@@ -320,7 +332,6 @@ def _ejecutar_app(smoke_test=False, capture_dir=None):
             # Iniciar sesión como Admin
             login_res = _eval_async(window, "window.__RONDA_TEST__.loginAs('admin', 'password123')")
             assert login_res and login_res.get("ok"), f"Login admin falló: {login_res}"
-            _eval_async(window, "window.__RONDA_TEST__.setSidebarCompact(false)")
             time.sleep(0.3)
 
             # Prueba oficial de aceptación 00-AGENTE.md:

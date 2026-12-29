@@ -729,9 +729,9 @@
     }
     state.posLastScanToastAt = now;
     if (state.posLastScanCount === 1) {
-      toast('Producto agregado: ' + (prod.nombre_corto || prod.nombre), 'success', 1700);
+      toast('Producto agregado: ' + (prod.nombre_corto || prod.nombre), 'success', 1700, 'cart-add');
     } else {
-      R.announce(state.posLastScanCount + ' unidades escaneadas');
+      toast(state.posLastScanCount + '× ' + (prod.nombre_corto || prod.nombre), 'success', 1500, 'cart-add');
     }
   }
 

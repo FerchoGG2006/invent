@@ -86,17 +86,26 @@
     }
   }
 
-  function toast(msg, kind = 'info', duration = 3000) {
+  function toast(msg, kind = 'info', duration = 2600, groupKey = '') {
     const stack = document.getElementById('toast-stack');
     if (!stack) return;
+    if (groupKey) {
+      const prev = stack.querySelector('[data-group="' + groupKey + '"]');
+      if (prev) prev.remove();
+    }
+    while (stack.children.length >= 2) {
+      stack.firstElementChild.remove();
+    }
     const iconName = kind === 'success' ? 'check' : kind === 'error' ? 'alert' : kind === 'warning' ? 'alert' : 'check';
     const el = document.createElement('div');
     el.className = 'toast ' + kind;
+    if (groupKey) el.dataset.group = groupKey;
     el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
     el.innerHTML = window.rIcon(iconName, 'icon-sm') + '<span>' + esc(msg) + '</span>';
     stack.appendChild(el);
     announce(msg);
     setTimeout(() => {
+      if (!el.isConnected) return;
       el.style.opacity = '0';
       el.style.transform = 'translateY(6px)';
       el.style.transition = 'opacity 180ms ease, transform 180ms ease';

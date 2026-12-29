@@ -539,7 +539,7 @@ html, body {
 
 .brand-wordmark {
   font-size: 32px;
-  font-weight: 850;
+  font-weight: 700;
   letter-spacing: 0.08em;
   line-height: 1;
   color: var(--r-gold);
@@ -784,7 +784,7 @@ html, body {
 
 .sidebar-brand-title {
   font-size: 21px;
-  font-weight: 850;
+  font-weight: 700;
   letter-spacing: 0.08em;
   line-height: 1.05;
   color: var(--r-gold);
@@ -1117,7 +1117,7 @@ html, body {
   margin: 0;
   font-size: var(--r-type-title);
   line-height: 1.15;
-  font-weight: 850;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 
@@ -1442,7 +1442,7 @@ html, body {
 
 .product-price {
   font-size: 19px;
-  font-weight: 850;
+  font-weight: 700;
   color: var(--r-ink);
   letter-spacing: -0.02em;
 }
@@ -1516,7 +1516,7 @@ html, body {
   margin: 0;
   font-size: 22px;
   line-height: 1.15;
-  font-weight: 850;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 
@@ -1647,7 +1647,7 @@ html, body {
   background: var(--r-gold);
   color: var(--r-onGold);
   font-size: 11px;
-  font-weight: 850;
+  font-weight: 700;
   flex-shrink: 0;
 }
 
@@ -1925,7 +1925,7 @@ html, body {
 .cart-total-value {
   font-size: var(--r-type-total);
   line-height: 1.05;
-  font-weight: 900;
+  font-weight: 750;
   letter-spacing: -0.025em;
 }
 
@@ -1981,7 +1981,7 @@ html, body {
 .kpi-value {
   font-size: 26px;
   line-height: 1.1;
-  font-weight: 850;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 
@@ -2147,13 +2147,13 @@ html, body {
 
 .mesa-name {
   font-size: 20px;
-  font-weight: 850;
+  font-weight: 700;
   line-height: 1.15;
 }
 
 .mesa-total {
   font-size: 19px;
-  font-weight: 850;
+  font-weight: 700;
   margin-top: auto;
 }
 
@@ -2383,15 +2383,15 @@ html, body {
 .modal-head h3 {
   margin: 0;
   font-size: 20px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .modal-body {
-  padding: 18px 22px;
+  padding: 15px 20px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .modal-foot {
@@ -2477,21 +2477,82 @@ html, body {
 }
 
 /* =====================================================================
- * ADAPTACIÓN RESPONSIVA (1440+, 1100-1439, <1100)
+ * ADAPTACIÓN RESPONSIVA (1440+, 1280-1439, 900-1279, <900)
  * ===================================================================== */
 @media (max-width: 1439px) {
   .pos-layout {
-    grid-template-columns: 1fr 362px;
+    grid-template-columns: 1fr 358px;
   }
   .product-grid {
-    grid-template-columns: repeat(auto-fill, minmax(192px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   }
   .split-panel {
     grid-template-columns: 1fr 350px;
   }
 }
 
-@media (max-width: 1099px) {
+@media (max-width: 1279px) {
+  .login-view {
+    grid-template-columns: minmax(300px, 39%) 1fr;
+  }
+  .login-brand {
+    padding: 28px 30px;
+  }
+  .login-pitch h1 {
+    font-size: 28px;
+  }
+  .pos-layout {
+    grid-template-columns: 1fr 336px;
+  }
+  .pos-catalog {
+    padding: 14px 14px 10px 16px;
+    gap: 10px;
+  }
+  .product-grid {
+    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+    gap: 10px;
+  }
+  .product-card {
+    grid-template-columns: 64px 1fr;
+    min-height: 122px;
+    padding: 10px;
+    gap: 8px;
+  }
+  .product-thumb {
+    width: 64px;
+    height: 92px;
+  }
+  .product-price {
+    font-size: 17px;
+  }
+  .cart-panel {
+    padding: 12px 14px;
+  }
+  .cart-row {
+    grid-template-columns: 32px 1fr auto;
+    gap: 6px;
+    padding: 6px;
+  }
+  .cart-row-img {
+    width: 32px;
+    height: 40px;
+  }
+  .cart-row-total {
+    min-width: 58px;
+    font-size: 13px;
+  }
+  .split-panel {
+    grid-template-columns: 1fr 326px;
+    padding: 14px 16px 16px;
+    gap: 12px;
+  }
+  .charts-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+}
+
+@media (max-width: 899px) {
   .app-shell,
   .app-shell.sidebar-compact {
     grid-template-columns: 1fr;
@@ -2529,8 +2590,11 @@ html, body {
     justify-content: flex-start;
   }
   .pos-layout {
+    flex: 1;
+    min-height: 0;
+    height: auto;
     grid-template-columns: 1fr;
-    grid-template-rows: 1fr auto;
+    grid-template-rows: minmax(0, 1fr) auto;
   }
   .cart-panel {
     display: none;
@@ -2546,6 +2610,7 @@ html, body {
   }
   .mobile-cart-bar {
     display: flex;
+    flex-shrink: 0;
   }
   .charts-grid,
   .split-panel,

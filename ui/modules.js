@@ -20,6 +20,7 @@
     const res = await api('get_mesas', state.mesasFilter || 'Todas');
     if (!res.ok) return toast(res.error || 'Error cargando mesas', 'error');
     state.mesas = res.mesas || [];
+    if (!state.selectedMesaId && state.mesas.length) { const occ = state.mesas.find((m) => m.estado === 'Ocupada'); state.selectedMesaId = (occ || state.mesas[0]).id; }
     if (state.selectedMesaId) {
       const exists = state.mesas.some((m) => m.id === state.selectedMesaId);
       if (exists) {
@@ -69,9 +70,9 @@
                   const sel = state.selectedMesaId === m.id;
                   const tElapsed = occ ? elapsedText(m.fecha_apertura) : '';
                   return '<button type="button" class="mesa-card' + (occ ? ' occupied' : '') + (sel ? ' selected' : '') + '" data-mid="' + m.id + '">' +
-                    '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;">' +
+                    '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;width:100%;">' +
                       '<span class="badge ' + (occ ? 'badge-warning' : 'badge-success') + '">' + window.rIcon(occ ? 'clock' : 'check', 'icon-sm') + ' ' + esc(m.estado) + '</span>' +
-                      (m.pendientes_comanda > 0 ? '<span class="badge badge-danger">' + m.pendientes_comanda + ' sin comanda</span>' : '') +
+                      (m.pendientes_comanda > 0 ? '<span class="badge badge-danger" title="' + m.pendientes_comanda + ' sin enviar a comanda">' + m.pendientes_comanda + ' pend.</span>' : '') +
                     '</div>' +
                     '<div class="mesa-name">' + esc(m.nombre) + '</div>' +
                     '<div style="font-size:12.5px;color:var(--r-muted);">' + esc(m.tipo) + (tElapsed ? ' · ' + tElapsed : '') + (m.cliente_nombre ? ' · ' + esc(m.cliente_nombre) : '') + '</div>' +

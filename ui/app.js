@@ -69,7 +69,7 @@
     const shell = document.getElementById('app-shell');
     if (!shell) return;
     const w = window.innerWidth;
-    const compact = state.sidebarCompact !== null ? state.sidebarCompact : (w >= 1100 && w < 1440);
+    const compact = state.sidebarCompact !== null ? state.sidebarCompact : (w >= 900 && w < 1280);
     shell.classList.toggle('sidebar-compact', compact);
     const colBtn = document.getElementById('sidebar-collapse-btn');
     if (colBtn) colBtn.innerHTML = window.rIcon(compact ? 'chevronRight' : 'chevronLeft', 'icon-sm');
