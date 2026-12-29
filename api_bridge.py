@@ -772,6 +772,7 @@ class RondaAPI:
             "db_path": database.DB_NAME,
             "negocio_activo_id": database.obtener_negocio_activo_id(),
             "negocios": database.listar_negocios(),
+            "supabase_sync": sync.obtener_estado_sesion_supabase(),
             "users": users,
         }
 
@@ -971,7 +972,71 @@ class RondaAPI:
         if not ok:
             return {"ok": False, "error": msg}
         ok_t, msg_t = sync.probar_conexion_supabase(str(url or "").strip(), str(key or "").strip())
-        return {"ok": bool(ok_t), "mensaje": msg_t}
+        return {"ok": bool(ok_t), "mensaje": msg_t, "error": "" if ok_t else msg_t}
+
+    def creator_supabase_sign_in(self, url, key, email, password):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        url_s = str(url or "").strip()
+        key_s = str(key or "").strip()
+        if url_s and key_s:
+            self.creator_save_supabase(url_s, key_s)
+        cfg = self._cfg()
+        ok_s, msg_s = sync.iniciar_sesion_supabase(
+            url_s or (cfg.get("supabase_url") or ""),
+            key_s or (cfg.get("supabase_key") or ""),
+            email,
+            password,
+        )
+        return {
+            "ok": bool(ok_s),
+            "mensaje": msg_s,
+            "error": "" if ok_s else msg_s,
+            "state": self._creator_state_dict() if ok_s else None,
+        }
+
+    def creator_supabase_sign_out(self):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        sync.cerrar_sesion_supabase()
+        sync.estado_sincronizacion = "Sesión nube requerida"
+        sync.ultimo_error = ""
+        return {"ok": True, "mensaje": "Sesión en Supabase cerrada.", "state": self._creator_state_dict()}
+
+    def creator_supabase_list_negocios(self):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        cfg = self._cfg()
+        ok_l, rows, err = sync.listar_negocios_nube(cfg.get("supabase_url") or "", cfg.get("supabase_key") or "")
+        return {"ok": bool(ok_l), "negocios": rows, "error": err}
+
+    def creator_supabase_create_negocio(self, payload):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        p = payload or {}
+        cfg = self._cfg()
+        ok_c, created, err = sync.crear_negocio_nube(
+            cfg.get("supabase_url") or "",
+            cfg.get("supabase_key") or "",
+            nombre=p.get("nombre") or "",
+            tipo_negocio=p.get("tipo_negocio") or "Estanco / Resto-bar",
+            whatsapp_dueno=p.get("whatsapp_dueno") or "",
+            lic_plan=p.get("lic_plan") or "Anual",
+            lic_vence=p.get("lic_vence") or "",
+        )
+        if not ok_c:
+            return {"ok": False, "error": err}
+        ok_l, rows, _ = sync.listar_negocios_nube(cfg.get("supabase_url") or "", cfg.get("supabase_key") or "")
+        return {
+            "ok": True,
+            "mensaje": f"Negocio '{(created or {}).get('nombre', '')}' creado en Supabase.",
+            "negocio": created,
+            "negocios": rows if ok_l else ([created] if created else []),
+        }
 
     def creator_backup_db(self):
         ok, msg = self._require_creator()

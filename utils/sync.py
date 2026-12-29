@@ -446,3 +446,82 @@ def probar_conexion_supabase(url, key):
         return False, f"Error del servidor (código {e.code}): {e.reason}"
     except Exception as e:
         return False, f"Fallo al conectar: {e}"
+
+
+def _slugify_negocio(nombre):
+    import re
+    import unicodedata
+
+    norm = unicodedata.normalize("NFD", str(nombre or "")).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-z0-9]+", "-", norm.lower()).strip("-")[:40]
+    return slug or f"negocio-{int(time.time())}"
+
+
+def listar_negocios_nube(url_base, key):
+    """Lista los negocios visibles en public.negocios según la sesión RLS actual."""
+    url_base = str(url_base or "").strip().rstrip("/")
+    key = str(key or "").strip()
+    if not url_base or not key:
+        return False, [], "Configura URL y Publishable Key de Supabase."
+
+    access_token, err_auth = _obtener_token_valido(url_base, key)
+    if not access_token:
+        return False, [], err_auth
+
+    try:
+        headers = {
+            "apikey": key,
+            "Authorization": f"Bearer {access_token}",
+            "Accept": "application/json",
+        }
+        q = urllib.parse.urlencode({
+            "select": "id,slug,nombre,tipo_negocio,whatsapp_dueno,lic_estado,lic_plan,lic_vence,activo",
+            "order": "created_at.desc",
+        })
+        _, rows = _http_json(f"{url_base}/rest/v1/negocios?{q}", headers=headers, timeout=10)
+        return True, rows if isinstance(rows, list) else [], ""
+    except urllib.error.HTTPError as e:
+        return False, [], _extraer_error_http(e)
+    except Exception as e:
+        return False, [], str(e)
+
+
+def crear_negocio_nube(url_base, key, nombre, tipo_negocio="Estanco / Resto-bar", whatsapp_dueno="", lic_plan="Anual", lic_vence=""):
+    """Crea un registro de negocio en public.negocios (requiere sesión con rol Creador)."""
+    url_base = str(url_base or "").strip().rstrip("/")
+    key = str(key or "").strip()
+    nombre = str(nombre or "").strip()
+    if not url_base or not key:
+        return False, None, "Configura URL y Publishable Key de Supabase."
+    if not nombre:
+        return False, None, "Ingresa el nombre del negocio."
+
+    access_token, err_auth = _obtener_token_valido(url_base, key)
+    if not access_token:
+        return False, None, err_auth
+
+    payload = {
+        "slug": _slugify_negocio(nombre),
+        "nombre": nombre,
+        "tipo_negocio": str(tipo_negocio or "Estanco / Resto-bar").strip(),
+        "lic_estado": "Activa",
+        "lic_plan": str(lic_plan or "Anual").strip(),
+        "whatsapp_dueno": str(whatsapp_dueno or "").strip() or None,
+        "lic_vence": str(lic_vence or "").strip() or None,
+    }
+    try:
+        headers = {
+            "apikey": key,
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+            "Prefer": "return=representation",
+        }
+        _, data = _http_json(f"{url_base}/rest/v1/negocios", method="POST", headers=headers, payload=payload, timeout=12)
+        created = data[0] if isinstance(data, list) and data else data
+        return True, created, ""
+    except urllib.error.HTTPError as e:
+        if e.code == 403:
+            return False, None, "Permiso denegado: tu cuenta Auth necesita rol Creador en Supabase."
+        return False, None, _extraer_error_http(e)
+    except Exception as e:
+        return False, None, str(e)

@@ -315,8 +315,47 @@
               '<button type="button" class="r-btn r-btn-sm r-primary" id="cn-create">Crear negocio</button>' +
             '</div>' +
           '</div>' +
-          '<div class="negocio-note">Cada negocio usa su propia base aislada en este equipo. Usa <strong>Exportar BD</strong> para llevarlo ya cargado a otro PC; para que sus credenciales funcionen por internet en otros dispositivos se requiere conectar <strong>Supabase</strong>.</div>' +
+          '<div class="negocio-note">Cada negocio usa su propia base aislada en este equipo. Usa <strong>Exportar BD</strong> para llevarlo ya cargado a otro PC o conéctate abajo a <strong>Supabase</strong> para gestionarlo en la nube.</div>' +
         '</div>' +
+        (() => {
+          const sb = st.supabase_sync || {};
+          const sbOk = Boolean(sb.autenticado);
+          return '<div class="r-panel" style="padding:14px;display:flex;flex-direction:column;gap:10px;">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+              '<h4 style="margin:0;">Nube Supabase (multi-dispositivo / RLS)</h4>' +
+              '<span class="badge ' + (sbOk ? 'badge-success' : 'badge-warning') + '">' + esc(sbOk ? (sb.rol || 'Conectado') : 'Sin sesión') + '</span>' +
+            '</div>' +
+            '<div class="form-grid-2">' +
+              '<input id="cr-sb-url" class="r-input" placeholder="https://msfiyykybzxpurdwvlwv.supabase.co" value="' + esc(cfg.supabase_url || '') + '">' +
+              '<input id="cr-sb-key" class="r-input" type="password" placeholder="sb_publishable_..." value="' + esc(cfg.supabase_key || '') + '">' +
+            '</div>' +
+            '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+              '<button type="button" class="r-btn r-btn-sm" id="cr-sb-test">Probar</button>' +
+              '<button type="button" class="r-btn r-btn-sm" id="cr-sb-save">Guardar claves</button>' +
+            '</div>' +
+            (sbOk ? (
+              '<div class="diff-box ok"><span>Sesión: <strong>' + esc(sb.email || '') + '</strong>' + (sb.negocio_id ? ' · Negocio <code>' + esc(String(sb.negocio_id).slice(0, 8)) + '</code>' : '') + '</span>' +
+                '<div style="display:flex;gap:6px;">' +
+                  '<button type="button" class="r-btn r-btn-sm" id="cr-sb-load-neg">Ver negocios nube</button>' +
+                  '<button type="button" class="r-btn r-btn-sm" id="cr-sb-logout">Salir nube</button>' +
+                '</div>' +
+              '</div>' +
+              '<div id="cr-sb-neg-list" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>' +
+              '<div class="form-grid-3">' +
+                '<input id="cr-sb-new-nom" class="r-input" placeholder="Nuevo negocio en Supabase">' +
+                '<select id="cr-sb-new-plan" class="r-select"><option>Prueba</option><option>Mensual</option><option>Trimestral</option><option selected>Anual</option><option>Vitalicia</option></select>' +
+                '<button type="button" class="r-btn r-btn-sm r-primary" id="cr-sb-create-neg">Crear en nube</button>' +
+              '</div>' +
+              '<div class="negocio-note">Las cuentas de correo/clave (<code>auth.users</code>) se crean en <strong>Supabase Dashboard → Authentication → Users</strong> y se asignan al negocio en <code>public.perfiles_usuario</code>.</div>'
+            ) : (
+              '<div class="form-grid-3">' +
+                '<input id="cr-sb-email" type="email" class="r-input" placeholder="Correo Creador Auth" value="' + esc(sb.email || '') + '">' +
+                '<input id="cr-sb-pass" type="password" class="r-input" placeholder="Contraseña Auth">' +
+                '<button type="button" class="r-btn r-btn-sm r-primary" id="cr-sb-login">Conectar nube</button>' +
+              '</div>'
+            )) +
+          '</div>';
+        })() +
         '<div class="r-panel" style="padding:14px;">' +
           '<h4 style="margin:0 0 10px;">Generar código de activación</h4>' +
           '<div class="form-grid-3">' +
@@ -429,6 +468,67 @@
             if (r.ok && r.state) showCreatorModal(r.state);
           };
         });
+        const renderCloudNegocios = (rows) => {
+          const listEl = document.getElementById('cr-sb-neg-list');
+          if (!listEl) return;
+          if (!rows || !rows.length) {
+            listEl.innerHTML = '<span style="color:var(--r-muted);">Aún no hay negocios en Supabase.</span>';
+            return;
+          }
+          listEl.innerHTML = rows.map((n) =>
+            '<div class="negocio-row"><div class="negocio-meta"><strong>' + esc(n.nombre) + '</strong><span><code>' + esc(String(n.id || '').slice(0, 8)) + '</code> · ' + esc(n.slug || '') + ' · ' + esc(n.lic_estado || '') + ' ' + esc(n.lic_plan || '') + '</span></div></div>'
+          ).join('');
+        };
+        const crSbTest = document.getElementById('cr-sb-test');
+        if (crSbTest) crSbTest.onclick = async () => {
+          const r = await api('creator_test_supabase', document.getElementById('cr-sb-url').value.trim(), document.getElementById('cr-sb-key').value.trim());
+          toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+        };
+        const crSbSave = document.getElementById('cr-sb-save');
+        if (crSbSave) crSbSave.onclick = async () => {
+          const r = await api('creator_save_supabase', document.getElementById('cr-sb-url').value.trim(), document.getElementById('cr-sb-key').value.trim());
+          toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+        };
+        const crSbLogin = document.getElementById('cr-sb-login');
+        if (crSbLogin) crSbLogin.onclick = async () => {
+          crSbLogin.disabled = true;
+          const r = await api(
+            'creator_supabase_sign_in',
+            document.getElementById('cr-sb-url').value.trim(),
+            document.getElementById('cr-sb-key').value.trim(),
+            document.getElementById('cr-sb-email').value.trim(),
+            document.getElementById('cr-sb-pass').value,
+          );
+          crSbLogin.disabled = false;
+          toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+          if (r.ok && r.state) showCreatorModal(r.state);
+        };
+        const crSbLogout = document.getElementById('cr-sb-logout');
+        if (crSbLogout) crSbLogout.onclick = async () => {
+          const r = await api('creator_supabase_sign_out');
+          toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+          if (r.ok && r.state) showCreatorModal(r.state);
+        };
+        const crSbLoadNeg = document.getElementById('cr-sb-load-neg');
+        if (crSbLoadNeg) crSbLoadNeg.onclick = async () => {
+          const r = await api('creator_supabase_list_negocios');
+          if (!r.ok) { toast(r.error || 'Error', 'error'); return; }
+          renderCloudNegocios(r.negocios);
+        };
+        const crSbCreateNeg = document.getElementById('cr-sb-create-neg');
+        if (crSbCreateNeg) crSbCreateNeg.onclick = async () => {
+          crSbCreateNeg.disabled = true;
+          const r = await api('creator_supabase_create_negocio', {
+            nombre: document.getElementById('cr-sb-new-nom').value.trim(),
+            lic_plan: document.getElementById('cr-sb-new-plan').value,
+          });
+          crSbCreateNeg.disabled = false;
+          toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+          if (r.ok) {
+            document.getElementById('cr-sb-new-nom').value = '';
+            renderCloudNegocios(r.negocios);
+          }
+        };
         document.getElementById('cr-gen-btn').onclick = async () => {
           const r = await api('creator_generate_code', document.getElementById('cr-plan').value, document.getElementById('cr-vence').value.trim(), cfg.nombre_empresa || '');
           if (r.ok) {
