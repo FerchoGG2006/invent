@@ -1,10 +1,10 @@
 {
-  "ui_version": "2.3.1",
+  "ui_version": "2.3.2",
   "min_exe_version": "2.1.0",
   "files": {
     "ui/app.js": {
-      "sha256": "ff0746523474f3c070d44a5501441f7abac00d0586bbbc298c72e50bf7964c38",
-      "size": 24275
+      "sha256": "5fa8e835b32e15ea923988fbf32db892e02aba6a2c7d612954a04cc4dc0e5c20",
+      "size": 23912
     },
     "ui/core.js": {
       "sha256": "89eef661edacf14add6d665a81afa7474113e6afb8dd3da401d54d2805b67104",

@@ -1,10 +1,10 @@
 {
-  "py_version": "2.3.1",
-  "min_exe_version": "2.3.0",
+  "py_version": "2.3.2",
+  "min_exe_version": "2.2.0",
   "files": {
     "api_bridge.py": {
-      "sha256": "feb393b8890ae6b85af5aad11762ed5340af0ae28b15be66fb03e95cdee6d5a1",
-      "size": 90721
+      "sha256": "7bd5519a00b43f719962a36ea8a332bcc26e1ce85149a41851a65fbb658fc6cd",
+      "size": 99848
     },
     "database.py": {
       "sha256": "c7ee9c1598a6667d45908f027194fb6ac74a1e53e60710c9c77fca98470ddb57",

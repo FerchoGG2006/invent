@@ -271,6 +271,7 @@
     setTimeout(pollNetwork, 1200);
     setInterval(pollNetwork, 45000);
     setTimeout(() => checkForUpdates(true), 2200);
+    setInterval(() => checkForUpdates(true), 30 * 60 * 1000);
   }
 
   let _updPollTimer = null;
@@ -280,32 +281,26 @@
     return b > 0 ? (b / (1024 * 1024)).toFixed(1) + ' MB' : '';
   }
 
-  function _directExeUrl(upd) {
-    if (upd && upd.download_url && String(upd.download_url).endsWith('.exe')) return upd.download_url;
-    const ver = String((upd && upd.remote_version) || '').replace(/^[vV]/, '');
-    return ver ? ('https://github.com/FerchoGG2006/invent/releases/download/v' + ver + '/Ronda_Setup_' + ver + '.exe') : ((upd && upd.url) || '');
-  }
-
   function _buildUpdateStatusText(upd, prog) {
-    if (state.updateFallbackNote) return { title: 'Descarga directa iniciada (v' + upd.remote_version + ')', sub: state.updateFallbackNote, btnLabel: 'Descargar de nuevo', disabled: false, pct: 0, showBar: false };
+    if (state.updateFallbackNote) return { title: 'Actualización lista para activar (v' + upd.remote_version + ')', sub: state.updateFallbackNote, btnLabel: 'Reintentar', disabled: false, pct: 0, showBar: false };
     if (!prog || prog.status === 'idle') {
-      return { title: 'Nueva versión disponible: Ronda v' + upd.remote_version, sub: 'Se descarga e instala aquí mismo, sin abrir el navegador.', btnLabel: 'Descargar', disabled: false, pct: 0, showBar: false };
+      return { title: 'Nueva versión disponible: Ronda v' + upd.remote_version, sub: 'Se descarga, instala y reinicia Ronda aquí mismo (sin abrir el navegador).', btnLabel: 'Actualizar', disabled: false, pct: 0, showBar: false };
     }
     if (prog.status === 'downloading') {
       const pct = Number(prog.percent || 0);
       const sizeTxt = prog.total_bytes > 0 ? (_fmtMb(prog.downloaded_bytes) + ' / ' + _fmtMb(prog.total_bytes)) : _fmtMb(prog.downloaded_bytes);
-      return { title: 'Descargando Ronda v' + (prog.version || upd.remote_version) + '… ' + pct + '%', sub: sizeTxt || 'Conectando con la descarga oficial…', btnLabel: pct + '%', disabled: true, pct, showBar: true };
+      return { title: 'Descargando Ronda v' + (prog.version || upd.remote_version) + '… ' + pct + '%', sub: sizeTxt || 'Descargando paquete oficial…', btnLabel: pct + '%', disabled: true, pct, showBar: true };
     }
     if (prog.status === 'verifying') {
-      return { title: 'Verificando Ronda v' + (prog.version || upd.remote_version) + '…', sub: 'Comprobando integridad SHA-256 antes de instalar.', btnLabel: 'Verificando…', disabled: true, pct: 99, showBar: true };
+      return { title: 'Verificando Ronda v' + (prog.version || upd.remote_version) + '…', sub: 'Comprobando integridad SHA-256 antes de reiniciar.', btnLabel: 'Verificando…', disabled: true, pct: 99, showBar: true };
     }
     if (prog.status === 'ready') {
-      return { title: 'Ronda v' + (prog.version || upd.remote_version) + ' lista para instalar', sub: 'Se actualizará automáticamente y volverá a abrir.', btnLabel: 'Instalar ahora', disabled: false, pct: 100, showBar: true };
+      return { title: 'Ronda v' + (prog.version || upd.remote_version) + ' lista para instalar', sub: 'Se cerrará y volverá a abrir automáticamente en tu escritorio.', btnLabel: 'Reiniciar e instalar', disabled: false, pct: 100, showBar: true };
     }
     if (prog.status === 'installing') {
-      return { title: 'Instalando Ronda v' + (prog.version || upd.remote_version) + '…', sub: 'Ronda se cerrará y volverá a abrir sola en unos segundos.', btnLabel: 'Instalando…', disabled: true, pct: 100, showBar: true };
+      return { title: 'Actualizando Ronda v' + (prog.version || upd.remote_version) + '…', sub: 'Ronda se cerrará y volverá a abrir sola en unos segundos.', btnLabel: 'Reiniciando…', disabled: true, pct: 100, showBar: true };
     }
-    return { title: 'Error al descargar v' + upd.remote_version, sub: prog.error || 'Intenta nuevamente.', btnLabel: 'Reintentar', disabled: false, pct: 0, showBar: false };
+    return { title: 'Error al actualizar a v' + upd.remote_version, sub: prog.error || 'Intenta nuevamente.', btnLabel: 'Reintentar', disabled: false, pct: 0, showBar: false };
   }
 
   function refreshUpdateCard() {
@@ -322,7 +317,7 @@
           '<div class="update-card-meta" style="margin-top:4px;">' + esc(info.sub) + '</div></div>' +
           '<div style="display:flex;gap:8px;">' +
             '<button type="button" class="r-btn r-btn-sm" id="cf-check-upd">Revisar</button>' +
-            '<button type="button" class="r-btn r-btn-sm r-primary" id="cf-dl-upd"' + (info.disabled ? ' disabled' : '') + '>' + esc(info.btnLabel === 'Descargar' ? 'Descargar e instalar' : info.btnLabel) + '</button>' +
+            '<button type="button" class="r-btn r-btn-sm r-primary" id="cf-dl-upd"' + (info.disabled ? ' disabled' : '') + '>' + esc(info.btnLabel === 'Actualizar' ? 'Actualizar ahora' : info.btnLabel) + '</button>' +
           '</div>' +
         '</div>' +
         (info.showBar ? '<div class="update-progress-track"><div class="update-progress-fill" style="width:' + info.pct + '%;"></div></div>' : '');
@@ -330,7 +325,7 @@
       card.innerHTML =
         '<div class="update-card-top">' +
           '<div><strong>Ronda v' + esc(curVer) + '</strong> <span class="badge badge-success" style="margin-left:6px;">Actualizada</span>' +
-          '<div class="update-card-meta" style="margin-top:4px;">Los cambios de interfaz y lógica Python se aplican solos al abrir Ronda.</div></div>' +
+          '<div class="update-card-meta" style="margin-top:4px;">Las mejoras se descargan aquí mismo y se aplican automáticamente.</div></div>' +
           '<button type="button" class="r-btn r-btn-sm" id="cf-check-upd">Buscar actualizaciones</button>' +
         '</div>';
     }
@@ -396,22 +391,18 @@
     state.updateDismissed = false;
     state.updateFallbackNote = '';
 
-    // Si ya está lista en memoria/disco, instalar directo
+    // Si ya está lista en memoria/disco, instalar y reiniciar directo
     if (state.updateProgress && state.updateProgress.status === 'ready') {
       await _installReadyUpdate();
       return;
     }
 
-    // Verificar si el .exe actual soporta descarga interna (v2.3.1+)
+    // Nunca abrir el navegador: usar exclusivamente el motor interno de Ronda
     const hasNative = Boolean(window.pywebview && window.pywebview.api && typeof window.pywebview.api.start_update_download === 'function');
     if (!hasNative) {
-      const directUrl = _directExeUrl(upd);
-      if (directUrl) {
-        api('open_external', directUrl);
-        state.updateFallbackNote = 'Ábrelo una vez para activar descargas automáticas dentro de Ronda.';
-        renderUpdateBanner();
-        refreshUpdateCard();
-      }
+      state.updateFallbackNote = 'Cierra y abre Ronda una vez para activar la actualización automática aquí mismo.';
+      renderUpdateBanner();
+      refreshUpdateCard();
       return;
     }
 

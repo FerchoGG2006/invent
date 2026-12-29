@@ -4,16 +4,21 @@ Puente Python <-> Edge WebView2 (pywebview) para Ronda v2.0.0.
 - RondaAPI: expone toda la lógica de negocio existente (database.py y utils/*) con control de roles en Python,
   protección anti doble cobro y validación estricta del Panel del Creador.
 """
+import ctypes
 import datetime
+import hashlib
 import http.server
+import json
 import mimetypes
 import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import threading
 import urllib.parse
+import urllib.request
 import webbrowser
 
 import database
@@ -265,6 +270,210 @@ class LocalAssetServer:
             pass
 
 
+_UPD_ALLOWED_PREFIX = "https://github.com/FerchoGG2006/invent/releases/download/"
+_UPD_API_TAG_URL = "https://api.github.com/repos/FerchoGG2006/invent/releases/tags/v{ver}"
+_UPD_MIN_BYTES = 1 * 1024 * 1024
+_UPD_MAX_BYTES = 120 * 1024 * 1024
+_UPD_LOCK = threading.Lock()
+_UPD_PROGRESS = {
+    "status": "idle",  # idle | downloading | verifying | ready | installing | error
+    "percent": 0,
+    "downloaded_bytes": 0,
+    "total_bytes": 0,
+    "version": "",
+    "file_path": "",
+    "error": "",
+}
+
+
+def _inapp_update_dir():
+    return os.path.join(_obtener_dir_datos(), "update")
+
+
+def _inapp_cleanup_update_dir():
+    with _UPD_LOCK:
+        if _UPD_PROGRESS["status"] in ("downloading", "verifying", "installing"):
+            return
+    udir = _inapp_update_dir()
+    if os.path.isdir(udir):
+        shutil.rmtree(udir, ignore_errors=True)
+
+
+def _inapp_set_progress(**kwargs):
+    with _UPD_LOCK:
+        _UPD_PROGRESS.update(kwargs)
+
+
+def _inapp_get_update_progress():
+    with _UPD_LOCK:
+        return dict(_UPD_PROGRESS)
+
+
+def _inapp_fetch_asset_meta(remote_version):
+    ver = str(remote_version or "").strip().lstrip("vV")
+    try:
+        req = urllib.request.Request(
+            _UPD_API_TAG_URL.format(ver=ver),
+            headers={"User-Agent": f"RondaDesktop/{updater.APP_VERSION}", "Accept": "application/vnd.github+json"},
+        )
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            rel = json.loads(resp.read().decode("utf-8"))
+        for asset in (rel.get("assets") or []):
+            name = str(asset.get("name") or "")
+            if name.startswith("Ronda_Setup_") and name.lower().endswith(".exe"):
+                dl = str(asset.get("browser_download_url") or "")
+                digest = str(asset.get("digest") or "")
+                sha = digest.split(":", 1)[1].strip().lower() if digest.lower().startswith("sha256:") else ""
+                size = int(asset.get("size") or 0)
+                if dl.startswith(_UPD_ALLOWED_PREFIX) and dl.lower().endswith(".exe"):
+                    return dl, size, sha
+    except Exception:
+        pass
+    return "", 0, ""
+
+
+def _inapp_download_worker(info, update_dir=None, min_bytes=_UPD_MIN_BYTES, allowed_prefix=_UPD_ALLOWED_PREFIX):
+    udir = update_dir or _inapp_update_dir()
+    remote_ver = str(info.get("remote_version") or "").strip().lstrip("vV")
+    dl_url = str(info.get("download_url") or "").strip()
+    if not dl_url and remote_ver and allowed_prefix == _UPD_ALLOWED_PREFIX:
+        dl_url = f"{_UPD_ALLOWED_PREFIX}v{remote_ver}/Ronda_Setup_{remote_ver}.exe"
+    expected_sha = str(info.get("sha256") or "").strip().lower()
+    expected_size = 0
+
+    try:
+        if allowed_prefix == _UPD_ALLOWED_PREFIX:
+            api_dl, api_size, api_sha = _inapp_fetch_asset_meta(remote_ver)
+            if api_dl:
+                dl_url = api_dl
+            if api_size > 0:
+                expected_size = api_size
+            if api_sha and not expected_sha:
+                expected_sha = api_sha
+
+        if not (dl_url.startswith(allowed_prefix) and dl_url.lower().endswith(".exe")):
+            _inapp_set_progress(status="error", error="URL de descarga oficial no válida.")
+            return
+
+        os.makedirs(udir, exist_ok=True)
+        final_path = os.path.join(udir, "Ronda_Setup_latest.exe")
+        tmp_path = final_path + ".tmp"
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+        req = urllib.request.Request(dl_url, headers={"User-Agent": f"RondaDesktop/{updater.APP_VERSION}"})
+        hasher = hashlib.sha256()
+        downloaded = 0
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            total = int(resp.headers.get("Content-Length") or 0) or expected_size
+            _inapp_set_progress(status="downloading", percent=0, downloaded_bytes=0, total_bytes=total, version=remote_ver, error="")
+            with open(tmp_path, "wb") as out:
+                while True:
+                    chunk = resp.read(64 * 1024)
+                    if not chunk:
+                        break
+                    downloaded += len(chunk)
+                    if downloaded > _UPD_MAX_BYTES:
+                        raise ValueError("El instalador supera el tamaño máximo permitido.")
+                    out.write(chunk)
+                    hasher.update(chunk)
+                    pct = min(99, int(downloaded * 100 / total)) if total > 0 else 0
+                    _inapp_set_progress(percent=pct, downloaded_bytes=downloaded, total_bytes=total)
+
+        _inapp_set_progress(status="verifying", percent=99, downloaded_bytes=downloaded)
+        if downloaded < min_bytes:
+            raise ValueError("La descarga quedó incompleta.")
+        with open(tmp_path, "rb") as chk:
+            if chk.read(2) != b"MZ":
+                raise ValueError("El archivo descargado no es un instalador de Windows válido.")
+        if expected_sha and hasher.hexdigest().lower() != expected_sha:
+            raise ValueError("La verificación de integridad (SHA-256) no coincidió.")
+
+        os.replace(tmp_path, final_path)
+        _inapp_set_progress(status="ready", percent=100, downloaded_bytes=downloaded, total_bytes=downloaded, file_path=final_path, error="")
+    except Exception as exc:
+        try:
+            tmp_p = os.path.join(udir, "Ronda_Setup_latest.exe.tmp")
+            if os.path.exists(tmp_p):
+                os.remove(tmp_p)
+        except OSError:
+            pass
+        _inapp_set_progress(status="error", error=f"No se pudo completar la descarga: {exc}")
+
+
+def _inapp_start_update_download(info=None, update_dir=None, min_bytes=_UPD_MIN_BYTES, allowed_prefix=_UPD_ALLOWED_PREFIX):
+    with _UPD_LOCK:
+        if _UPD_PROGRESS["status"] in ("downloading", "verifying"):
+            return {"ok": True, "progress": dict(_UPD_PROGRESS), "ya_en_curso": True}
+        if _UPD_PROGRESS["status"] == "ready" and os.path.isfile(_UPD_PROGRESS.get("file_path") or ""):
+            if info is None or _UPD_PROGRESS.get("version") == str(info.get("remote_version") or "").lstrip("vV"):
+                return {"ok": True, "progress": dict(_UPD_PROGRESS), "ya_lista": True}
+
+    upd = info if isinstance(info, dict) else updater.consultar_actualizacion()
+    if not upd.get("ok") and not info:
+        return {"ok": False, "error": "No hay conexión para comprobar la actualización."}
+    if not upd.get("update_available") and not info:
+        return {"ok": False, "error": f"Ya tienes la versión más reciente (v{updater.APP_VERSION})."}
+
+    _inapp_set_progress(
+        status="downloading",
+        percent=0,
+        downloaded_bytes=0,
+        total_bytes=0,
+        version=str(upd.get("remote_version") or "").lstrip("vV"),
+        file_path="",
+        error="",
+    )
+    threading.Thread(
+        target=_inapp_download_worker,
+        args=(upd, update_dir, min_bytes, allowed_prefix),
+        daemon=True,
+    ).start()
+    return {"ok": True, "progress": _inapp_get_update_progress()}
+
+
+def _inapp_install_update(close_window_cb=None):
+    with _UPD_LOCK:
+        if _UPD_PROGRESS["status"] != "ready":
+            return {"ok": False, "error": "La actualización aún no está lista para instalar."}
+        exe_path = str(_UPD_PROGRESS.get("file_path") or "")
+    if not exe_path or not os.path.isfile(exe_path):
+        _inapp_set_progress(status="error", error="No se encontró el instalador descargado.")
+        return {"ok": False, "error": "No se encontró el instalador descargado."}
+    try:
+        with open(exe_path, "rb") as chk:
+            if chk.read(2) != b"MZ":
+                raise ValueError("Instalador inválido.")
+    except Exception as exc:
+        _inapp_set_progress(status="error", error=str(exc))
+        return {"ok": False, "error": f"Archivo de instalación inválido: {exc}"}
+
+    if not sys.platform.startswith("win"):
+        return {"ok": False, "error": "La instalación automática solo aplica en Windows."}
+
+    args_str = "/SILENT /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /SUPPRESSMSGBOXES /NORESTART"
+    try:
+        _inapp_set_progress(status="installing", percent=100)
+        try:
+            subprocess.Popen(
+                [exe_path, "/SILENT", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS", "/SUPPRESSMSGBOXES", "/NORESTART"],
+                close_fds=True,
+            )
+        except Exception:
+            rc = ctypes.windll.shell32.ShellExecuteW(None, "open", exe_path, args_str, None, 1)
+            if rc <= 32:
+                raise RuntimeError(f"ShellExecuteW rc={rc}")
+        if callable(close_window_cb):
+            threading.Timer(0.45, close_window_cb).start()
+        return {"ok": True, "mensaje": "Actualizando y reiniciando Ronda automáticamente…"}
+    except Exception as exc:
+        _inapp_set_progress(status="error", error=f"No se pudo iniciar la instalación: {exc}")
+        return {"ok": False, "error": f"No se pudo iniciar la instalación: {exc}"}
+
+
 class RondaAPI:
     """API JS expuesta a pywebview (window.pywebview.api.<metodo>)."""
 
@@ -274,6 +483,10 @@ class RondaAPI:
         self._creator_unlocked = False
         self._checkout_lock = threading.Lock()
         self._online = True
+        try:
+            _inapp_cleanup_update_dir()
+        except Exception:
+            pass
 
     def attach_window(self, window):
         self._window_ref = window
@@ -394,13 +607,13 @@ class RondaAPI:
             pass
 
     def start_update_download(self):
-        return updater.iniciar_descarga_actualizacion()
+        return _inapp_start_update_download()
 
     def get_update_progress(self):
-        return {"ok": True, **updater.obtener_progreso_actualizacion()}
+        return {"ok": True, **_inapp_get_update_progress()}
 
     def install_update(self):
-        return updater.ejecutar_instalador_actualizacion(close_window_cb=self._close_window_safe)
+        return _inapp_install_update(close_window_cb=self._close_window_safe)
 
     def get_sync_status(self):
         return {
