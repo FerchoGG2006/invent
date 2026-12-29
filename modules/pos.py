@@ -81,6 +81,7 @@ class PosTab:
         self._cat_layout_sig = None
         self._cart_row_pool = []
         self._cart_empty_box = None
+        self._cart_empty_visible = False
         self._busca_after_id = None
 
         self.construir_tab()
@@ -1295,6 +1296,7 @@ class PosTab:
             "visible": False,
             "grid_pos": None,
             "sig": None,
+            "style_sig": None,
             "img_key": None,
         }
 
@@ -1356,17 +1358,27 @@ class PosTab:
             bd_w = 1
 
         bg_hex = T.resolve(card_bg)
-        slot["card"].configure(fg_color=card_bg, border_color=card_bd, border_width=bd_w)
-        slot["img_wrap"].configure(bg=bg_hex)
-        slot["info"].configure(bg=bg_hex)
-        slot["row_bottom"].configure(bg=bg_hex)
+        style_sig = (sin_stock, recien_agregado, oscuro)
+        style_changed = (slot["style_sig"] != style_sig)
+        if style_changed:
+            slot["style_sig"] = style_sig
+            slot["card"].configure(fg_color=card_bg, border_color=card_bd, border_width=bd_w)
+            slot["img_wrap"].configure(bg=bg_hex)
+            slot["info"].configure(bg=bg_hex)
+            slot["row_bottom"].configure(bg=bg_hex)
+            slot["btn_plus"].configure(
+                fg_color=T.PRIMARY_BG if recien_agregado else T.NEUTRAL_BG,
+                hover_color=T.PRIMARY_HOVER if recien_agregado else T.PRIMARY_BG,
+                text_color=T.PRIMARY_TEXT if recien_agregado else T.TEXT_PRIMARY,
+                state="disabled" if sin_stock else "normal",
+            )
 
         img_key = (img_ruta, nom, cat, es_combo)
         if slot["img_key"] != img_key:
             prod_img = cargar_imagen_producto_ctk(img_ruta, nom, cat, es_combo, tamano=(54, 96))
             slot["lbl_img"].configure(text="" if prod_img else "•", image=prod_img, fg_color=card_bg)
             slot["img_key"] = img_key
-        else:
+        elif style_changed:
             slot["lbl_img"].configure(fg_color=card_bg)
 
         txt_col = T.resolve(T.DANGER_TEXT if sin_stock else T.TEXT_PRIMARY)
@@ -1385,13 +1397,6 @@ class PosTab:
 
         slot["lbl_stock"].configure(text=stock_txt, bg=bg_hex, fg=stock_col)
         slot["lbl_precio"].configure(text=T.fmt_cop(precio), bg=bg_hex, fg=txt_col)
-
-        slot["btn_plus"].configure(
-            fg_color=T.PRIMARY_BG if recien_agregado else T.NEUTRAL_BG,
-            hover_color=T.PRIMARY_HOVER if recien_agregado else T.PRIMARY_BG,
-            text_color=T.PRIMARY_TEXT if recien_agregado else T.TEXT_PRIMARY,
-            state="disabled" if sin_stock else "normal",
-        )
 
         slot["tip_nom"].text = f"{nom}\nRef: {cod or '---'} · ID #{pid} · Mín: {stock_min}"
         slot["tip_plus"].text = f"Agregar 1 × {nom}"
@@ -1639,11 +1644,13 @@ class PosTab:
             else:
                 self._cart_empty_box.configure(bg=surf_hex)
                 self._cart_empty_lbl.configure(bg=surf_hex, fg=T.resolve(T.TEXT_MUTED))
-            if not self._cart_empty_box.winfo_ismapped():
+            if not self._cart_empty_visible:
                 self._cart_empty_box.pack(expand=True, fill=tk.BOTH)
+                self._cart_empty_visible = True
         else:
-            if self._cart_empty_box is not None and self._cart_empty_box.winfo_ismapped():
+            if self._cart_empty_box is not None and self._cart_empty_visible:
                 self._cart_empty_box.pack_forget()
+                self._cart_empty_visible = False
 
             n_items = len(self.app.carrito)
             while len(self._cart_row_pool) < n_items:

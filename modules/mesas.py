@@ -293,6 +293,7 @@ class MesasTab:
             "visible": False,
             "grid_pos": None,
             "sig": None,
+            "style_sig": None,
         }
 
         def _click(_e=None, s=slot):
@@ -334,7 +335,10 @@ class MesasTab:
         border_w = 2 if seleccionada else 1
         bg_hex = T.resolve(bg_card)
 
-        slot["card"].configure(fg_color=bg_card, border_color=border_col, border_width=border_w)
+        style_sig = (m["estado"] == "Ocupada", seleccionada, oscuro)
+        if slot["style_sig"] != style_sig:
+            slot["card"].configure(fg_color=bg_card, border_color=border_col, border_width=border_w)
+            slot["style_sig"] = style_sig
         prefijo = "Domicilio · " if m["tipo"] == "Domicilio" else ""
         slot["l1"].configure(text=f"{prefijo}{m['nombre']}", bg=bg_hex, fg=T.resolve(T.TEXT_PRIMARY))
 
