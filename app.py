@@ -351,9 +351,7 @@ class InventarioApp:
         self.actualizar_estilos_treeview()
         self._sincronizar_switch_tema()
 
-        # Actualizar vistas sensibles al tema (gráficos Matplotlib, chips POS y etiquetas) sin reiniciar el pedido activo
-        if hasattr(self, "pos_controller"):
-            self.pos_controller.actualizar_categorias_rapidas()
+        # Actualizar vistas sensibles al tema (gráficos Matplotlib y estado de caja) sin reiniciar el pedido activo
         if hasattr(self, "reportes_controller") and self.notebook.get().strip() == "📈 Analíticas":
             self.reportes_controller.analitica_actualizar_datos()
         if hasattr(self, "caja_controller"):
@@ -706,7 +704,7 @@ class InventarioApp:
 
     def actualizar_estilos_treeview(self):
         aplicar_estilos_treeview_global()
-        for attr in ("inventario_controller", "mesas_controller", "caja_controller", "creditos_controller", "reportes_controller"):
+        for attr in ("pos_controller", "inventario_controller", "mesas_controller", "caja_controller", "creditos_controller", "reportes_controller"):
             ctrl = getattr(self, attr, None)
             if not ctrl:
                 continue
@@ -778,6 +776,7 @@ class InventarioApp:
         if hasattr(self, 'inventario_controller'):
             self.inventario_controller.cargar_datos(self.inventario_controller.entry_buscar.get())
         if hasattr(self, 'pos_controller'):
+            self.pos_controller.invalidar_cache_catalogo()
             self.pos_controller.actualizar_categorias_rapidas()
             self.pos_controller.pos_actualizar_lista_productos(self.pos_controller.entry_busca_pos.get())
 
@@ -795,10 +794,10 @@ class InventarioApp:
         if tab_activa == "📦 Inventario":
             self.inventario_controller.cargar_datos(self.inventario_controller.entry_buscar.get())
         elif tab_activa == "🛒 Venta Rápida":
-            self.pos_controller.actualizar_categorias_rapidas()
-            self.pos_controller.pos_actualizar_lista_productos(self.pos_controller.entry_busca_pos.get())
+            if getattr(self.pos_controller, "_cache_dirty", True):
+                self.pos_controller.actualizar_categorias_rapidas()
+                self.pos_controller.pos_actualizar_lista_productos(self.pos_controller.entry_busca_pos.get())
             self.pos_controller.pos_actualizar_tabla_carrito()
-            self.verificar_conexion_async()
         elif tab_activa == "🍻 Mesas y Barra":
             self.mesas_controller.refrescar_todo()
         elif tab_activa == "📓 Créditos":
@@ -1128,6 +1127,7 @@ def _ejecutar_smoke_test(capture_dir=None):
         database.agregar_item_mesa(mesas[0]["id"], club[0], club[1], club[2], 6500.0, 4, "Bien frías")
 
         # 5. Prueba exacta de aceptación 00-AGENTE.md: 2 x $6.500 + $3.500 + $9.000 = $25.500
+        app.pos_controller.invalidar_cache_catalogo()
         app.notebook.set(" 🛒 Venta Rápida ")
         app.on_tab_changed()
         pos = app.pos_controller
@@ -1189,6 +1189,19 @@ def _ejecutar_smoke_test(capture_dir=None):
             pos._seleccionar_metodo_pago(mp)
         pos.alternar_vista()
         pos.alternar_vista()
+
+        # Benchmark real de navegación entre categorías (pool reutilizable, cero destroy)
+        import time as _time
+        pos._seleccionar_categoria("Todas")
+        root.update_idletasks()
+        pool_n = len(pos._card_pool)
+        t_bench = _time.perf_counter()
+        for cat_b in ("Cervezas", "Todas", "Populares", "Cervezas", "Populares"):
+            pos._seleccionar_categoria(cat_b)
+            root.update_idletasks()
+        dt_cat_ms = ((_time.perf_counter() - t_bench) / 5.0) * 1000.0
+        assert len(pos._card_pool) == pool_n, "El pool no debe recrear tarjetas al navegar categorías"
+        print(f"BENCH_CAT_SWITCH_AVG_MS={dt_cat_ms:.1f} (pool={pool_n})")
 
         # Prueba de estrés: 50 líneas distintas en el carrito sin fallo + captura con scroll activo
         app.carrito = [

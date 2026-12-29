@@ -27,6 +27,12 @@ class MesasTab:
         self.mesa_seleccionada_id = None
         self.mesa_actual = None
         self.items_mesa_actual = []
+        self._mesa_card_pool = []
+        self._mesa_slot_by_id = {}
+        self._lbl_empty_mesas = None
+        self._quick_btn_pool = []
+        self._lbl_empty_quick = None
+        self._busca_mesa_after_id = None
         self.construir_tab()
         self.refrescar_todo()
 
@@ -125,7 +131,7 @@ class MesasTab:
             text_color=T.TEXT_PRIMARY, font=T.font(10)
         )
         self.entry_busca_mesa.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
-        self.entry_busca_mesa.bind("<KeyRelease>", lambda e: self.actualizar_botones_rapidos_mesa(self.entry_busca_mesa.get()))
+        self.entry_busca_mesa.bind("<KeyRelease>", self._on_busca_mesa_keyrelease)
         self.entry_busca_mesa.bind("<Return>", self.agregar_por_enter_mesa)
 
         self.entry_cant_mesa = ctk.CTkEntry(
@@ -197,6 +203,31 @@ class MesasTab:
 
         self.cambiar_filtro("Todas")
 
+    def _on_busca_mesa_keyrelease(self, _event=None):
+        if self._busca_mesa_after_id is not None:
+            try:
+                self.app.root.after_cancel(self._busca_mesa_after_id)
+            except Exception:
+                pass
+        self._busca_mesa_after_id = self.app.root.after(
+            85, lambda: self._ejecutar_busca_mesa_debounced()
+        )
+
+    def _ejecutar_busca_mesa_debounced(self):
+        self._busca_mesa_after_id = None
+        self.actualizar_botones_rapidos_mesa(self.entry_busca_mesa.get())
+
+    def refrescar_tema(self):
+        """Actualiza colores de labels nativos dentro de tarjetas de mesas al cambiar Día/Noche."""
+        for slot in self._mesa_card_pool:
+            slot["sig"] = None
+            if slot.get("visible") and slot.get("mesa_data") is not None:
+                self._pintar_slot_mesa(slot, slot["mesa_data"], slot["grid_pos"][0], slot["grid_pos"][1])
+
+    def _notificar_cambio_stock_pos(self):
+        if hasattr(self.app, "pos_controller") and hasattr(self.app.pos_controller, "invalidar_cache_catalogo"):
+            self.app.pos_controller.invalidar_cache_catalogo()
+
     def cambiar_filtro(self, tipo):
         self.filtro_tipo = tipo
         for k, b in self.btns_filtro.items():
@@ -210,7 +241,7 @@ class MesasTab:
         self.cargar_tarjetas_mesas()
         self.actualizar_botones_rapidos_mesa(self.entry_busca_mesa.get() if hasattr(self, "entry_busca_mesa") else "")
         if self.mesa_seleccionada_id:
-            self.seleccionar_mesa(self.mesa_seleccionada_id)
+            self.seleccionar_mesa(self.mesa_seleccionada_id, refrescar_tarjetas=False)
 
     def _tiempo_transcurrido(self, fecha_str):
         if not fecha_str:
@@ -224,65 +255,168 @@ class MesasTab:
         except Exception:
             return ""
 
-    def cargar_tarjetas_mesas(self):
-        for w in self.frame_cards.winfo_children():
-            w.destroy()
+    def _crear_slot_mesa(self):
+        """Crea una tarjeta de mesa reutilizable (1 CTkFrame + 3 tk.Label ligeros)."""
+        bg_hex = T.resolve(T.SURFACE_BG)
+        card = ctk.CTkFrame(
+            self.frame_cards, fg_color=T.SURFACE_BG,
+            border_color=T.BORDER_SUBTLE, border_width=1, corner_radius=12
+        )
+        l1 = tk.Label(
+            card, text="", font=T.ctk_font(14, "bold"),
+            bg=bg_hex, fg=T.resolve(T.TEXT_PRIMARY),
+            anchor="w", justify=tk.LEFT, wraplength=130, bd=0, highlightthickness=0,
+        )
+        l1.pack(fill=tk.X, padx=10, pady=(10, 2))
 
+        l2 = tk.Label(
+            card, text="", font=T.ctk_font(15, "bold"),
+            bg=bg_hex, fg=T.resolve(T.SUCCESS_TEXT),
+            anchor="w", bd=0, highlightthickness=0,
+        )
+        l2.pack(fill=tk.X, padx=10, pady=(2, 4))
+
+        l3 = tk.Label(
+            card, text="", font=T.ctk_font(9),
+            bg=bg_hex, fg=T.resolve(T.TEXT_SECONDARY),
+            anchor="w", justify=tk.LEFT, wraplength=132, bd=0, highlightthickness=0,
+        )
+
+        slot = {
+            "card": card,
+            "l1": l1,
+            "l2": l2,
+            "l3": l3,
+            "l3_visible": False,
+            "mesa_id": None,
+            "mesa_data": None,
+            "visible": False,
+            "grid_pos": None,
+            "sig": None,
+        }
+
+        def _click(_e=None, s=slot):
+            if s["mesa_id"] is not None:
+                self.seleccionar_mesa(s["mesa_id"], refrescar_tarjetas=False)
+
+        for w in (card, l1, l2, l3):
+            w.bind("<Button-1>", _click)
+        return slot
+
+    def _pintar_slot_mesa(self, slot, m, r, c):
+        seleccionada = (m["id"] == self.mesa_seleccionada_id)
+        oscuro = T.is_dark()
+        slot["mesa_id"] = m["id"]
+        slot["mesa_data"] = m
+
+        if not slot["visible"] or slot["grid_pos"] != (r, c):
+            slot["card"].grid(row=r, column=c, padx=5, pady=5, sticky="nsew")
+            slot["visible"] = True
+            slot["grid_pos"] = (r, c)
+
+        tiempo = self._tiempo_transcurrido(m["fecha_apertura"]) if m["estado"] == "Ocupada" else ""
+        sig = (
+            m["id"], m["nombre"], m["tipo"], m["estado"], m["subtotal"], m["costo_domicilio"],
+            m["cliente_nombre"], m["mesero"], m["total_items"], m["pendientes_comanda"],
+            tiempo, seleccionada, oscuro,
+        )
+        if slot["sig"] == sig:
+            return
+        slot["sig"] = sig
+
+        if m["estado"] == "Ocupada":
+            bg_card = T.SELECTED_BG
+            border_col = T.FOCUS_RING if seleccionada else T.ACCENT_SOFT_BORDER
+        else:
+            bg_card = T.SURFACE_BG
+            border_col = T.FOCUS_RING if seleccionada else T.BORDER_SUBTLE
+
+        border_w = 2 if seleccionada else 1
+        bg_hex = T.resolve(bg_card)
+
+        slot["card"].configure(fg_color=bg_card, border_color=border_col, border_width=border_w)
+        prefijo = "Domicilio · " if m["tipo"] == "Domicilio" else ""
+        slot["l1"].configure(text=f"{prefijo}{m['nombre']}", bg=bg_hex, fg=T.resolve(T.TEXT_PRIMARY))
+
+        if m["estado"] == "Ocupada":
+            tot_m = m["subtotal"] + m["costo_domicilio"]
+            estado_lbl = "En ruta" if m["tipo"] == "Domicilio" else "Ocupada"
+            detalle_top = m["cliente_nombre"] or m["mesero"] or estado_lbl
+            badge_cmd = f" · {m['pendientes_comanda']} sin cmd" if m["pendientes_comanda"] > 0 else ""
+            slot["l2"].configure(text=T.fmt_cop(tot_m), font=T.ctk_font(15, "bold"), bg=bg_hex, fg=T.resolve(T.WARNING_TEXT))
+            slot["l2"].pack_configure(pady=(0, 0))
+            slot["l3"].configure(
+                text=f"▲ {estado_lbl} · {detalle_top[:14]}\n{m['total_items']} uds · {tiempo}{badge_cmd}",
+                bg=bg_hex, fg=T.resolve(T.TEXT_SECONDARY),
+            )
+            if not slot["l3_visible"]:
+                slot["l3"].pack(fill=tk.X, padx=10, pady=(2, 10))
+                slot["l3_visible"] = True
+        else:
+            slot["l2"].configure(text="● Libre", font=T.ctk_font(10, "bold"), bg=bg_hex, fg=T.resolve(T.SUCCESS_TEXT))
+            slot["l2"].pack_configure(pady=(2, 12))
+            if slot["l3_visible"]:
+                slot["l3"].pack_forget()
+                slot["l3_visible"] = False
+
+    def _actualizar_seleccion_tarjetas(self, prev_id, new_id):
+        """Actualiza solo el borde de foco de las 2 tarjetas involucradas en < 1 ms."""
+        for target_id in (prev_id, new_id):
+            if target_id is None:
+                continue
+            slot = self._mesa_slot_by_id.get(target_id)
+            if slot is not None and slot["visible"] and slot["mesa_data"] is not None:
+                slot["sig"] = None
+                self._pintar_slot_mesa(slot, slot["mesa_data"], slot["grid_pos"][0], slot["grid_pos"][1])
+
+    def cargar_tarjetas_mesas(self):
         todas = database.obtener_mesas()
         ocupadas = [m for m in todas if m["estado"] == "Ocupada"]
         total_abierto = sum(m["subtotal"] + m["costo_domicilio"] for m in ocupadas)
         self.lbl_resumen_mesas.configure(text=f"Ocupadas: {len(ocupadas)}/{len(todas)}  •  En cuentas: {T.fmt_cop(total_abierto)}")
 
         mesas = [m for m in todas if self.filtro_tipo == "Todas" or m["tipo"] == self.filtro_tipo]
+        self._mesa_slot_by_id = {}
+
         if not mesas:
-            ctk.CTkLabel(self.frame_cards, text="No hay cuentas en esta vista.", font=T.font(11, "italic"), text_color=T.TEXT_MUTED).grid(row=0, column=0, columnspan=3, pady=30)
+            for slot in self._mesa_card_pool:
+                if slot["visible"]:
+                    slot["card"].grid_remove()
+                    slot["visible"] = False
+            if self._lbl_empty_mesas is None:
+                self._lbl_empty_mesas = ctk.CTkLabel(
+                    self.frame_cards, text="No hay cuentas en esta vista.",
+                    font=T.font(11, "italic"), text_color=T.TEXT_MUTED
+                )
+            self._lbl_empty_mesas.grid(row=0, column=0, columnspan=3, pady=30)
+            if hasattr(self.frame_cards, "_refrescar_scroll"):
+                self.frame_cards.after_idle(self.frame_cards._refrescar_scroll)
             return
+
+        if self._lbl_empty_mesas is not None:
+            self._lbl_empty_mesas.grid_remove()
+
+        while len(self._mesa_card_pool) < len(mesas):
+            self._mesa_card_pool.append(self._crear_slot_mesa())
 
         for idx, m in enumerate(mesas):
             r = idx // 3
             c = idx % 3
-            seleccionada = (m["id"] == self.mesa_seleccionada_id)
+            slot = self._mesa_card_pool[idx]
+            self._pintar_slot_mesa(slot, m, r, c)
+            self._mesa_slot_by_id[m["id"]] = slot
 
-            if m["estado"] == "Ocupada":
-                bg_card = T.SELECTED_BG
-                border_col = T.FOCUS_RING if seleccionada else T.ACCENT_SOFT_BORDER
-            else:
-                bg_card = T.SURFACE_BG
-                border_col = T.FOCUS_RING if seleccionada else T.BORDER_SUBTLE
+        for idx in range(len(mesas), len(self._mesa_card_pool)):
+            slot = self._mesa_card_pool[idx]
+            if slot["visible"]:
+                slot["card"].grid_remove()
+                slot["visible"] = False
 
-            border_w = 2 if seleccionada else 1
+        if hasattr(self.frame_cards, "_refrescar_scroll"):
+            self.frame_cards.after_idle(self.frame_cards._refrescar_scroll)
 
-            card = ctk.CTkFrame(self.frame_cards, fg_color=bg_card, border_color=border_col, border_width=border_w, corner_radius=12)
-            card.grid(row=r, column=c, padx=5, pady=5, sticky="nsew")
-
-            prefijo = "Domicilio · " if m["tipo"] == "Domicilio" else ""
-            l1 = ctk.CTkLabel(card, text=f"{prefijo}{m['nombre']}", font=T.font(14, "bold"), text_color=T.TEXT_PRIMARY, anchor="w", justify=tk.LEFT, wraplength=130)
-            l1.pack(fill=tk.X, padx=10, pady=(10, 2))
-
-            if m["estado"] == "Ocupada":
-                tot_m = m["subtotal"] + m["costo_domicilio"]
-                tiempo = self._tiempo_transcurrido(m["fecha_apertura"])
-                estado_lbl = "En ruta" if m["tipo"] == "Domicilio" else "Ocupada"
-                detalle_top = m["cliente_nombre"] or m["mesero"] or estado_lbl
-                l2 = ctk.CTkLabel(card, text=T.fmt_cop(tot_m), font=T.font(15, "bold"), text_color=T.WARNING_TEXT, anchor="w")
-                l2.pack(fill=tk.X, padx=10)
-                badge_cmd = f" · {m['pendientes_comanda']} sin cmd" if m["pendientes_comanda"] > 0 else ""
-                l3 = ctk.CTkLabel(
-                    card,
-                    text=f"▲ {estado_lbl} · {detalle_top[:14]}\n{m['total_items']} uds · {tiempo}{badge_cmd}",
-                    font=T.font(9), text_color=T.TEXT_SECONDARY, anchor="w", justify=tk.LEFT, wraplength=132
-                )
-                l3.pack(fill=tk.X, padx=10, pady=(2, 10))
-                widgets = (card, l1, l2, l3)
-            else:
-                l2 = ctk.CTkLabel(card, text="● Libre", font=T.font(10, "bold"), text_color=T.SUCCESS_TEXT, anchor="w")
-                l2.pack(fill=tk.X, padx=10, pady=(2, 12))
-                widgets = (card, l1, l2)
-
-            for w in widgets:
-                w.bind("<Button-1>", lambda _e, mid=m["id"]: self.seleccionar_mesa(mid))
-
-    def seleccionar_mesa(self, mesa_id):
+    def seleccionar_mesa(self, mesa_id, refrescar_tarjetas=True):
+        prev_id = self.mesa_seleccionada_id
         mesa = database.obtener_mesa_por_id(mesa_id)
         if not mesa:
             self.mesa_seleccionada_id = None
@@ -334,38 +468,82 @@ class MesasTab:
 
         total_con_dom = subtotal + mesa["costo_domicilio"]
         self.lbl_total_mesa.configure(text=f"Total: {T.fmt_cop(total_con_dom)}")
-        self.cargar_tarjetas_mesas()
+        if refrescar_tarjetas or mesa_id not in self._mesa_slot_by_id:
+            self.cargar_tarjetas_mesas()
+        else:
+            self._actualizar_seleccion_tarjetas(prev_id, mesa_id)
+
+    def _crear_boton_rapido_mesa(self):
+        slot = {"payload": None, "visible": False, "grid_pos": None, "sig": None}
+        btn = ctk.CTkButton(
+            self.frame_quick_mesa,
+            text="",
+            height=38, corner_radius=8, font=T.font(9, "bold"),
+            fg_color=T.SURFACE_BG, hover_color=T.SELECTED_BG,
+            text_color=T.TEXT_PRIMARY, border_color=T.BORDER_SUBTLE, border_width=1,
+            command=lambda s=slot: self.agregar_producto_a_mesa(*s["payload"]) if s["payload"] else None,
+        )
+        slot["btn"] = btn
+        return slot
 
     def actualizar_botones_rapidos_mesa(self, filtro=""):
-        for w in self.frame_quick_mesa.winfo_children():
-            w.destroy()
-
         if filtro.strip():
             prods = database.obtener_productos(filtro.strip())[:12]
-            lista = [(p[0], p[1], p[2], p[5], p[6], p[10] if len(p) > 10 else 0) for p in prods]
+            lista = [(p[0], p[1] or "", p[2], p[5]) for p in prods]
         else:
             prods = database.obtener_productos_rapidos(limite=12)
-            lista = [(p[0], p[1], p[2], p[4], p[5], p[6]) for p in prods]
+            lista = [(p[0], p[1] or "", p[2], p[4]) for p in prods]
 
         if not lista:
-            ctk.CTkLabel(self.frame_quick_mesa, text="Sin productos. Carga el catálogo en Inventario.", font=T.font(10, "italic"), text_color=T.TEXT_MUTED).grid(row=0, column=0, columnspan=2, pady=15)
+            for slot in self._quick_btn_pool:
+                if slot["visible"]:
+                    slot["btn"].grid_remove()
+                    slot["visible"] = False
+            if self._lbl_empty_quick is None:
+                self._lbl_empty_quick = ctk.CTkLabel(
+                    self.frame_quick_mesa, text="Sin productos. Carga el catálogo en Inventario.",
+                    font=T.font(10, "italic"), text_color=T.TEXT_MUTED
+                )
+            self._lbl_empty_quick.grid(row=0, column=0, columnspan=2, pady=15)
             return
 
-        for idx, (pid, cod, nom, precio, stock, es_combo) in enumerate(lista):
+        if self._lbl_empty_quick is not None:
+            self._lbl_empty_quick.grid_remove()
+
+        while len(self._quick_btn_pool) < len(lista):
+            self._quick_btn_pool.append(self._crear_boton_rapido_mesa())
+
+        for idx, (pid, cod, nom, precio) in enumerate(lista):
             r = idx // 2
             c = idx % 2
-            nom_corto = (nom[:21] + "…") if len(nom) > 22 else nom
-            b = ctk.CTkButton(
-                self.frame_quick_mesa,
-                text=f"{nom_corto}\n{T.fmt_cop(precio)}",
-                height=38, corner_radius=8, font=T.font(9, "bold"),
-                fg_color=T.SURFACE_BG, hover_color=T.SELECTED_BG,
-                text_color=T.TEXT_PRIMARY, border_color=T.BORDER_SUBTLE, border_width=1,
-                command=lambda p=(pid, cod, nom, precio): self.agregar_producto_a_mesa(*p)
-            )
-            b.grid(row=r, column=c, padx=3, pady=2, sticky="ew")
+            slot = self._quick_btn_pool[idx]
+            slot["payload"] = (pid, cod, nom, precio)
+            if not slot["visible"] or slot["grid_pos"] != (r, c):
+                slot["btn"].grid(row=r, column=c, padx=3, pady=2, sticky="ew")
+                slot["visible"] = True
+                slot["grid_pos"] = (r, c)
+            sig = (pid, nom, precio)
+            if slot["sig"] != sig:
+                nom_corto = (nom[:21] + "…") if len(nom) > 22 else nom
+                slot["btn"].configure(text=f"{nom_corto}\n{T.fmt_cop(precio)}")
+                slot["sig"] = sig
+
+        for idx in range(len(lista), len(self._quick_btn_pool)):
+            slot = self._quick_btn_pool[idx]
+            if slot["visible"]:
+                slot["btn"].grid_remove()
+                slot["visible"] = False
+
+        if hasattr(self.frame_quick_mesa, "_refrescar_scroll"):
+            self.frame_quick_mesa.after_idle(self.frame_quick_mesa._refrescar_scroll)
 
     def agregar_por_enter_mesa(self, _event=None):
+        if self._busca_mesa_after_id is not None:
+            try:
+                self.app.root.after_cancel(self._busca_mesa_after_id)
+            except Exception:
+                pass
+            self._busca_mesa_after_id = None
         q = self.entry_busca_mesa.get().strip()
         if not q:
             return
@@ -399,10 +577,11 @@ class MesasTab:
             messagebox.showwarning("Stock", msg)
             return
 
+        self._notificar_cambio_stock_pos()
         self.entry_cant_mesa.delete(0, tk.END)
         self.entry_cant_mesa.insert(0, "1")
         self.entry_nota_mesa.delete(0, tk.END)
-        self.seleccionar_mesa(self.mesa_seleccionada_id)
+        self.seleccionar_mesa(self.mesa_seleccionada_id, refrescar_tarjetas=True)
 
     def ajustar_item_sel(self, delta):
         sel = self.tabla_items.selection()

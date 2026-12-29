@@ -411,6 +411,8 @@ class ReportesTab:
         uid = self.app.current_user["id"] if getattr(self.app, "current_user", None) else 1
         exito, msg = database.anular_venta(venta_id, usuario_id=uid)
         if exito:
+            if hasattr(self.app, "pos_controller") and hasattr(self.app.pos_controller, "invalidar_cache_catalogo"):
+                self.app.pos_controller.invalidar_cache_catalogo()
             messagebox.showinfo("Éxito", msg)
             self.reporte_actualizar_datos()
         else:
@@ -441,6 +443,8 @@ class ReportesTab:
         uid = self.app.current_user["id"] if getattr(self.app, "current_user", None) else 1
         exito, msg = database.devolucion_parcial(venta_id, cant_devolver, usuario_id=uid)
         if exito:
+            if hasattr(self.app, "pos_controller") and hasattr(self.app.pos_controller, "invalidar_cache_catalogo"):
+                self.app.pos_controller.invalidar_cache_catalogo()
             messagebox.showinfo("Éxito", msg)
             self.reporte_actualizar_datos()
         else:

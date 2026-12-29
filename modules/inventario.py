@@ -340,7 +340,7 @@ class InventarioTab:
                 tbl.insert("", tk.END, values=(c[0], c[1]))
             self.actualizar_combos()
             if hasattr(self.app, "pos_controller") and hasattr(self.app.pos_controller, "actualizar_categorias_rapidas"):
-                self.app.pos_controller.actualizar_categorias_rapidas()
+                self.app.pos_controller.actualizar_categorias_rapidas(forzar=True)
 
         def agregar():
             nom = ent_nom.get().strip()
@@ -381,7 +381,7 @@ class InventarioTab:
         messagebox.showinfo("Plantilla Cargada", msg)
         self.cargar_datos(self.entry_buscar.get())
         if hasattr(self.app, "pos_controller") and hasattr(self.app.pos_controller, "actualizar_categorias_rapidas"):
-            self.app.pos_controller.actualizar_categorias_rapidas()
+            self.app.pos_controller.actualizar_categorias_rapidas(forzar=True)
 
     def importar_csv(self):
         if not self._es_admin():
@@ -589,6 +589,8 @@ class InventarioTab:
         ctk.CTkButton(frame, text="Guardar Cambios", font=T.font(11, "bold"), fg_color=T.PRIMARY_BG, hover_color=T.PRIMARY_HOVER, text_color=T.PRIMARY_TEXT, height=T.HEIGHT_BUTTON, corner_radius=T.RADIUS_CONTROL, command=guardar_cambios).pack(fill=tk.X, pady=8)
 
     def cargar_datos(self, filtro=""):
+        if hasattr(self.app, "pos_controller") and hasattr(self.app.pos_controller, "invalidar_cache_catalogo"):
+            self.app.pos_controller.invalidar_cache_catalogo()
         self.actualizar_combos()
         aplicar_tags_treeview(self.tabla)
         for item in self.tabla.get_children():

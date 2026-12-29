@@ -69,6 +69,20 @@ class PosTab:
         self._opciones_expandidas = True
         self._pay_buttons = {}
 
+        # Caché en memoria y pools de widgets reutilizables (cero destroy() al navegar categorías)
+        self._cache_dirty = True
+        self._cache_productos = []
+        self._cache_populares = []
+        self._cache_categorias = []
+        self._card_pool = []
+        self._card_by_pid = {}
+        self._lbl_empty_cat = None
+        self._cat_buttons = {}
+        self._cat_layout_sig = None
+        self._cart_row_pool = []
+        self._cart_empty_box = None
+        self._busca_after_id = None
+
         self.construir_tab()
 
     # ==========================================================
@@ -238,7 +252,7 @@ class PosTab:
             placeholder_text_color=T.TEXT_MUTED,
         )
         self.entry_busca_pos.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(2, 6), pady=4)
-        self.entry_busca_pos.bind("<KeyRelease>", lambda e: self.pos_actualizar_lista_productos(self.entry_busca_pos.get()))
+        self.entry_busca_pos.bind("<KeyRelease>", self._on_busca_keyrelease)
         self.entry_busca_pos.bind("<Return>", self.pos_on_busca_enter)
         self.entry_busca_pos.bind("<FocusIn>", lambda _e: self.search_bar.configure(border_color=T.FOCUS_RING, border_width=2), add="+")
         self.entry_busca_pos.bind("<FocusOut>", lambda _e: self.search_bar.configure(border_color=T.BORDER_SUBTLE, border_width=1), add="+")
@@ -966,7 +980,113 @@ class PosTab:
             pass
 
     # ==========================================================
-    # CATEGORÍAS Y CATÁLOGO VISUAL
+    # CACHÉ EN MEMORIA, TEMA Y BÚSQUEDA CON DEBOUNCE
+    # ==========================================================
+    def invalidar_cache_catalogo(self):
+        """Marca el catálogo en RAM como desactualizado para releer de SQLite en el próximo acceso."""
+        self._cache_dirty = True
+
+    def _asegurar_cache_catalogo(self):
+        if not self._cache_dirty and self._cache_productos is not None:
+            return
+        prods_db = database.obtener_productos("")
+        norm_all = []
+        stock_by_id = {}
+        for p in prods_db:
+            pid = p[0]
+            es_combo = int(p[10]) if len(p) > 10 and p[10] is not None else 0
+            stock_real = database.obtener_stock_disponible_producto(pid) if es_combo else int(p[6] or 0)
+            stock_by_id[pid] = stock_real
+            norm_all.append((
+                pid,
+                p[1] or "",
+                p[2] or "",
+                p[3] or "",
+                float(p[5] or 0.0),
+                stock_real,
+                int(p[7] if p[7] is not None else 5),
+                p[9] or "",
+                es_combo,
+                p[11] if len(p) > 11 and p[11] else "",
+            ))
+        self._cache_productos = norm_all
+
+        pop_db = database.obtener_productos_rapidos(limite=24)
+        norm_pop = []
+        for p in pop_db:
+            pid = p[0]
+            es_combo = int(p[6] or 0)
+            stock_real = stock_by_id.get(pid, database.obtener_stock_disponible_producto(pid) if es_combo else int(p[5] or 0))
+            norm_pop.append((
+                pid,
+                p[1] or "",
+                p[2] or "",
+                p[3] or "",
+                float(p[4] or 0.0),
+                stock_real,
+                int(p[10]) if len(p) > 10 and p[10] is not None else 5,
+                p[9] if len(p) > 9 and p[9] else "",
+                es_combo,
+                p[8] if len(p) > 8 and p[8] else "",
+            ))
+        self._cache_populares = norm_pop
+        self._cache_categorias = [c[1] for c in database.obtener_categorias()]
+        self._cache_dirty = False
+
+    def _on_busca_keyrelease(self, _event=None):
+        """Debounce de 85 ms en búsqueda para evitar redibujados intermedios al teclear rápido."""
+        if self._busca_after_id is not None:
+            try:
+                self.app.root.after_cancel(self._busca_after_id)
+            except Exception:
+                pass
+        self._busca_after_id = self.app.root.after(
+            85, lambda: self._ejecutar_busqueda_debounced()
+        )
+
+    def _ejecutar_busqueda_debounced(self):
+        self._busca_after_id = None
+        self.pos_actualizar_lista_productos(self.entry_busca_pos.get())
+
+    def refrescar_tema(self):
+        """Actualiza colores de widgets nativos (tk.Frame/tk.Label) en pools de tarjetas, carrito y vista tabla."""
+        try:
+            self.lbl_pos_foto_preview.configure(
+                bg=T.resolve(T.SURFACE_SUBTLE),
+                fg=T.resolve(T.TEXT_MUTED),
+            )
+        except Exception:
+            pass
+
+        # Re-estilizar chips de categoría (estrella dorada vs texto en oscuro)
+        self._refrescar_estilos_categorias()
+
+        # Re-estilizar tarjetas del catálogo actualmente en pool (forzando firma)
+        for slot in self._card_pool:
+            slot["sig"] = None
+            if slot.get("visible") and slot.get("item_data") is not None:
+                self._pintar_slot_tarjeta(slot, slot["item_data"], slot["grid_pos"][0], slot["grid_pos"][1])
+
+        # Re-estilizar filas del carrito actualmente en pool
+        surf_hex = T.resolve(T.SURFACE_BG)
+        border_hex = T.resolve(T.BORDER_SUBTLE)
+        if self._cart_empty_box is not None:
+            try:
+                self._cart_empty_box.configure(bg=surf_hex)
+                self._cart_empty_lbl.configure(bg=surf_hex, fg=T.resolve(T.TEXT_MUTED))
+            except Exception:
+                pass
+        for slot in self._cart_row_pool:
+            slot["sig"] = None
+            try:
+                slot["container"].configure(bg=surf_hex)
+                slot["sep"].configure(bg=border_hex)
+            except Exception:
+                pass
+        self.pos_actualizar_tabla_carrito()
+
+    # ==========================================================
+    # CATEGORÍAS Y CATÁLOGO VISUAL (POOLED · CERO DESTROY)
     # ==========================================================
     def alternar_vista(self):
         if self.modo_vista == "botonera":
@@ -980,11 +1100,11 @@ class PosTab:
             self.frame_botonera.pack(fill=tk.BOTH, expand=True)
         self.pos_actualizar_lista_productos(self.entry_busca_pos.get())
 
-    def actualizar_categorias_rapidas(self):
-        for w in self.frame_cats.winfo_children():
-            w.destroy()
-
-        db_cats = [c[1] for c in database.obtener_categorias()]
+    def actualizar_categorias_rapidas(self, forzar=False):
+        if forzar:
+            self._cache_dirty = True
+        self._asegurar_cache_catalogo()
+        db_cats = self._cache_categorias
         max_db = max(1, int(getattr(self, "_cat_max_visibles", 2)))
         visibles = ["Populares", "Todas"] + db_cats[:max_db]
         ocultas = db_cats[max_db:]
@@ -992,6 +1112,16 @@ class PosTab:
         if self.categoria_activa not in visibles and self.categoria_activa in ocultas:
             visibles = ["Populares", "Todas"] + db_cats[:max(0, max_db - 1)] + [self.categoria_activa]
             ocultas = [c for c in db_cats if c not in visibles]
+
+        layout_sig = (tuple(visibles), tuple(ocultas), max_db)
+        if layout_sig == self._cat_layout_sig and self._cat_buttons and not forzar:
+            self._refrescar_estilos_categorias()
+            return
+
+        self._cat_layout_sig = layout_sig
+        self._cat_buttons = {}
+        for w in self.frame_cats.winfo_children():
+            w.destroy()
 
         # Empaquetar "Más ▾" primero a la derecha para que SIEMPRE quede visible y nunca se corte
         if ocultas:
@@ -1005,14 +1135,36 @@ class PosTab:
             btn_mas.configure(command=lambda b=btn_mas, o=ocultas: self._abrir_menu_mas_categorias(b, o))
             btn_mas.pack(side=tk.RIGHT, padx=(6, 0))
 
+        max_chars = 14 if max_db >= 3 else 11
+        for cat_nom in visibles:
+            label_corto = (cat_nom[:max_chars] + "…") if len(cat_nom) > (max_chars + 1) else cat_nom
+            b = ctk.CTkButton(
+                self.frame_cats,
+                text=f" {label_corto} ",
+                compound="left",
+                height=36,
+                width=24,
+                corner_radius=T.RADIUS_PILL,
+                font=T.font(11, "bold"),
+                border_width=0,
+                command=lambda cn=cat_nom: self._seleccionar_categoria(cn),
+            )
+            b.pack(side=tk.LEFT, padx=(0, 6))
+            if len(cat_nom) > (max_chars + 1):
+                RondaTooltip(b, cat_nom)
+            self._cat_buttons[cat_nom] = (b, label_corto)
+
+        self._refrescar_estilos_categorias()
+
+    def _refrescar_estilos_categorias(self):
+        """Re-estiliza los chips existentes en < 1 ms sin destruir widgets."""
+        if not self._cat_buttons:
+            return
         ico_star = cargar_icono_ctk("star_gold", "solid", (14, 14))
         oscuro = T.is_dark()
-        max_chars = 14 if max_db >= 3 else 11
-
-        for cat_nom in visibles:
+        for cat_nom, (b, label_corto) in self._cat_buttons.items():
             activa = (cat_nom == self.categoria_activa)
             es_pop = (cat_nom == "Populares")
-            label_corto = (cat_nom[:max_chars] + "…") if len(cat_nom) > (max_chars + 1) else cat_nom
             if es_pop and activa and oscuro:
                 chip_txt = f" ★ {label_corto} "
                 chip_img = None
@@ -1022,24 +1174,16 @@ class PosTab:
             else:
                 chip_txt = f" {label_corto} "
                 chip_img = None
-            b = ctk.CTkButton(
-                self.frame_cats,
-                text=chip_txt,
-                image=chip_img,
-                compound="left",
-                height=36,
-                width=24,
-                corner_radius=T.RADIUS_PILL,
-                font=T.font(11, "bold"),
-                fg_color=T.ACTIVE_BG if activa else T.NEUTRAL_BG,
-                hover_color=T.ACTIVE_HOVER if activa else T.NEUTRAL_HOVER,
-                text_color=T.ACTIVE_TEXT if activa else T.TEXT_PRIMARY,
-                border_width=0,
-                command=lambda cn=cat_nom: self._seleccionar_categoria(cn),
-            )
-            b.pack(side=tk.LEFT, padx=(0, 6))
-            if len(cat_nom) > (max_chars + 1):
-                RondaTooltip(b, cat_nom)
+            try:
+                b.configure(
+                    text=chip_txt,
+                    image=chip_img,
+                    fg_color=T.ACTIVE_BG if activa else T.NEUTRAL_BG,
+                    hover_color=T.ACTIVE_HOVER if activa else T.NEUTRAL_HOVER,
+                    text_color=T.ACTIVE_TEXT if activa else T.TEXT_PRIMARY,
+                )
+            except Exception:
+                pass
 
     def _abrir_menu_mas_categorias(self, boton, categorias_extra):
         menu = tk.Menu(
@@ -1055,165 +1199,253 @@ class PosTab:
             menu.grab_release()
 
     def _seleccionar_categoria(self, cat_nom):
+        if cat_nom == self.categoria_activa and not self._cache_dirty:
+            return
         self.categoria_activa = cat_nom
-        self.actualizar_categorias_rapidas()
+        if cat_nom in self._cat_buttons:
+            self._refrescar_estilos_categorias()
+        else:
+            self.actualizar_categorias_rapidas()
         self.pos_actualizar_lista_productos(self.entry_busca_pos.get())
+        try:
+            canvas = getattr(self.frame_botonera, "_parent_canvas", None)
+            if canvas is not None:
+                canvas.yview_moveto(0.0)
+        except Exception:
+            pass
+
+    def _filtrar_productos_ram(self, filtro=""):
+        self._asegurar_cache_catalogo()
+        q = (filtro or "").strip().lower()
+        if q:
+            return [
+                item for item in self._cache_productos
+                if q in item[1].lower() or q in item[2].lower() or q in item[3].lower()
+            ][:30]
+        if self.categoria_activa in ("Populares", "⭐ Populares"):
+            return self._cache_populares
+        if self.categoria_activa == "Todas":
+            return self._cache_productos[:36]
+        cat_target = self.categoria_activa
+        return [item for item in self._cache_productos if item[3] == cat_target][:36]
+
+    def _crear_slot_tarjeta(self):
+        """Crea UNA tarjeta ligera reutilizable (3 widgets CTk + labels nativos tk.Label)."""
+        bg_hex = T.resolve(T.SURFACE_BG)
+        card = ctk.CTkFrame(
+            self.frame_botonera, height=140, corner_radius=T.RADIUS_PANEL,
+            fg_color=T.SURFACE_BG, border_color=T.BORDER_SUBTLE, border_width=1
+        )
+        card.pack_propagate(False)
+
+        img_wrap = tk.Frame(card, width=66, bg=bg_hex, bd=0, highlightthickness=0)
+        img_wrap.pack(side=tk.LEFT, fill=tk.Y, padx=(10, 4), pady=9)
+        img_wrap.pack_propagate(False)
+
+        lbl_img = ctk.CTkLabel(img_wrap, text="", fg_color=T.SURFACE_BG, text_color=T.TEXT_MUTED)
+        lbl_img.pack(expand=True)
+
+        info = tk.Frame(card, bg=bg_hex, bd=0, highlightthickness=0)
+        info.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(2, 10), pady=(10, 9))
+
+        lbl_nom = tk.Label(
+            info, text="", font=T.ctk_font(12, "bold"),
+            bg=bg_hex, fg=T.resolve(T.TEXT_PRIMARY),
+            anchor="w", justify=tk.LEFT, wraplength=138, bd=0, highlightthickness=0,
+        )
+        lbl_nom.pack(fill=tk.X, anchor="w")
+
+        lbl_pres = tk.Label(
+            info, text="", font=T.ctk_font(10),
+            bg=bg_hex, fg=T.resolve(T.TEXT_MUTED),
+            anchor="w", bd=0, highlightthickness=0,
+        )
+        lbl_pres.pack(fill=tk.X, anchor="w")
+
+        lbl_stock = tk.Label(
+            info, text="", font=T.ctk_font(10, "bold"),
+            bg=bg_hex, fg=T.resolve(T.SUCCESS_TEXT),
+            anchor="w", bd=0, highlightthickness=0,
+        )
+        lbl_stock.pack(fill=tk.X, anchor="w", pady=(1, 0))
+
+        row_bottom = tk.Frame(info, bg=bg_hex, bd=0, highlightthickness=0)
+        row_bottom.pack(side=tk.BOTTOM, fill=tk.X)
+
+        lbl_precio = tk.Label(
+            row_bottom, text="", font=T.ctk_font(14, "bold"),
+            bg=bg_hex, fg=T.resolve(T.TEXT_PRIMARY),
+            anchor="w", bd=0, highlightthickness=0,
+        )
+        lbl_precio.pack(side=tk.LEFT, anchor="s")
+
+        slot = {
+            "card": card,
+            "img_wrap": img_wrap,
+            "lbl_img": lbl_img,
+            "info": info,
+            "lbl_nom": lbl_nom,
+            "lbl_pres": lbl_pres,
+            "lbl_stock": lbl_stock,
+            "row_bottom": row_bottom,
+            "lbl_precio": lbl_precio,
+            "payload": None,
+            "sin_stock": False,
+            "item_data": None,
+            "visible": False,
+            "grid_pos": None,
+            "sig": None,
+            "img_key": None,
+        }
+
+        def _on_click(_e=None, s=slot):
+            if not s["sin_stock"] and s["payload"] is not None:
+                self._agregar_rapido_click(*s["payload"])
+
+        btn_plus = ctk.CTkButton(
+            row_bottom, text="+", width=32, height=32, corner_radius=16,
+            font=T.font(15, "bold"),
+            fg_color=T.NEUTRAL_BG, hover_color=T.PRIMARY_BG, text_color=T.TEXT_PRIMARY,
+            command=_on_click,
+        )
+        btn_plus.pack(side=tk.RIGHT)
+        slot["btn_plus"] = btn_plus
+        slot["tip_nom"] = RondaTooltip(lbl_nom, "")
+        slot["tip_plus"] = RondaTooltip(btn_plus, "")
+
+        for w in (card, img_wrap, lbl_img, info, lbl_nom, lbl_pres, lbl_stock, row_bottom, lbl_precio):
+            w.bind("<Button-1>", _on_click)
+
+        return slot
+
+    def _pintar_slot_tarjeta(self, slot, item_data, r, c):
+        pid, cod, nom, cat, precio, stock_real, stock_min, unidad, es_combo, img_ruta = item_data
+        sin_stock = stock_real <= 0
+        stock_bajo = (not sin_stock) and (stock_real <= stock_min)
+        recien_agregado = (pid == self._ultimo_producto_id) and (not sin_stock)
+        oscuro = T.is_dark()
+
+        slot["item_data"] = item_data
+        slot["sin_stock"] = sin_stock
+        slot["payload"] = (pid, cod, nom, precio, img_ruta, cat, es_combo)
+
+        if not slot["visible"] or slot["grid_pos"] != (r, c):
+            slot["card"].grid(row=r, column=c, padx=6, pady=6, sticky="nsew")
+            slot["visible"] = True
+            slot["grid_pos"] = (r, c)
+
+        sig = (pid, cod, nom, precio, stock_real, stock_min, recien_agregado, oscuro)
+        if slot["sig"] == sig:
+            return
+        slot["sig"] = sig
+
+        nom_limpio, presentacion = separar_nombre_presentacion(nom, unidad, es_combo)
+        nom_visible = (nom_limpio[:34] + "…") if len(nom_limpio) > 35 else nom_limpio
+
+        if sin_stock:
+            card_bg = T.DANGER_SOFT_BG
+            card_bd = T.DANGER_SOFT_BORDER
+            bd_w = 1
+        elif recien_agregado:
+            card_bg = T.HIGHLIGHT_BG
+            card_bd = T.HIGHLIGHT_BORDER
+            bd_w = 2
+        else:
+            card_bg = T.SURFACE_BG
+            card_bd = T.BORDER_SUBTLE
+            bd_w = 1
+
+        bg_hex = T.resolve(card_bg)
+        slot["card"].configure(fg_color=card_bg, border_color=card_bd, border_width=bd_w)
+        slot["img_wrap"].configure(bg=bg_hex)
+        slot["info"].configure(bg=bg_hex)
+        slot["row_bottom"].configure(bg=bg_hex)
+
+        img_key = (img_ruta, nom, cat, es_combo)
+        if slot["img_key"] != img_key:
+            prod_img = cargar_imagen_producto_ctk(img_ruta, nom, cat, es_combo, tamano=(54, 96))
+            slot["lbl_img"].configure(text="" if prod_img else "•", image=prod_img, fg_color=card_bg)
+            slot["img_key"] = img_key
+        else:
+            slot["lbl_img"].configure(fg_color=card_bg)
+
+        txt_col = T.resolve(T.DANGER_TEXT if sin_stock else T.TEXT_PRIMARY)
+        slot["lbl_nom"].configure(text=nom_visible, bg=bg_hex, fg=txt_col)
+        slot["lbl_pres"].configure(text=presentacion, bg=bg_hex, fg=T.resolve(T.TEXT_MUTED))
+
+        if sin_stock:
+            stock_txt = "■ Agotado"
+            stock_col = T.resolve(T.DANGER_TEXT)
+        elif stock_bajo:
+            stock_txt = f"▲ Stock: {stock_real}"
+            stock_col = T.resolve(T.WARNING_TEXT)
+        else:
+            stock_txt = f"● Stock: {stock_real}"
+            stock_col = T.resolve(T.SUCCESS_TEXT)
+
+        slot["lbl_stock"].configure(text=stock_txt, bg=bg_hex, fg=stock_col)
+        slot["lbl_precio"].configure(text=T.fmt_cop(precio), bg=bg_hex, fg=txt_col)
+
+        slot["btn_plus"].configure(
+            fg_color=T.PRIMARY_BG if recien_agregado else T.NEUTRAL_BG,
+            hover_color=T.PRIMARY_HOVER if recien_agregado else T.PRIMARY_BG,
+            text_color=T.PRIMARY_TEXT if recien_agregado else T.TEXT_PRIMARY,
+            state="disabled" if sin_stock else "normal",
+        )
+
+        slot["tip_nom"].text = f"{nom}\nRef: {cod or '---'} · ID #{pid} · Mín: {stock_min}"
+        slot["tip_plus"].text = f"Agregar 1 × {nom}"
+
+    def _actualizar_resaltado_tarjeta(self, prev_pid, new_pid):
+        """Actualiza el borde dorado de SOLO 2 tarjetas en < 1 ms (sin reconstruir la grilla)."""
+        for target_pid in (prev_pid, new_pid):
+            if target_pid is None:
+                continue
+            slot = self._card_by_pid.get(target_pid)
+            if slot is not None and slot["visible"] and slot["item_data"] is not None:
+                slot["sig"] = None
+                self._pintar_slot_tarjeta(slot, slot["item_data"], slot["grid_pos"][0], slot["grid_pos"][1])
 
     def _cargar_botonera(self, filtro=""):
-        for w in self.frame_botonera.winfo_children():
-            w.destroy()
-
-        if filtro.strip():
-            prods = database.obtener_productos(filtro.strip())[:30]
-            lista = [
-                (
-                    p[0], p[1] or "", p[2], p[3] or "", float(p[5]), int(p[6]),
-                    int(p[7] if p[7] is not None else 5), p[9] or "", p[10] if len(p) > 10 else 0,
-                    p[11] if len(p) > 11 else ""
-                )
-                for p in prods
-            ]
-        elif self.categoria_activa in ("Populares", "⭐ Populares"):
-            prods = database.obtener_productos_rapidos(limite=24)
-            lista = [
-                (
-                    p[0], p[1] or "", p[2], p[3] or "", float(p[4]), int(p[5]),
-                    int(p[10]) if len(p) > 10 and p[10] is not None else 5,
-                    p[9] if len(p) > 9 else "",
-                    int(p[6]),
-                    p[8] if len(p) > 8 else "",
-                )
-                for p in prods
-            ]
-        else:
-            prods = database.obtener_productos("", categoria=self.categoria_activa)[:36]
-            lista = [
-                (
-                    p[0], p[1] or "", p[2], p[3] or "", float(p[5]), int(p[6]),
-                    int(p[7] if p[7] is not None else 5), p[9] or "", p[10] if len(p) > 10 else 0,
-                    p[11] if len(p) > 11 else ""
-                )
-                for p in prods
-            ]
-
+        lista = self._filtrar_productos_ram(filtro)
         cols = max(2, self._grid_cols)
+        self._card_by_pid = {}
 
         if not lista:
-            ctk.CTkLabel(
-                self.frame_botonera,
-                text="No hay productos en esta vista.\nVe a Inventario para cargar el catálogo o crear productos.",
-                font=T.font(12, "italic"), text_color=T.TEXT_MUTED, justify=tk.CENTER
-            ).grid(row=0, column=0, columnspan=cols, pady=48)
+            for slot in self._card_pool:
+                if slot["visible"]:
+                    slot["card"].grid_remove()
+                    slot["visible"] = False
+            if self._lbl_empty_cat is None:
+                self._lbl_empty_cat = ctk.CTkLabel(
+                    self.frame_botonera,
+                    text="No hay productos en esta vista.\nVe a Inventario para cargar el catálogo o crear productos.",
+                    font=T.font(12, "italic"), text_color=T.TEXT_MUTED, justify=tk.CENTER
+                )
+            self._lbl_empty_cat.grid(row=0, column=0, columnspan=cols, pady=48)
+            if hasattr(self.frame_botonera, "_refrescar_scroll"):
+                self.frame_botonera.after_idle(self.frame_botonera._refrescar_scroll)
             return
 
+        if self._lbl_empty_cat is not None:
+            self._lbl_empty_cat.grid_remove()
+
+        # Crecer el pool solo hasta el número de tarjetas necesario (nunca destruir!)
+        while len(self._card_pool) < len(lista):
+            self._card_pool.append(self._crear_slot_tarjeta())
+
         for idx, item_data in enumerate(lista):
-            pid, cod, nom, cat, precio, stock, stock_min, unidad, es_combo, img_ruta = item_data
             r = idx // cols
             c = idx % cols
-            stock_real = database.obtener_stock_disponible_producto(pid) if es_combo else stock
-            sin_stock = stock_real <= 0
-            # Umbral real del negocio desde la BD (stock_minimo), sin suposiciones arbitrarias
-            stock_bajo = (not sin_stock) and (stock_real <= stock_min)
-            recien_agregado = (pid == self._ultimo_producto_id) and (not sin_stock)
+            slot = self._card_pool[idx]
+            self._pintar_slot_tarjeta(slot, item_data, r, c)
+            self._card_by_pid[item_data[0]] = slot
 
-            nom_limpio, presentacion = separar_nombre_presentacion(nom, unidad, es_combo)
-            nom_visible = (nom_limpio[:34] + "…") if len(nom_limpio) > 35 else nom_limpio
-
-            if sin_stock:
-                card_bg = T.DANGER_SOFT_BG
-                card_bd = T.DANGER_SOFT_BORDER
-                bd_w = 1
-            elif recien_agregado:
-                card_bg = T.HIGHLIGHT_BG
-                card_bd = T.HIGHLIGHT_BORDER
-                bd_w = 2
-            else:
-                card_bg = T.SURFACE_BG
-                card_bd = T.BORDER_SUBTLE
-                bd_w = 1
-
-            card = ctk.CTkFrame(
-                self.frame_botonera, height=140, corner_radius=T.RADIUS_PANEL,
-                fg_color=card_bg, border_color=card_bd, border_width=bd_w
-            )
-            card.grid(row=r, column=c, padx=6, pady=6, sticky="nsew")
-            card.pack_propagate(False)
-
-            # Columna izquierda: espacio reservado para foto o ilustración de categoría
-            img_wrap = ctk.CTkFrame(card, width=66, fg_color="transparent")
-            img_wrap.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 4), pady=8)
-            img_wrap.pack_propagate(False)
-
-            prod_img = cargar_imagen_producto_ctk(img_ruta, nom, cat, es_combo, tamano=(54, 96))
-            lbl_img = ctk.CTkLabel(img_wrap, text="" if prod_img else "•", image=prod_img, text_color=T.TEXT_MUTED)
-            lbl_img.pack(expand=True)
-
-            # Columna derecha: nombre (2 líneas + tooltip completo), presentación, stock y precio + (+)
-            info = ctk.CTkFrame(card, fg_color="transparent")
-            info.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(2, 10), pady=(10, 9))
-
-            lbl_nom = ctk.CTkLabel(
-                info, text=nom_visible, font=T.font(12, "bold"),
-                text_color=T.DANGER_TEXT if sin_stock else T.TEXT_PRIMARY,
-                anchor="w", justify=tk.LEFT, wraplength=138
-            )
-            lbl_nom.pack(fill=tk.X, anchor="w")
-
-            lbl_pres = ctk.CTkLabel(
-                info, text=presentacion, font=T.font(10),
-                text_color=T.TEXT_MUTED, anchor="w"
-            )
-            lbl_pres.pack(fill=tk.X, anchor="w")
-
-            if sin_stock:
-                stock_txt = "■ Agotado"
-                stock_col = T.DANGER_TEXT
-            elif stock_bajo:
-                stock_txt = f"▲ Stock: {stock_real}"
-                stock_col = T.WARNING_TEXT
-            else:
-                stock_txt = f"● Stock: {stock_real}"
-                stock_col = T.SUCCESS_TEXT
-
-            lbl_stock = ctk.CTkLabel(
-                info, text=stock_txt, font=T.font(10, "bold"),
-                text_color=stock_col, anchor="w"
-            )
-            lbl_stock.pack(fill=tk.X, anchor="w", pady=(1, 0))
-
-            row_bottom = ctk.CTkFrame(info, fg_color="transparent")
-            row_bottom.pack(side=tk.BOTTOM, fill=tk.X)
-
-            lbl_precio = ctk.CTkLabel(
-                row_bottom, text=T.fmt_cop(precio), font=T.font(14, "bold"),
-                text_color=T.DANGER_TEXT if sin_stock else T.TEXT_PRIMARY, anchor="w"
-            )
-            lbl_precio.pack(side=tk.LEFT, anchor="s")
-
-            payload = (pid, cod, nom, precio, img_ruta, cat, es_combo)
-
-            btn_plus = ctk.CTkButton(
-                row_bottom, text="+", width=32, height=32, corner_radius=16,
-                font=T.font(15, "bold"),
-                fg_color=T.PRIMARY_BG if recien_agregado else T.NEUTRAL_BG,
-                hover_color=T.PRIMARY_HOVER if recien_agregado else T.PRIMARY_BG,
-                text_color=T.PRIMARY_TEXT if recien_agregado else T.TEXT_PRIMARY,
-                state="disabled" if sin_stock else "normal",
-                command=lambda p=payload: self._agregar_rapido_click(*p),
-            )
-            btn_plus.pack(side=tk.RIGHT)
-
-            # Tooltip accesible con nombre completo + referencia + ID
-            tip_txt = f"{nom}\nRef: {cod or '---'} · ID #{pid} · Mín: {stock_min}"
-            RondaTooltip(lbl_nom, tip_txt)
-            RondaTooltip(btn_plus, f"Agregar 1 × {nom}")
-
-            if not sin_stock:
-                def _on_card_click(_e, p=payload):
-                    self._agregar_rapido_click(*p)
-
-                for w in (card, img_wrap, lbl_img, info, lbl_nom, lbl_pres, lbl_stock, row_bottom, lbl_precio):
-                    w.bind("<Button-1>", _on_card_click)
+        for idx in range(len(lista), len(self._card_pool)):
+            slot = self._card_pool[idx]
+            if slot["visible"]:
+                slot["card"].grid_remove()
+                slot["visible"] = False
 
         if hasattr(self.frame_botonera, "_refrescar_scroll"):
             self.frame_botonera.after_idle(self.frame_botonera._refrescar_scroll)
@@ -1226,10 +1458,11 @@ class PosTab:
             imagen_ruta=imagen_ruta, categoria=categoria, es_combo=es_combo
         )
         if ok:
+            prev_pid = self._ultimo_producto_id
             self._ultimo_producto_id = pid
             self._mostrar_toast(pid=pid, texto_base="Producto agregado")
             if self.modo_vista == "botonera":
-                self._cargar_botonera(self.entry_busca_pos.get())
+                self._actualizar_resaltado_tarjeta(prev_pid, pid)
 
     def _agregar_item_directo(
         self, p_id, p_codigo, p_nombre, precio_venta, cantidad=1, nota="",
@@ -1271,126 +1504,232 @@ class PosTab:
         return True
 
     # ==========================================================
-    # ACTUALIZACIÓN DEL CARRITO MODERNO ("PEDIDO ACTUAL")
+    # ACTUALIZACIÓN DEL CARRITO MODERNO ("PEDIDO ACTUAL" · POOLED)
     # ==========================================================
-    def pos_actualizar_tabla_carrito(self):
-        for w in self.frame_carro_items.winfo_children():
-            w.destroy()
+    def _crear_slot_carrito(self):
+        """Crea UNA fila reutilizable del carrito (sin destruir widgets al sumar/restar)."""
+        surf_hex = T.resolve(T.SURFACE_BG)
+        container = tk.Frame(self.frame_carro_items, bg=surf_hex, bd=0, highlightthickness=0)
 
+        row = ctk.CTkFrame(
+            container, corner_radius=12,
+            fg_color=T.SURFACE_BG, border_color=T.SURFACE_BG, border_width=0
+        )
+        row.pack(fill=tk.X, padx=3, pady=2)
+
+        lbl_thumb = ctk.CTkLabel(row, text="", width=28, fg_color=T.SURFACE_BG)
+        lbl_thumb.pack(side=tk.LEFT, padx=(6, 4), pady=5)
+
+        lbl_sub = tk.Label(
+            row, text="", font=T.ctk_font(12, "bold"),
+            bg=surf_hex, fg=T.resolve(T.TEXT_PRIMARY),
+            width=8, anchor="e", bd=0, highlightthickness=0,
+        )
+        lbl_sub.pack(side=tk.RIGHT, padx=(3, 8))
+
+        stepper = ctk.CTkFrame(
+            row, height=28, corner_radius=8,
+            fg_color=T.SURFACE_SUBTLE, border_color=T.BORDER_SUBTLE, border_width=1
+        )
+        stepper.pack(side=tk.RIGHT, padx=3, pady=6)
+
+        slot = {
+            "container": container,
+            "row": row,
+            "lbl_thumb": lbl_thumb,
+            "lbl_sub": lbl_sub,
+            "stepper": stepper,
+            "idx": 0,
+            "mapped": False,
+            "sig": None,
+            "img_key": None,
+        }
+
+        btn_minus = ctk.CTkButton(
+            stepper, text="−", width=24, height=24, corner_radius=6,
+            fg_color="transparent", hover_color=T.DANGER_SOFT_BG,
+            text_color=T.TEXT_PRIMARY, font=T.font(12, "bold"),
+            command=lambda s=slot: self._ajustar_item_por_indice(s["idx"], -1),
+        )
+        btn_minus.pack(side=tk.LEFT, padx=(2, 0), pady=2)
+
+        lbl_qty = tk.Label(
+            stepper, text="1", width=2, font=T.ctk_font(11, "bold"),
+            bg=T.resolve(T.SURFACE_SUBTLE), fg=T.resolve(T.TEXT_PRIMARY),
+            bd=0, highlightthickness=0,
+        )
+        lbl_qty.pack(side=tk.LEFT)
+
+        btn_plus = ctk.CTkButton(
+            stepper, text="+", width=24, height=24, corner_radius=6,
+            fg_color="transparent", hover_color=T.ACCENT_SOFT_BG,
+            text_color=T.TEXT_PRIMARY, font=T.font(12, "bold"),
+            command=lambda s=slot: self._ajustar_item_por_indice(s["idx"], 1),
+        )
+        btn_plus.pack(side=tk.LEFT, padx=(0, 2), pady=2)
+
+        mid = tk.Frame(row, bg=surf_hex, bd=0, highlightthickness=0)
+        mid.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, pady=5)
+
+        top_mid = tk.Frame(mid, bg=surf_hex, bd=0, highlightthickness=0)
+        top_mid.pack(fill=tk.X)
+
+        lbl_n = tk.Label(
+            top_mid, text="", font=T.ctk_font(11, "bold"),
+            bg=surf_hex, fg=T.resolve(T.TEXT_PRIMARY),
+            anchor="w", bd=0, highlightthickness=0,
+        )
+        lbl_n.pack(side=tk.LEFT)
+
+        pill = ctk.CTkFrame(top_mid, corner_radius=7, fg_color=T.GOLD, height=18)
+        tk.Label(
+            pill, text="+1", font=T.ctk_font(9, "bold"),
+            bg=T.GOLD, fg=T.ON_GOLD, bd=0, highlightthickness=0,
+        ).pack(padx=5)
+
+        lbl_u = tk.Label(
+            mid, text="", font=T.ctk_font(10),
+            bg=surf_hex, fg=T.resolve(T.TEXT_MUTED),
+            anchor="w", bd=0, highlightthickness=0,
+        )
+        lbl_u.pack(fill=tk.X)
+
+        sep = tk.Frame(container, height=1, bg=T.resolve(T.BORDER_SUBTLE), bd=0, highlightthickness=0)
+
+        slot.update({
+            "lbl_qty": lbl_qty,
+            "mid": mid,
+            "top_mid": top_mid,
+            "lbl_n": lbl_n,
+            "pill": pill,
+            "pill_visible": False,
+            "lbl_u": lbl_u,
+            "sep": sep,
+            "sep_visible": False,
+            "tip": RondaTooltip(lbl_n, ""),
+        })
+
+        def _abrir(_e=None, s=slot):
+            self._abrir_detalle_linea(s["idx"])
+
+        for w in (lbl_thumb, mid, top_mid, lbl_n, lbl_u, lbl_sub):
+            w.bind("<Button-1>", _abrir)
+
+        return slot
+
+    def pos_actualizar_tabla_carrito(self):
         total_acumulado = 0.0
         total_uds = 0
+        surf_hex = T.resolve(T.SURFACE_BG)
+        oscuro = T.is_dark()
 
         if not self.app.carrito:
-            empty_box = ctk.CTkFrame(self.frame_carro_items, fg_color="transparent")
-            empty_box.pack(expand=True, fill=tk.BOTH, pady=36)
-            ctk.CTkLabel(
-                empty_box,
-                text="Tu pedido está vacío\nHaz clic en un producto o escanea su código",
-                font=T.font(11), text_color=T.TEXT_MUTED, justify=tk.CENTER
-            ).pack(expand=True)
+            for slot in self._cart_row_pool:
+                if slot["mapped"]:
+                    slot["container"].pack_forget()
+                    slot["mapped"] = False
+            if self._cart_empty_box is None:
+                self._cart_empty_box = tk.Frame(self.frame_carro_items, bg=surf_hex, bd=0, highlightthickness=0)
+                self._cart_empty_lbl = tk.Label(
+                    self._cart_empty_box,
+                    text="Tu pedido está vacío\nHaz clic en un producto o escanea su código",
+                    font=T.ctk_font(11), bg=surf_hex, fg=T.resolve(T.TEXT_MUTED), justify=tk.CENTER,
+                )
+                self._cart_empty_lbl.pack(expand=True, pady=36)
+            else:
+                self._cart_empty_box.configure(bg=surf_hex)
+                self._cart_empty_lbl.configure(bg=surf_hex, fg=T.resolve(T.TEXT_MUTED))
+            if not self._cart_empty_box.winfo_ismapped():
+                self._cart_empty_box.pack(expand=True, fill=tk.BOTH)
         else:
+            if self._cart_empty_box is not None and self._cart_empty_box.winfo_ismapped():
+                self._cart_empty_box.pack_forget()
+
+            n_items = len(self.app.carrito)
+            while len(self._cart_row_pool) < n_items:
+                self._cart_row_pool.append(self._crear_slot_carrito())
+
+            border_hex = T.resolve(T.BORDER_SUBTLE)
+            txt_pri = T.resolve(T.TEXT_PRIMARY)
+            txt_mut = T.resolve(T.TEXT_MUTED)
+
             for idx, item in enumerate(self.app.carrito):
                 total_item = item["precio"] * item["cantidad"]
                 total_acumulado += total_item
                 total_uds += int(item["cantidad"])
                 clave = (item["id"], item.get("nota", ""), item["precio"])
                 es_ultimo = (clave == self._ultimo_carro_clave)
+                show_pill = es_ultimo and self._badge_plus_activo
+                show_sep = (idx < n_items - 1) and (not es_ultimo)
 
-                row_bg = T.HIGHLIGHT_BG if es_ultimo else "transparent"
+                slot = self._cart_row_pool[idx]
+                slot["idx"] = idx
+                if not slot["mapped"]:
+                    slot["container"].configure(bg=surf_hex)
+                    slot["container"].pack(fill=tk.X)
+                    slot["mapped"] = True
+
+                sig = (
+                    item["id"], item["nombre"], item["precio"], item["cantidad"],
+                    item.get("nota", ""), es_ultimo, show_pill, show_sep, oscuro,
+                )
+                if slot["sig"] == sig:
+                    continue
+                slot["sig"] = sig
+
+                row_bg = T.HIGHLIGHT_BG if es_ultimo else T.SURFACE_BG
                 row_bd = T.HIGHLIGHT_BORDER if es_ultimo else T.SURFACE_BG
+                row_bg_hex = T.resolve(row_bg)
+                step_bg = T.SURFACE_BG if es_ultimo else T.SURFACE_SUBTLE
+                step_bg_hex = T.resolve(step_bg)
 
-                row = ctk.CTkFrame(
-                    self.frame_carro_items, corner_radius=12,
-                    fg_color=row_bg, border_color=row_bd, border_width=1 if es_ultimo else 0
-                )
-                row.pack(fill=tk.X, padx=3, pady=2)
+                slot["container"].configure(bg=surf_hex)
+                slot["row"].configure(fg_color=row_bg, border_color=row_bd, border_width=1 if es_ultimo else 0)
+                slot["stepper"].configure(fg_color=step_bg)
+                slot["lbl_qty"].configure(text=str(item["cantidad"]), bg=step_bg_hex, fg=txt_pri)
+                slot["lbl_sub"].configure(text=T.fmt_cop(total_item), bg=row_bg_hex, fg=txt_pri)
+                slot["mid"].configure(bg=row_bg_hex)
+                slot["top_mid"].configure(bg=row_bg_hex)
 
-                # Miniatura del producto
-                thumb = cargar_imagen_producto_ctk(
-                    item.get("imagen_ruta", ""), item["nombre"],
-                    item.get("categoria", ""), item.get("es_combo", 0),
-                    tamano=(24, 34)
-                )
-                lbl_thumb = ctk.CTkLabel(row, text="" if thumb else "•", image=thumb, width=28)
-                lbl_thumb.pack(side=tk.LEFT, padx=(5, 4), pady=4)
-
-                # Subtotal a la derecha (alineado a la derecha)
-                lbl_sub = ctk.CTkLabel(
-                    row, text=T.fmt_cop(total_item), font=T.font(12, "bold"),
-                    text_color=T.TEXT_PRIMARY, width=66, anchor="e"
-                )
-                lbl_sub.pack(side=tk.RIGHT, padx=(3, 7))
-
-                # Stepper compacto (− qty +)
-                stepper = ctk.CTkFrame(
-                    row, height=28, corner_radius=8,
-                    fg_color=T.SURFACE_BG if es_ultimo else T.SURFACE_SUBTLE,
-                    border_color=T.BORDER_SUBTLE, border_width=1
-                )
-                stepper.pack(side=tk.RIGHT, padx=3, pady=6)
-
-                ctk.CTkButton(
-                    stepper, text="−", width=24, height=24, corner_radius=6,
-                    fg_color="transparent", hover_color=T.DANGER_SOFT_BG,
-                    text_color=T.TEXT_PRIMARY, font=T.font(12, "bold"),
-                    command=lambda i=idx: self._ajustar_item_por_indice(i, -1)
-                ).pack(side=tk.LEFT, padx=(2, 0), pady=2)
-
-                ctk.CTkLabel(
-                    stepper, text=str(item["cantidad"]), width=20,
-                    font=T.font(11, "bold"), text_color=T.TEXT_PRIMARY
-                ).pack(side=tk.LEFT)
-
-                ctk.CTkButton(
-                    stepper, text="+", width=24, height=24, corner_radius=6,
-                    fg_color="transparent", hover_color=T.ACCENT_SOFT_BG,
-                    text_color=T.TEXT_PRIMARY, font=T.font(12, "bold"),
-                    command=lambda i=idx: self._ajustar_item_por_indice(i, 1)
-                ).pack(side=tk.LEFT, padx=(0, 2), pady=2)
-
-                # Nombre + precio unitario (+ badge +1 breve con contraste onGold)
-                mid = ctk.CTkFrame(row, fg_color="transparent")
-                mid.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, pady=4)
+                img_key = (item.get("imagen_ruta", ""), item["nombre"], item.get("categoria", ""), item.get("es_combo", 0))
+                if slot["img_key"] != img_key:
+                    thumb = cargar_imagen_producto_ctk(*img_key, tamano=(24, 34))
+                    slot["lbl_thumb"].configure(text="" if thumb else "•", image=thumb, fg_color=row_bg)
+                    slot["img_key"] = img_key
+                else:
+                    slot["lbl_thumb"].configure(fg_color=row_bg)
 
                 nom_limpio, _pres = separar_nombre_presentacion(item["nombre"], "", item.get("es_combo", 0))
                 nom_corto = (nom_limpio[:21] + "…") if len(nom_limpio) > 22 else nom_limpio
+                slot["lbl_n"].configure(text=nom_corto, bg=row_bg_hex, fg=txt_pri)
 
-                top_mid = ctk.CTkFrame(mid, fg_color="transparent")
-                top_mid.pack(fill=tk.X)
-                lbl_n = ctk.CTkLabel(
-                    top_mid, text=nom_corto, font=T.font(11, "bold"),
-                    text_color=T.TEXT_PRIMARY, anchor="w"
-                )
-                lbl_n.pack(side=tk.LEFT)
-
-                if es_ultimo and self._badge_plus_activo:
-                    pill = ctk.CTkFrame(top_mid, corner_radius=7, fg_color=T.GOLD, height=18)
-                    pill.pack(side=tk.LEFT, padx=(5, 0))
-                    ctk.CTkLabel(
-                        pill, text="+1", font=T.font(9, "bold"),
-                        text_color=T.ON_GOLD
-                    ).pack(padx=5)
+                if show_pill and not slot["pill_visible"]:
+                    slot["pill"].pack(side=tk.LEFT, padx=(5, 0))
+                    slot["pill_visible"] = True
+                elif not show_pill and slot["pill_visible"]:
+                    slot["pill"].pack_forget()
+                    slot["pill_visible"] = False
 
                 sub_txt = f"{T.fmt_cop(item['precio'])} c/u"
                 if item.get("nota"):
                     nota_corta = (item["nota"][:18] + "…") if len(item["nota"]) > 19 else item["nota"]
                     sub_txt += f" · {nota_corta}"
-                lbl_u = ctk.CTkLabel(
-                    mid, text=sub_txt, font=T.font(10),
-                    text_color=T.TEXT_MUTED, anchor="w"
-                )
-                lbl_u.pack(fill=tk.X)
+                slot["lbl_u"].configure(text=sub_txt, bg=row_bg_hex, fg=txt_mut)
+                slot["tip"].text = f"{item['nombre']}\nRef: {item.get('codigo') or '---'} · ID #{item['id']}\nClic para editar nota o quitar línea"
 
-                # Clic en la fila abre detalle completo (nombre completo, ID, Ref, nota, quitar)
-                tip_linea = f"{item['nombre']}\nRef: {item.get('codigo') or '---'} · ID #{item['id']}\nClic para editar nota o quitar línea"
-                RondaTooltip(lbl_n, tip_linea)
-                for w in (lbl_thumb, mid, top_mid, lbl_n, lbl_u, lbl_sub):
-                    w.bind("<Button-1>", lambda _e, i=idx: self._abrir_detalle_linea(i))
+                slot["sep"].configure(bg=border_hex)
+                if show_sep and not slot["sep_visible"]:
+                    slot["sep"].pack(fill=tk.X, padx=10)
+                    slot["sep_visible"] = True
+                elif not show_sep and slot["sep_visible"]:
+                    slot["sep"].pack_forget()
+                    slot["sep_visible"] = False
 
-                if idx < len(self.app.carrito) - 1 and not es_ultimo:
-                    ctk.CTkFrame(self.frame_carro_items, height=1, fg_color=T.BORDER_SUBTLE, corner_radius=0).pack(
-                        fill=tk.X, padx=10
-                    )
+            for idx in range(n_items, len(self._cart_row_pool)):
+                slot = self._cart_row_pool[idx]
+                if slot["mapped"]:
+                    slot["container"].pack_forget()
+                    slot["mapped"] = False
 
         try:
             desc = max(0.0, float((self.entry_descuento.get() or "0").replace(",", "").replace(".", "")))
@@ -1433,10 +1772,12 @@ class PosTab:
         item = self.app.carrito[idx]
         nueva = item["cantidad"] + delta
         if nueva <= 0:
+            prev_pid = self._ultimo_producto_id
             self.app.carrito.pop(idx)
             if not self.app.carrito:
                 self._ultimo_carro_clave = None
                 self._ultimo_producto_id = None
+                self._actualizar_resaltado_tarjeta(prev_pid, None)
         else:
             disp = database.obtener_stock_disponible_producto(item["id"])
             en_otros = sum(x["cantidad"] for j, x in enumerate(self.app.carrito) if x["id"] == item["id"] and j != idx)
@@ -1457,12 +1798,13 @@ class PosTab:
 
     def pos_vaciar_carrito(self):
         if self.app.carrito and messagebox.askyesno("Vaciar Pedido", "¿Limpiar todos los productos del pedido actual?"):
+            prev_pid = self._ultimo_producto_id
             self.app.carrito = []
             self._ultimo_carro_clave = None
             self._ultimo_producto_id = None
             self.pos_actualizar_tabla_carrito()
             if self.modo_vista == "botonera":
-                self._cargar_botonera(self.entry_busca_pos.get())
+                self._actualizar_resaltado_tarjeta(prev_pid, None)
 
     # ==========================================================
     # BÚSQUEDA, TABLA CLÁSICA, MESAS, CLIENTE Y COBRO
@@ -1493,17 +1835,18 @@ class PosTab:
         except (tk.TclError, RuntimeError):
             pass
 
-    def pos_actualizar_lista_productos(self, filtro=""):
+    def pos_actualizar_lista_productos(self, filtro="", forzar_bd=False):
+        if forzar_bd:
+            self._cache_dirty = True
         if self.modo_vista == "botonera":
             self._cargar_botonera(filtro)
+            return
+        # Vista tabla perezosa: solo se llena cuando el usuario está viendo la tabla
         for item in self.tabla_pos_prod.get_children():
             self.tabla_pos_prod.delete(item)
-        cat = None if (filtro.strip() or self.categoria_activa in ("Populares", "⭐ Populares", "Todas")) else self.categoria_activa
-        productos = database.obtener_productos(filtro, categoria=cat)
+        productos = self._filtrar_productos_ram(filtro)
         for p in productos:
-            es_combo = p[10] if len(p) > 10 else 0
-            stock_disp = database.obtener_stock_disponible_producto(p[0]) if es_combo else p[6]
-            self.tabla_pos_prod.insert("", tk.END, values=(p[0], p[1] or "---", p[2], T.fmt_cop(p[5]), stock_disp))
+            self.tabla_pos_prod.insert("", tk.END, values=(p[0], p[1] or "---", p[2], T.fmt_cop(p[4]), p[5]))
 
     def pos_on_producto_select(self, event):
         seleccion = self.tabla_pos_prod.selection()
@@ -1614,6 +1957,7 @@ class PosTab:
             self.app.carrito = []
             self._ultimo_carro_clave = None
             self._ultimo_producto_id = None
+            self.invalidar_cache_catalogo()
             self.pos_actualizar_tabla_carrito()
             win._cerrar_seguro()
             messagebox.showinfo("Enviado", f"Productos cargados a {combo.get().split(' - ')[1]}.")
@@ -1730,22 +2074,35 @@ class PosTab:
             self._alternar_panel_cliente()
         self.pos_actualizar_tabla_carrito()
         self.entry_busca_pos.delete(0, tk.END)
-        self.pos_actualizar_lista_productos("")
+        self.pos_actualizar_lista_productos("", forzar_bd=True)
         self.entry_busca_pos.focus_set()
 
     def pos_on_busca_enter(self, event):
+        if self._busca_after_id is not None:
+            try:
+                self.app.root.after_cancel(self._busca_after_id)
+            except Exception:
+                pass
+            self._busca_after_id = None
+
         busqueda = self.entry_busca_pos.get().strip()
         if not busqueda:
             return
-        prods = database.obtener_productos(busqueda)
+        self._asegurar_cache_catalogo()
+        q = busqueda.lower()
+        prods = [
+            item for item in self._cache_productos
+            if q in item[1].lower() or q in item[2].lower() or q in item[3].lower()
+        ]
         if not prods:
             return
-        exacto = next((p for p in prods if str(p[1] or "").strip().lower() == busqueda.lower()), None)
+        exacto = next((p for p in prods if str(p[1] or "").strip().lower() == q), None)
         elegido = exacto or (prods[0] if len(prods) == 1 else None)
         if elegido:
-            img_r = elegido[11] if len(elegido) > 11 else ""
-            es_c = elegido[10] if len(elegido) > 10 else 0
-            self._agregar_rapido_click(elegido[0], elegido[1] or "", elegido[2], float(elegido[5]), img_r, elegido[3] or "", es_c)
+            self._agregar_rapido_click(
+                elegido[0], elegido[1], elegido[2], float(elegido[4]),
+                elegido[9], elegido[3], elegido[8]
+            )
             self.entry_busca_pos.delete(0, tk.END)
             self.pos_actualizar_lista_productos("")
             self.entry_busca_pos.focus_set()

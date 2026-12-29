@@ -208,10 +208,31 @@ def get_font_family():
     return _FONT_FAMILY_CACHE
 
 
+_CTK_FONT_CACHE = {}
+
+
 def font(size=12, weight="normal"):
     """Devuelve tupla de fuente consistente con la familia activa."""
     fam = get_font_family()
     return (fam, size, weight) if weight and weight != "normal" else (fam, size)
+
+
+def ctk_font(size=12, weight="normal"):
+    """Devuelve una instancia compartida de CTkFont (con escala DPI exacta) para labels nativos rápidos."""
+    key = (int(size), weight or "normal")
+    cached = _CTK_FONT_CACHE.get(key)
+    if cached is not None:
+        return cached
+    fam = get_font_family()
+    try:
+        import customtkinter as ctk
+        w = "bold" if weight == "bold" else "normal"
+        slant = "italic" if weight == "italic" else "roman"
+        f_obj = ctk.CTkFont(family=fam, size=int(size), weight=w, slant=slant)
+        _CTK_FONT_CACHE[key] = f_obj
+        return f_obj
+    except Exception:
+        return (fam, -abs(int(size)), weight) if weight and weight != "normal" else (fam, -abs(int(size)))
 
 
 def is_dark():
