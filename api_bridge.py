@@ -384,6 +384,24 @@ class RondaAPI:
     def check_updates(self):
         return updater.consultar_actualizacion()
 
+    def _close_window_safe(self):
+        win = self._window_ref
+        if win is None:
+            return
+        try:
+            win.destroy()
+        except Exception:
+            pass
+
+    def start_update_download(self):
+        return updater.iniciar_descarga_actualizacion()
+
+    def get_update_progress(self):
+        return {"ok": True, **updater.obtener_progreso_actualizacion()}
+
+    def install_update(self):
+        return updater.ejecutar_instalador_actualizacion(close_window_cb=self._close_window_safe)
+
     def get_sync_status(self):
         return {
             "estado": sync.estado_sincronizacion,

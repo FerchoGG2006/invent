@@ -14,7 +14,7 @@ import time
 import traceback
 
 from utils import py_hotupdate
-from utils.updater import APP_VERSION
+from utils.updater import APP_VERSION, limpiar_instaladores_descargados
 
 database = None
 LocalAssetServer = None
@@ -330,6 +330,10 @@ def _ejecutar_app(smoke_test=False, capture_dir=None):
             os.makedirs(capture_dir, exist_ok=True)
     else:
         _verificar_y_migrar_datos()
+        try:
+            limpiar_instaladores_descargados()
+        except Exception:
+            pass
         try:
             database.init_db()
         except Exception as exc:

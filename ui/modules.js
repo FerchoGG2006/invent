@@ -1341,12 +1341,12 @@
             '</tbody></table></div>'
         ) : (
           '<div class="r-panel" style="max-width:720px;display:flex;flex-direction:column;gap:14px;">' +
+            '<div id="aj-update-card" class="update-card"></div>' +
             '<div class="diff-box ' + (lic.acceso_permitido ? 'ok' : 'bad') + '"><span>Licencia: <strong>' + esc(lic.estado) + '</strong> · Plan ' + esc(lic.plan) + '</span><span>' + esc(lic.fecha_vence || 'Sin vencimiento') + '</span></div>' +
             '<div class="diff-box"><span>Estado sincronización en la nube</span><strong>' + esc((data.sync && data.sync.estado) || 'Local') + '</strong></div>' +
             '<div class="field-group"><label class="field-label" for="cf-sb-url">Supabase URL (opcional)</label><input id="cf-sb-url" class="r-input" value="' + esc(data.supabase_url || '') + '"></div>' +
             '<div class="field-group"><label class="field-label" for="cf-sb-key">Supabase Anon Key (opcional)</label><input id="cf-sb-key" type="password" class="r-input" value="' + esc(data.supabase_key || '') + '"></div>' +
-            '<div style="display:flex;gap:8px;justify-content:space-between;">' +
-              '<button type="button" class="r-btn" id="cf-check-upd">Buscar actualizaciones</button>' +
+            '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
               '<button type="button" class="r-btn r-primary" id="cf-save-sb">Guardar nube</button>' +
             '</div>' +
           '</div>'
@@ -1354,6 +1354,9 @@
       '</div>';
 
     host.querySelectorAll('[data-as]').forEach((b) => { b.onclick = () => { state.ajustesSubtab = b.dataset.as; renderAjustesView(data); }; });
+    if (state.ajustesSubtab === 'sistema' && window.RondaApp && window.RondaApp.refreshUpdateCard) {
+      window.RondaApp.refreshUpdateCard();
+    }
     const saveBtn = document.getElementById('cf-save');
     if (saveBtn) saveBtn.onclick = async () => {
       const r = await api('save_config', {
@@ -1379,15 +1382,6 @@
     if (sbBtn) sbBtn.onclick = async () => {
       const r = await api('save_config', { supabase_url: document.getElementById('cf-sb-url').value.trim(), supabase_key: document.getElementById('cf-sb-key').value.trim() });
       toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
-    };
-    const updBtn = document.getElementById('cf-check-upd');
-    if (updBtn) updBtn.onclick = async () => {
-      const u = await api('check_updates');
-      if (u.update_available) {
-        if (await confirmModal({ title: 'Actualización disponible', message: 'Ronda v' + u.remote_version + ' está disponible. ¿Abrir descarga oficial?', confirmLabel: 'Abrir' })) {
-          api('open_external', u.url);
-        }
-      } else toast('Estás en la versión más reciente (v' + (u.current_version || '2.0.0') + ')', 'success');
     };
     const usNew = document.getElementById('us-new');
     if (usNew) usNew.onclick = () => {

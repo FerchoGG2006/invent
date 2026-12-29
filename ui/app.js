@@ -105,6 +105,7 @@
     document.getElementById('user-avatar').textContent = (u.nombre || u.usuario || 'A').charAt(0).toUpperCase();
     applyTheme(state.config.tema);
     applyResponsiveSidebar();
+    renderUpdateBanner();
     await switchView('pos');
   }
 
@@ -134,6 +135,7 @@
       state.user = null;
       window.RondaPOS.clearCartState();
       window.RondaPOS.renderLoginView();
+      renderUpdateBanner();
     };
 
     document.addEventListener('click', () => {
@@ -268,16 +270,196 @@
     // Verificar red y actualizaciones de base (.exe) en segundo plano sin bloquear el arranque
     setTimeout(pollNetwork, 1200);
     setInterval(pollNetwork, 45000);
-    setTimeout(async () => {
-      const upd = await api('check_updates');
-      if (upd && upd.update_available) {
-        toast('Nueva versión disponible: Ronda v' + upd.remote_version, 'warning', 5500);
+    setTimeout(() => checkForUpdates(true), 2200);
+  }
+
+  let _updPollTimer = null;
+
+  function _fmtMb(bytes) {
+    const b = Number(bytes || 0);
+    return b > 0 ? (b / (1024 * 1024)).toFixed(1) + ' MB' : '';
+  }
+
+  function _directExeUrl(upd) {
+    if (upd && upd.download_url && String(upd.download_url).endsWith('.exe')) return upd.download_url;
+    const ver = String((upd && upd.remote_version) || '').replace(/^[vV]/, '');
+    return ver ? ('https://github.com/FerchoGG2006/invent/releases/download/v' + ver + '/Ronda_Setup_' + ver + '.exe') : ((upd && upd.url) || '');
+  }
+
+  function _buildUpdateStatusText(upd, prog) {
+    if (state.updateFallbackNote) return { title: 'Descarga directa iniciada (v' + upd.remote_version + ')', sub: state.updateFallbackNote, btnLabel: 'Descargar de nuevo', disabled: false, pct: 0, showBar: false };
+    if (!prog || prog.status === 'idle') {
+      return { title: 'Nueva versión disponible: Ronda v' + upd.remote_version, sub: 'Se descarga e instala aquí mismo, sin abrir el navegador.', btnLabel: 'Descargar', disabled: false, pct: 0, showBar: false };
+    }
+    if (prog.status === 'downloading') {
+      const pct = Number(prog.percent || 0);
+      const sizeTxt = prog.total_bytes > 0 ? (_fmtMb(prog.downloaded_bytes) + ' / ' + _fmtMb(prog.total_bytes)) : _fmtMb(prog.downloaded_bytes);
+      return { title: 'Descargando Ronda v' + (prog.version || upd.remote_version) + '… ' + pct + '%', sub: sizeTxt || 'Conectando con la descarga oficial…', btnLabel: pct + '%', disabled: true, pct, showBar: true };
+    }
+    if (prog.status === 'verifying') {
+      return { title: 'Verificando Ronda v' + (prog.version || upd.remote_version) + '…', sub: 'Comprobando integridad SHA-256 antes de instalar.', btnLabel: 'Verificando…', disabled: true, pct: 99, showBar: true };
+    }
+    if (prog.status === 'ready') {
+      return { title: 'Ronda v' + (prog.version || upd.remote_version) + ' lista para instalar', sub: 'Se actualizará automáticamente y volverá a abrir.', btnLabel: 'Instalar ahora', disabled: false, pct: 100, showBar: true };
+    }
+    if (prog.status === 'installing') {
+      return { title: 'Instalando Ronda v' + (prog.version || upd.remote_version) + '…', sub: 'Ronda se cerrará y volverá a abrir sola en unos segundos.', btnLabel: 'Instalando…', disabled: true, pct: 100, showBar: true };
+    }
+    return { title: 'Error al descargar v' + upd.remote_version, sub: prog.error || 'Intenta nuevamente.', btnLabel: 'Reintentar', disabled: false, pct: 0, showBar: false };
+  }
+
+  function refreshUpdateCard() {
+    const card = document.getElementById('aj-update-card');
+    if (!card) return;
+    const upd = state.updateInfo;
+    const prog = state.updateProgress;
+    const curVer = state.version || (upd && upd.current_version) || '2.3.1';
+    if (upd && upd.update_available) {
+      const info = _buildUpdateStatusText(upd, prog);
+      card.innerHTML =
+        '<div class="update-card-top">' +
+          '<div><strong>Ronda v' + esc(curVer) + '</strong> <span class="badge badge-warning" style="margin-left:6px;">Nueva v' + esc(upd.remote_version) + '</span>' +
+          '<div class="update-card-meta" style="margin-top:4px;">' + esc(info.sub) + '</div></div>' +
+          '<div style="display:flex;gap:8px;">' +
+            '<button type="button" class="r-btn r-btn-sm" id="cf-check-upd">Revisar</button>' +
+            '<button type="button" class="r-btn r-btn-sm r-primary" id="cf-dl-upd"' + (info.disabled ? ' disabled' : '') + '>' + esc(info.btnLabel === 'Descargar' ? 'Descargar e instalar' : info.btnLabel) + '</button>' +
+          '</div>' +
+        '</div>' +
+        (info.showBar ? '<div class="update-progress-track"><div class="update-progress-fill" style="width:' + info.pct + '%;"></div></div>' : '');
+    } else {
+      card.innerHTML =
+        '<div class="update-card-top">' +
+          '<div><strong>Ronda v' + esc(curVer) + '</strong> <span class="badge badge-success" style="margin-left:6px;">Actualizada</span>' +
+          '<div class="update-card-meta" style="margin-top:4px;">Los cambios de interfaz y lógica Python se aplican solos al abrir Ronda.</div></div>' +
+          '<button type="button" class="r-btn r-btn-sm" id="cf-check-upd">Buscar actualizaciones</button>' +
+        '</div>';
+    }
+    const chkBtn = document.getElementById('cf-check-upd');
+    if (chkBtn) chkBtn.onclick = async () => {
+      chkBtn.disabled = true;
+      const u = await checkForUpdates(false);
+      chkBtn.disabled = false;
+      if (u && !u.update_available && u.ok) toast('Estás en la versión más reciente (v' + (u.current_version || curVer) + ')', 'success');
+      else if (u && !u.ok) toast('Sin conexión para comprobar actualizaciones.', 'warning');
+    };
+    const dlBtn = document.getElementById('cf-dl-upd');
+    if (dlBtn) dlBtn.onclick = () => startUpdateDownload();
+  }
+
+  function renderUpdateBanner() {
+    let el = document.getElementById('ronda-update-banner');
+    const upd = state.updateInfo;
+    const prog = state.updateProgress;
+    if (!upd || !upd.update_available || state.updateDismissed) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'ronda-update-banner';
+      document.body.appendChild(el);
+    }
+    el.className = 'update-banner' + (state.user ? ' in-workspace' : '');
+    const info = _buildUpdateStatusText(upd, prog);
+    el.innerHTML =
+      '<div class="update-banner-row">' +
+        '<div class="update-banner-text"><strong>' + esc(info.title) + '</strong><span>' + esc(info.sub) + '</span></div>' +
+        '<button type="button" class="update-banner-btn" id="upd-b-action"' + (info.disabled ? ' disabled' : '') + '>' + esc(info.btnLabel) + '</button>' +
+        (prog && (prog.status === 'downloading' || prog.status === 'verifying' || prog.status === 'installing') ? '' : '<button type="button" class="update-banner-close" id="upd-b-close" title="Ocultar">&times;</button>') +
+      '</div>' +
+      (info.showBar ? '<div class="update-progress-track"><div class="update-progress-fill" style="width:' + info.pct + '%;"></div></div>' : '');
+    const act = document.getElementById('upd-b-action');
+    if (act) act.onclick = () => startUpdateDownload();
+    const cls = document.getElementById('upd-b-close');
+    if (cls) cls.onclick = () => { state.updateDismissed = true; renderUpdateBanner(); };
+  }
+
+  function _stopPoll() {
+    if (_updPollTimer) { clearInterval(_updPollTimer); _updPollTimer = null; }
+  }
+
+  async function _installReadyUpdate() {
+    const r = await api('install_update');
+    if (r && r.ok) {
+      state.updateProgress = Object.assign({}, state.updateProgress || {}, { status: 'installing', percent: 100 });
+    } else if (r && r.error) {
+      state.updateProgress = Object.assign({}, state.updateProgress || {}, { status: 'ready', error: r.error });
+      toast(r.error, 'warning', 4500);
+    }
+    renderUpdateBanner();
+    refreshUpdateCard();
+  }
+
+  async function startUpdateDownload() {
+    const upd = state.updateInfo;
+    if (!upd || !upd.update_available) return;
+    state.updateDismissed = false;
+    state.updateFallbackNote = '';
+
+    // Si ya está lista en memoria/disco, instalar directo
+    if (state.updateProgress && state.updateProgress.status === 'ready') {
+      await _installReadyUpdate();
+      return;
+    }
+
+    // Verificar si el .exe actual soporta descarga interna (v2.3.1+)
+    const hasNative = Boolean(window.pywebview && window.pywebview.api && typeof window.pywebview.api.start_update_download === 'function');
+    if (!hasNative) {
+      const directUrl = _directExeUrl(upd);
+      if (directUrl) {
+        api('open_external', directUrl);
+        state.updateFallbackNote = 'Ábrelo una vez para activar descargas automáticas dentro de Ronda.';
+        renderUpdateBanner();
+        refreshUpdateCard();
       }
-    }, 3500);
+      return;
+    }
+
+    const res = await api('start_update_download');
+    if (!res || !res.ok) {
+      state.updateProgress = { status: 'error', error: (res && res.error) || 'No se pudo iniciar la descarga.' };
+      renderUpdateBanner();
+      refreshUpdateCard();
+      return;
+    }
+    state.updateProgress = res.progress || { status: 'downloading', percent: 0, downloaded_bytes: 0, total_bytes: 0, version: upd.remote_version };
+    renderUpdateBanner();
+    refreshUpdateCard();
+
+    if (state.updateProgress.status === 'ready') {
+      await _installReadyUpdate();
+      return;
+    }
+
+    _stopPoll();
+    _updPollTimer = setInterval(async () => {
+      const pr = await api('get_update_progress');
+      if (!pr || !pr.ok) return;
+      state.updateProgress = pr;
+      renderUpdateBanner();
+      refreshUpdateCard();
+      if (pr.status === 'ready') {
+        _stopPoll();
+        await _installReadyUpdate();
+      } else if (pr.status === 'error' || pr.status === 'installing') {
+        _stopPoll();
+      }
+    }, 300);
+  }
+
+  async function checkForUpdates(silent = true) {
+    const upd = await api('check_updates');
+    if (upd && upd.ok) {
+      state.updateInfo = upd;
+      if (upd.update_available && !silent) state.updateDismissed = false;
+      renderUpdateBanner();
+      refreshUpdateCard();
+    }
+    return upd;
   }
 
   // Hooks limpios para smoke test y capturas reales en Windows CI
-  window.RondaApp = { enterWorkspace, switchView, toggleTheme, updateBadges, syncBrandLabels };
+  window.RondaApp = { enterWorkspace, switchView, toggleTheme, updateBadges, syncBrandLabels, checkForUpdates, startUpdateDownload, refreshUpdateCard, renderUpdateBanner };
   window.__RONDA_TEST__ = {
     getState: () => ({
       view: state.activeView,

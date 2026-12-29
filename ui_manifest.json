@@ -1,14 +1,14 @@
 {
-  "ui_version": "2.3.0",
+  "ui_version": "2.3.1",
   "min_exe_version": "2.1.0",
   "files": {
     "ui/app.js": {
-      "sha256": "aefe3c87194fa4971d5df8650debbcf79848a01dbd7c6397b5c4518c19a486a8",
-      "size": 15131
+      "sha256": "ff0746523474f3c070d44a5501441f7abac00d0586bbbc298c72e50bf7964c38",
+      "size": 24275
     },
     "ui/core.js": {
-      "sha256": "d8a8093cd16e39bbc2e8013b3afa14375db6ebdb406727affece9b524e7dab04",
-      "size": 15537
+      "sha256": "89eef661edacf14add6d665a81afa7474113e6afb8dd3da401d54d2805b67104",
+      "size": 15641
     },
     "ui/icons.js": {
       "sha256": "a1d38addb0631b77fca75f642b78851cb18ec3ad1f48d9d127a9999304dda30b",
@@ -19,16 +19,16 @@
       "size": 5255
     },
     "ui/modules.js": {
-      "sha256": "7b5129edc1c46ba339f3faf04e1798186922c0f2faf580b8f9106fdc4bb57263",
-      "size": 98013
+      "sha256": "3cb3e2fb69953b58b49b7814502eab46628fbc939b190856ee664047ea4f1dc1",
+      "size": 97586
     },
     "ui/pos_and_login.js": {
       "sha256": "5ff1f0aed935819b848c56b6953851efc417d57698283988546ab72cfc7c8e66",
       "size": 71404
     },
     "ui/ronda.css": {
-      "sha256": "32b265b0eb3d1ed314f71bdb90c1dec8daefa171dc6d7d231ecc6553c7ea4b88",
-      "size": 51357
+      "sha256": "0d6c43d2c3eee8349ad9123a417029cf1c63d96ed24cd86f663a0fd308b8f60f",
+      "size": 53669
     }
   }
 }
