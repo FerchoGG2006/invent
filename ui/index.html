@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="es" data-ronda="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ronda — Estancos y Resto-bares</title>
+  <link rel="stylesheet" href="/ui/ronda.css">
+</head>
+<body class="r-ui">
+  <div id="aria-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- VISTA LOGIN / ACTIVACIÓN -->
+  <section id="login-view" class="login-view" aria-label="Inicio de sesión">
+    <aside class="login-brand">
+      <div>
+        <button id="login-logo-trigger" class="login-logo-trigger" type="button" title="Ronda">
+          <div class="login-logo-mark">
+            <img src="/assets/copa.png" alt="Ronda">
+          </div>
+          <div>
+            <div class="brand-wordmark">RONDA</div>
+            <div id="login-brand-business" class="brand-business">Estancos y Resto-bares</div>
+          </div>
+        </button>
+      </div>
+
+      <div class="login-pitch">
+        <h1>Control ágil para tu barra, mesas e inventario.</h1>
+        <p>Opera en mostrador incluso sin internet. Cierra turnos cuadrados, gestiona fiados y emite comandas al instante.</p>
+        <ul class="login-highlights" id="login-highlights"></ul>
+      </div>
+
+      <div class="login-brand-footer">
+        <span id="login-version">Ronda v2.0.0</span>
+        <span id="login-license-pill" class="badge badge-warning">Verificando licencia…</span>
+      </div>
+    </aside>
+
+    <main class="login-panel-wrap">
+      <div class="login-theme-corner">
+        <button id="login-theme-btn" class="r-btn r-btn-sm" type="button" aria-label="Cambiar modo día o noche"></button>
+      </div>
+      <div id="login-card" class="login-card"></div>
+    </main>
+  </section>
+
+  <!-- SHELL PRINCIPAL -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="mobile-topbar">
+      <button id="mobile-menu-btn" class="sidebar-collapse-btn" type="button" aria-label="Abrir menú"></button>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <img src="/assets/copa.png" alt="" width="24" height="24">
+        <strong style="color:var(--r-gold);letter-spacing:0.08em;">RONDA</strong>
+      </div>
+      <span id="mobile-business-name" style="font-size:12px;color:#D2D5DC;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+    </header>
+
+    <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
+    <aside class="sidebar" aria-label="Navegación principal">
+      <div class="sidebar-brand">
+        <div class="sidebar-logo">
+          <img src="/assets/copa.png" alt="Ronda">
+        </div>
+        <div class="sidebar-brand-text">
+          <div class="sidebar-brand-title">RONDA</div>
+          <div id="sidebar-business-name" class="sidebar-brand-sub">Estanco</div>
+        </div>
+        <button id="sidebar-collapse-btn" class="sidebar-collapse-btn" type="button" aria-label="Compactar navegación" title="Compactar o expandir barra"></button>
+      </div>
+
+      <nav id="sidebar-nav" class="sidebar-nav"></nav>
+
+      <div class="sidebar-footer">
+        <button id="nav-ajustes" class="nav-item" type="button" data-view="ajustes" title="Ajustes y usuarios"></button>
+
+        <div class="theme-row">
+          <div class="theme-row-left">
+            <span id="theme-icon-slot"></span>
+            <span class="theme-label">Modo noche</span>
+          </div>
+          <button id="theme-switch" class="switch" type="button" role="switch" aria-checked="false" aria-label="Activar modo noche"></button>
+        </div>
+
+        <div class="user-card">
+          <div id="user-avatar" class="user-avatar">A</div>
+          <div class="user-meta">
+            <div id="user-name" class="user-name">Administrador</div>
+            <div id="user-role" class="user-role">Administrador</div>
+          </div>
+          <button id="logout-btn" class="logout-btn" type="button" aria-label="Cerrar sesión" title="Salir"></button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="workspace" id="workspace">
+      <section id="view-pos" class="view-panel active" aria-label="Venta rápida"></section>
+      <section id="view-mesas" class="view-panel" aria-label="Mesas y barra"></section>
+      <section id="view-caja" class="view-panel" aria-label="Caja y turnos"></section>
+      <section id="view-creditos" class="view-panel" aria-label="Créditos"></section>
+      <section id="view-inventario" class="view-panel" aria-label="Inventario"></section>
+      <section id="view-historial" class="view-panel" aria-label="Historial"></section>
+      <section id="view-proveedores" class="view-panel" aria-label="Proveedores"></section>
+      <section id="view-analiticas" class="view-panel" aria-label="Analíticas"></section>
+      <section id="view-ajustes" class="view-panel" aria-label="Ajustes y usuarios"></section>
+    </main>
+  </div>
+
+  <!-- Contenedor dinámico de modales accesibles -->
+  <div id="modal-root"></div>
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="/ui/icons.js"></script>
+  <script src="/ui/core.js"></script>
+  <script src="/ui/pos_and_login.js"></script>
+  <script src="/ui/modules.js"></script>
+  <script src="/ui/app.js"></script>
+</body>
+</html>

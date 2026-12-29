@@ -10,6 +10,8 @@ on:
       - "app.spec"
       - "installer.iss"
       - "assets/**"
+      - "ui/**"
+      - "api_bridge.py"
       - ".github/workflows/build-windows.yml"
 
 permissions:
@@ -32,7 +34,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Smoke test Python GUI on Windows
+      - name: Smoke test Python WebView2 GUI on Windows
         run: |
           python app.py --smoke-test
 
@@ -109,7 +111,7 @@ jobs:
           if ($setupFile) { $files += $setupFile.FullName }
           $zipFile = Get-ChildItem -Path "dist" -Filter "Ronda_Portable_*.zip" | Select-Object -First 1
           if ($zipFile) { $files += $zipFile.FullName }
-          $notes = "Ronda $tag - Implementación integral del sistema de diseño Ronda (tokens.json WCAG 2.1 Día y Noche en todas las pantallas y diálogos), barra lateral adaptable, Venta rápida con umbrales reales de inventario, detalle de línea y protección contra doble cobro, previsualización de diferencia al cerrar caja, saldo en vivo en abonos de créditos, analíticas accesibles y empaquetado 64-bit limpio."
+          $notes = "Ronda $tag - Nueva interfaz acelerada por GPU (Microsoft Edge WebView2 + pywebview) a 60 FPS sin parpadeos ni recarga por cuadros. Implementa al 100% el sistema de diseño oficial Ronda (ronda.css + tokens.json Día y Noche, degradado dorado real, animaciones cubic-bezier, gráficos SVG con tramas accesibles) conservando intacto el motor Python (SQLite, licencias offline, roles Admin/Cajero/Mesero, ESC/POS, WhatsApp, PDF/CSV y migración automática desde v1.x)."
           $exists = $true
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) { $exists = $false }

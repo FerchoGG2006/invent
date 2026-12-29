@@ -1,0 +1,2006 @@
+"""
+Puente Python <-> Edge WebView2 (pywebview) para Ronda v2.0.0.
+- Servidor HTTP local loopback (127.0.0.1:0) para servir ui/, assets/ y fotos de productos de forma segura.
+- RondaAPI: expone toda la lógica de negocio existente (database.py y utils/*) con control de roles en Python,
+  protección anti doble cobro y validación estricta del Panel del Creador.
+"""
+import datetime
+import http.server
+import mimetypes
+import os
+import re
+import shutil
+import sqlite3
+import sys
+import threading
+import urllib.parse
+import webbrowser
+
+import database
+from utils import branding, fiscal, licensing, network, pdf, printer, sync, tickets, updater
+
+
+def _base_resource_dir():
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return sys._MEIPASS
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _obtener_dir_datos():
+    return os.path.dirname(os.path.abspath(database.obtener_ruta_db()))
+
+
+def _obtener_dir_imagenes():
+    d = os.path.join(_obtener_dir_datos(), "imagenes_productos")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _safe_float(val, default=0.0):
+    try:
+        if val is None or val == "":
+            return default
+        return float(val)
+    except (ValueError, TypeError):
+        return default
+
+
+def _safe_int(val, default=0):
+    try:
+        if val is None or val == "":
+            return default
+        return int(round(float(val)))
+    except (ValueError, TypeError):
+        return default
+
+
+def _is_safe_url(url):
+    try:
+        parsed = urllib.parse.urlparse(str(url or "").strip())
+        return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+    except Exception:
+        return False
+
+
+def _product_img_url(pid, imagen_ruta="", nombre="", categoria="", es_combo=0):
+    # Si el producto tiene foto real existente en disco, servimos via /product-img/<pid>?v=<mtime>
+    if imagen_ruta and os.path.exists(imagen_ruta):
+        try:
+            ver = int(os.path.getmtime(imagen_ruta))
+        except OSError:
+            ver = 0
+        return f"/product-img/{int(pid)}?v={ver}"
+    resolved = branding.resolver_imagen_producto("", nombre, categoria, es_combo)
+    base = os.path.basename(resolved or "generico.png")
+    return f"/assets/products/{base}"
+
+
+def _format_product_tuple(p, include_cost=False):
+    # database.obtener_productos -> (id, codigo, nombre, categoria, precio_costo, precio_venta, stock, stock_minimo, margen_utilidad, unidad_medida, es_combo, imagen_ruta)
+    pid, codigo, nombre, categoria, costo, venta, stock, stock_min, margen, unidad, es_combo, img = p
+    nombre_limpio, presentacion = branding.separar_nombre_presentacion(nombre, unidad, es_combo)
+    data = {
+        "id": pid,
+        "codigo": codigo or "",
+        "nombre": nombre,
+        "nombre_corto": nombre_limpio,
+        "presentacion": presentacion,
+        "categoria": categoria or "General",
+        "precio_venta": float(venta or 0),
+        "stock": int(stock or 0),
+        "stock_minimo": int(stock_min or 0),
+        "unidad_medida": unidad or "Unidad",
+        "es_combo": int(es_combo or 0),
+        "imagen_ruta": img or "",
+        "imagen_url": _product_img_url(pid, img or "", nombre, categoria or "", int(es_combo or 0)),
+    }
+    if include_cost:
+        data["precio_costo"] = float(costo or 0)
+        data["margen_utilidad"] = float(margen or 0)
+    return data
+
+
+def _format_fast_product_tuple(p):
+    # database.obtener_productos_rapidos -> (id, codigo, nombre, categoria, precio_venta, stock, es_combo, vendidos, imagen_ruta, unidad_medida, stock_minimo)
+    pid, codigo, nombre, categoria, venta, stock, es_combo, vendidos, img, unidad, stock_min = p
+    nombre_limpio, presentacion = branding.separar_nombre_presentacion(nombre, unidad, es_combo)
+    return {
+        "id": pid,
+        "codigo": codigo or "",
+        "nombre": nombre,
+        "nombre_corto": nombre_limpio,
+        "presentacion": presentacion,
+        "categoria": categoria or "General",
+        "precio_venta": float(venta or 0),
+        "stock": int(stock or 0),
+        "stock_minimo": int(stock_min or 0),
+        "unidad_medida": unidad or "Unidad",
+        "es_combo": int(es_combo or 0),
+        "vendidos": int(vendidos or 0),
+        "imagen_url": _product_img_url(pid, img or "", nombre, categoria or "", int(es_combo or 0)),
+    }
+
+
+def _safe_join(base_dir, rel_path):
+    base_real = os.path.realpath(base_dir)
+    clean_rel = rel_path.lstrip("/").replace("\\", "/")
+    full_real = os.path.realpath(os.path.join(base_real, clean_rel))
+    if full_real == base_real or full_real.startswith(base_real + os.sep):
+        return full_real
+    return None
+
+
+def _build_http_handler():
+    base_dir = _base_resource_dir()
+    ui_dir = os.path.join(base_dir, "ui")
+    assets_dir = os.path.join(base_dir, "assets")
+
+    extra_mimes = {
+        ".js": "application/javascript; charset=utf-8",
+        ".mjs": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".html": "text/html; charset=utf-8",
+        ".json": "application/json; charset=utf-8",
+        ".svg": "image/svg+xml",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".ico": "image/x-icon",
+    }
+
+    class RondaAssetHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            # Silenciar logs HTTP para evitar llenar stdout en app empaquetada
+            pass
+
+        def _send_file(self, path, cache_control="no-cache"):
+            if not path or not os.path.isfile(path):
+                self.send_error(404, "Not found")
+                return
+            ext = os.path.splitext(path)[1].lower()
+            ctype = extra_mimes.get(ext) or mimetypes.guess_type(path)[0] or "application/octet-stream"
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+                if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                    ctype = "image/png"
+                elif data.startswith(b"\xff\xd8\xff"):
+                    ctype = "image/jpeg"
+                elif len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+                    ctype = "image/webp"
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", cache_control)
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(data)
+            except OSError:
+                self.send_error(500, "Read error")
+
+        def do_HEAD(self):
+            self.do_GET()
+
+        def do_GET(self):
+            parsed = urllib.parse.urlparse(self.path)
+            raw_path = urllib.parse.unquote(parsed.path or "/")
+
+            if raw_path in ("/", "/index.html"):
+                self._send_file(os.path.join(ui_dir, "index.html"), "no-cache")
+                return
+
+            if raw_path.startswith("/ui/"):
+                rel = raw_path[4:]
+                target = _safe_join(ui_dir, rel)
+                self._send_file(target, "no-cache")
+                return
+
+            if raw_path.startswith("/assets/"):
+                rel = raw_path[8:]
+                target = _safe_join(assets_dir, rel)
+                self._send_file(target, "public, max-age=3600")
+                return
+
+            m = re.fullmatch(r"/product-img/(\d+)", raw_path)
+            if m:
+                pid = int(m.group(1))
+                prod = database.obtener_producto_por_id(pid)
+                if not prod:
+                    self._send_file(branding.obtener_ruta_asset(os.path.join("products", "generico.png")), "no-cache")
+                    return
+                # obtener_producto_por_id -> comprobar longitud para evitar IndexError
+                img_ruta = ""
+                nombre = ""
+                cat = ""
+                es_combo = 0
+                try:
+                    # SELECT id, codigo, nombre, categoria, precio_costo, precio_venta, stock, stock_minimo, imagen_ruta, unidad_medida, proveedor_id, margen_utilidad, es_combo
+                    nombre = prod[2] if len(prod) > 2 else ""
+                    cat = prod[3] if len(prod) > 3 else ""
+                    img_ruta = prod[8] if len(prod) > 8 else ""
+                    es_combo = prod[12] if len(prod) > 12 else 0
+                except Exception:
+                    pass
+                resolved = branding.resolver_imagen_producto(img_ruta or "", nombre or "", cat or "", int(es_combo or 0))
+                self._send_file(resolved, "no-cache")
+                return
+
+            # Fallback por si el HTML pide rutas relativas en raíz (/ronda.css, /app.js, /icons.js)
+            if "/" not in raw_path.lstrip("/"):
+                target = _safe_join(ui_dir, raw_path.lstrip("/"))
+                if target and os.path.isfile(target):
+                    self._send_file(target, "no-cache")
+                    return
+
+            self.send_error(404, "Not found")
+
+    return RondaAssetHandler
+
+
+class LocalAssetServer:
+    """Servidor HTTP local en hilo daemon ligado exclusivamente a 127.0.0.1."""
+
+    def __init__(self):
+        handler = _build_http_handler()
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.port = self._server.server_address[1]
+        self.base_url = f"http://127.0.0.1:{self.port}"
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    def start(self):
+        self._thread.start()
+        return self.base_url
+
+    def stop(self):
+        try:
+            self._server.shutdown()
+            self._server.server_close()
+        except Exception:
+            pass
+
+
+class RondaAPI:
+    """API JS expuesta a pywebview (window.pywebview.api.<metodo>)."""
+
+    def __init__(self, window_ref=None):
+        self._window_ref = window_ref
+        self._current_user = None
+        self._creator_unlocked = False
+        self._checkout_lock = threading.Lock()
+        self._online = True
+
+    def attach_window(self, window):
+        self._window_ref = window
+
+    # ---- Helpers internos de sesión y roles ----
+    def _cfg(self):
+        return database.obtener_configuracion() or {}
+
+    def _user_dict(self):
+        if not self._current_user:
+            return None
+        u = self._current_user
+        if isinstance(u, dict):
+            return {
+                "id": int(u["id"]),
+                "nombre": u.get("nombre") or u["usuario"],
+                "usuario": u["usuario"],
+                "rol": u["rol"],
+            }
+        uid, nombre, usuario, rol = u[:4]
+        return {
+            "id": uid,
+            "nombre": nombre or usuario,
+            "usuario": usuario,
+            "rol": rol,
+        }
+
+    def _es_admin(self):
+        ud = self._user_dict()
+        return bool(ud and ud["rol"] == "Administrador")
+
+    def _usuario_id(self):
+        ud = self._user_dict()
+        return int(ud["id"]) if ud else 1
+
+    def _require_login(self):
+        if not self._current_user:
+            return False, "Sesión no iniciada."
+        return True, ""
+
+    def _require_admin(self):
+        ok, msg = self._require_login()
+        if not ok:
+            return False, msg
+        if not self._es_admin():
+            return False, "Acción permitida solo para Administrador."
+        return True, ""
+
+    def _normalize_theme(self, tema):
+        t = str(tema or "").strip().lower()
+        if t in ("dark", "oscuro", "noche"):
+            return "dark"
+        return "light"
+
+    def _lic_dict(self):
+        lic = dict(licensing.obtener_estado_licencia() or {})
+        lic["acceso_permitido"] = bool(lic.get("permitido", lic.get("acceso_permitido", False)))
+        lic["fecha_vence"] = lic.get("vence") or lic.get("fecha_vence") or ""
+        return lic
+
+    def _public_config(self):
+        cfg = self._cfg()
+        return {
+            "nombre_empresa": cfg.get("nombre_empresa") or "Mi Estanco",
+            "propietario": cfg.get("propietario") or "",
+            "telefono": cfg.get("telefono") or "",
+            "direccion": cfg.get("direccion") or "",
+            "mensaje_ticket": cfg.get("mensaje_ticket") or "¡Gracias por su compra!",
+            "impresora_ticket": cfg.get("impresora_ticket") or "",
+            "pais_operacion": cfg.get("pais_operacion") or "Colombia",
+            "tema": self._normalize_theme(cfg.get("tema") or "Light"),
+            "whatsapp_dueno": cfg.get("whatsapp_dueno") or "",
+            "propina_porcentaje": float(cfg.get("propina_porcentaje") if cfg.get("propina_porcentaje") is not None else 10.0),
+            "tipo_negocio": cfg.get("tipo_negocio") or "Estanco / Resto-bar",
+            "supabase_configurado": bool(cfg.get("supabase_url") and cfg.get("supabase_key")),
+            "label_id_fiscal": fiscal.obtener_label_id_fiscal(cfg.get("pais_operacion") or "Colombia"),
+            "label_id_corto": fiscal.obtener_label_id_corto(cfg.get("pais_operacion") or "Colombia"),
+        }
+
+    # ---- Bootstrap, Auth, Licencia y Tema ----
+    def bootstrap(self):
+        cfg = self._public_config()
+        lic = self._lic_dict()
+        rec = licensing.cargar_credenciales_recordadas() or {}
+        u_rec = rec.get("usuario", "") if isinstance(rec, dict) else ""
+        p_rec = rec.get("clave", "") if isinstance(rec, dict) else ""
+        user_count = database.obtener_cantidad_usuarios()
+        return {
+            "ok": True,
+            "version": updater.APP_VERSION,
+            "config": cfg,
+            "licencia": lic,
+            "has_users": user_count > 0,
+            "remembered": {"usuario": u_rec or "", "has_password": bool(p_rec), "clave": p_rec or ""},
+            "vendor_whatsapp": licensing.formatear_whatsapp_vendedor(),
+            "user": self._user_dict(),
+            "metodos_pago": list(database.METODOS_PAGO),
+            "metodos_individuales": list(database.METODOS_PAGO_INDIVIDUALES),
+            "sync": self.get_sync_status(),
+            "alertas_stock": int(database.obtener_alertas_stock() or 0),
+        }
+
+    def check_network(self):
+        online = network.verificar_conexion_internet()
+        self._online = online
+        return {"ok": True, "online": online}
+
+    def check_updates(self):
+        return updater.consultar_actualizacion()
+
+    def get_sync_status(self):
+        return {
+            "estado": sync.estado_sincronizacion,
+            "ultimo_intento": sync.ultimo_intento,
+            "ultimo_error": sync.ultimo_error,
+        }
+
+    def set_theme(self, tema):
+        norm = self._normalize_theme(tema)
+        db_val = "Dark" if norm == "dark" else "Light"
+        cfg = self._cfg()
+        database.guardar_configuracion(
+            cfg.get("nombre_empresa") or "Mi Estanco",
+            cfg.get("propietario") or "",
+            cfg.get("telefono") or "",
+            cfg.get("direccion") or "",
+            cfg.get("mensaje_ticket") or "¡Gracias por su compra!",
+            cfg.get("impresora_ticket") or "",
+            cfg.get("pais_operacion") or "Colombia",
+            cfg.get("supabase_url") or "",
+            cfg.get("supabase_key") or "",
+            db_val,
+            cfg.get("whatsapp_dueno") or "",
+            float(cfg.get("propina_porcentaje") if cfg.get("propina_porcentaje") is not None else 10.0),
+            cfg.get("tipo_negocio") or "Estanco / Resto-bar",
+        )
+        return {"ok": True, "tema": norm}
+
+    def login(self, usuario, clave, recordar=False):
+        lic = self._lic_dict()
+        if not lic.get("acceso_permitido"):
+            return {"ok": False, "error": lic.get("mensaje") or "Licencia inactiva. Activa tu local primero."}
+        u = str(usuario or "").strip()
+        p = str(clave or "")
+        if not u or not p:
+            return {"ok": False, "error": "Ingresa usuario y contraseña."}
+        user_row = database.verificar_usuario(u, p)
+        if not user_row:
+            return {"ok": False, "error": "Usuario o contraseña incorrectos."}
+        self._current_user = user_row
+        self._creator_unlocked = False
+        if recordar:
+            licensing.guardar_credenciales_recordadas(u, p)
+        else:
+            licensing.limpiar_credenciales_recordadas()
+        return {
+            "ok": True,
+            "user": self._user_dict(),
+            "config": self._public_config(),
+            "alertas_stock": int(database.obtener_alertas_stock() or 0),
+        }
+
+    def logout(self):
+        self._current_user = None
+        self._creator_unlocked = False
+        return {"ok": True}
+
+    def activate_local(self, payload):
+        p = payload or {}
+        ok, msg = licensing.activar_local_con_codigo(
+            str(p.get("codigo") or "").strip(),
+            nombre_local=str(p.get("nombre_local") or "").strip(),
+            tipo_negocio=str(p.get("tipo_negocio") or "Estanco / Resto-bar").strip(),
+            whatsapp_dueno=str(p.get("whatsapp_dueno") or "").strip(),
+            admin_usuario=str(p.get("admin_usuario") or "").strip(),
+            admin_clave=str(p.get("admin_clave") or ""),
+            cargar_catalogo=bool(p.get("cargar_catalogo", True)),
+        )
+        return {
+            "ok": bool(ok),
+            "mensaje": msg,
+            "licencia": self._lic_dict(),
+            "config": self._public_config(),
+            "has_users": database.obtener_cantidad_usuarios() > 0,
+        }
+
+    def verify_admin_pin(self, clave):
+        txt = str(clave or "")
+        if not txt:
+            return {"ok": False, "error": "Ingresa la clave del administrador."}
+        with sqlite3.connect(database.DB_NAME) as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT id, nombre, usuario, rol, clave FROM usuarios WHERE rol = 'Administrador'")
+            rows = cur.fetchall()
+        hashed = database.hash_clave(txt)
+        for uid, nombre, usuario, rol, stored in rows:
+            if stored == hashed or stored == txt:
+                return {"ok": True, "autorizado_por": nombre or usuario}
+        return {"ok": False, "error": "Clave de administrador inválida."}
+
+    def open_external(self, url):
+        if not _is_safe_url(url):
+            return {"ok": False, "error": "URL no permitida."}
+        try:
+            webbrowser.open(str(url).strip())
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def open_vendor_support(self, kind="access", username=""):
+        if kind == "password":
+            url = licensing.build_vendor_password_support_url(str(username or ""))
+        else:
+            url = licensing.build_vendor_access_request_url()
+        if not url:
+            return {"ok": False, "error": "WhatsApp de soporte no configurado."}
+        return self.open_external(url)
+
+    def open_whatsapp(self, telefono, texto):
+        tel = str(telefono or "").strip()
+        if not tel:
+            return {"ok": False, "error": "No hay número de WhatsApp configurado."}
+        ok = tickets.abrir_whatsapp(tel, str(texto or ""))
+        return {"ok": bool(ok), "error": "" if ok else "Número de WhatsApp inválido."}
+
+    # ---- Panel Oculto del Creador (protegido por PIN en Python) ----
+    def creator_verify_pin(self, pin):
+        if licensing.verificar_pin_maestro(str(pin or "").strip()):
+            self._creator_unlocked = True
+            return {"ok": True, "state": self._creator_state_dict()}
+        self._creator_unlocked = False
+        return {"ok": False, "error": "PIN maestro incorrecto."}
+
+    def creator_lock(self):
+        self._creator_unlocked = False
+        return {"ok": True}
+
+    def _require_creator(self):
+        if not self._creator_unlocked:
+            return False, "Panel del creador bloqueado. Ingresa el PIN maestro."
+        return True, ""
+
+    def _creator_state_dict(self):
+        cfg = self._cfg()
+        users = [
+            {"id": u[0], "usuario": u[1], "rol": u[2], "nombre": u[3] or u[1]}
+            for u in database.obtener_usuarios()
+        ]
+        return {
+            "local_id": licensing.obtener_o_crear_local_id(),
+            "licencia": self._lic_dict(),
+            "vendor_whatsapp": licensing.obtener_whatsapp_vendedor(),
+            "config": {
+                "nombre_empresa": cfg.get("nombre_empresa") or "",
+                "propietario": cfg.get("propietario") or "",
+                "telefono": cfg.get("telefono") or "",
+                "direccion": cfg.get("direccion") or "",
+                "tipo_negocio": cfg.get("tipo_negocio") or "Estanco / Resto-bar",
+                "whatsapp_dueno": cfg.get("whatsapp_dueno") or "",
+                "supabase_url": cfg.get("supabase_url") or "",
+                "supabase_key": cfg.get("supabase_key") or "",
+            },
+            "db_path": database.obtener_ruta_db(),
+            "users": users,
+        }
+
+    def creator_get_state(self):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        return {"ok": True, "state": self._creator_state_dict()}
+
+    def creator_save_local_config(self, payload):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        p = payload or {}
+        cfg = self._cfg()
+        database.guardar_configuracion(
+            str(p.get("nombre_empresa") or cfg.get("nombre_empresa") or "Mi Estanco").strip(),
+            str(p.get("propietario") or cfg.get("propietario") or "").strip(),
+            str(p.get("telefono") or cfg.get("telefono") or "").strip(),
+            str(p.get("direccion") or cfg.get("direccion") or "").strip(),
+            cfg.get("mensaje_ticket") or "¡Gracias por su compra!",
+            cfg.get("impresora_ticket") or "",
+            cfg.get("pais_operacion") or "Colombia",
+            cfg.get("supabase_url") or "",
+            cfg.get("supabase_key") or "",
+            cfg.get("tema") or "Light",
+            str(p.get("whatsapp_dueno") or cfg.get("whatsapp_dueno") or "").strip(),
+            float(cfg.get("propina_porcentaje") if cfg.get("propina_porcentaje") is not None else 10.0),
+            str(p.get("tipo_negocio") or cfg.get("tipo_negocio") or "Estanco / Resto-bar").strip(),
+        )
+        return {"ok": True, "mensaje": "Datos del local actualizados.", "config": self._public_config()}
+
+    def creator_save_license(self, estado, plan, fecha_vence=""):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        licensing.guardar_licencia_manual(str(estado), str(plan), str(fecha_vence or "").strip())
+        return {"ok": True, "mensaje": "Licencia guardada.", "licencia": self._lic_dict()}
+
+    def creator_generate_code(self, plan="Anual", fecha_vence="", nombre_local=""):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res = licensing.generar_codigo_activacion(str(plan), str(fecha_vence or "").strip() or None)
+        if isinstance(res, (tuple, list)) and len(res) >= 2:
+            code, vence = str(res[0]), str(res[1] or "")
+        elif isinstance(res, dict):
+            code = res.get("codigo", "")
+            vence = res.get("fecha_vence", str(fecha_vence or ""))
+        else:
+            code, vence = str(res), str(fecha_vence or "")
+        wa_url = licensing.build_activation_code_whatsapp_url(code, str(plan), vence, str(nombre_local or ""))
+        return {"ok": True, "codigo": code, "fecha_vence": vence, "wa_url": wa_url}
+
+    def creator_save_whatsapp(self, telefono):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        licensing.guardar_whatsapp_vendedor(str(telefono or "").strip())
+        return {"ok": True, "mensaje": "WhatsApp de soporte guardado."}
+
+    def creator_change_pin(self, nuevo_pin):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        pin = str(nuevo_pin or "").strip()
+        if len(pin) < 4:
+            return {"ok": False, "error": "El PIN debe tener al menos 4 caracteres."}
+        licensing.cambiar_pin_maestro(pin)
+        return {"ok": True, "mensaje": "PIN maestro actualizado."}
+
+    def creator_create_user(self, usuario, clave, rol, nombre):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res_u = database.crear_usuario(str(usuario).strip(), str(clave), str(rol), str(nombre).strip()); res_ok, res_msg = (res_u if isinstance(res_u, tuple) else (bool(res_u), "Usuario creado." if res_u else "El usuario ya existe o los datos son inválidos."))
+        return {"ok": bool(res_ok), "mensaje": res_msg, "state": self._creator_state_dict()}
+
+    def creator_reset_password(self, uid, nueva):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        if len(str(nueva or "")) < 4:
+            return {"ok": False, "error": "La clave debe tener al menos 4 caracteres."}
+        res_ok, res_msg = database.cambiar_clave_usuario(_safe_int(uid), str(nueva))
+        return {"ok": bool(res_ok), "mensaje": res_msg}
+
+    def creator_change_role(self, uid, rol):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res_ok, res_msg = database.cambiar_rol_usuario(_safe_int(uid), str(rol))
+        return {"ok": bool(res_ok), "mensaje": res_msg, "state": self._creator_state_dict()}
+
+    def creator_delete_user(self, uid):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res_ok, res_msg = database.eliminar_usuario(_safe_int(uid))
+        return {"ok": bool(res_ok), "mensaje": res_msg, "state": self._creator_state_dict()}
+
+    def creator_save_supabase(self, url, key):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        cfg = self._cfg()
+        database.guardar_configuracion(
+            cfg.get("nombre_empresa") or "Mi Estanco",
+            cfg.get("propietario") or "",
+            cfg.get("telefono") or "",
+            cfg.get("direccion") or "",
+            cfg.get("mensaje_ticket") or "¡Gracias por su compra!",
+            cfg.get("impresora_ticket") or "",
+            cfg.get("pais_operacion") or "Colombia",
+            str(url or "").strip(),
+            str(key or "").strip(),
+            cfg.get("tema") or "Light",
+            cfg.get("whatsapp_dueno") or "",
+            float(cfg.get("propina_porcentaje") if cfg.get("propina_porcentaje") is not None else 10.0),
+            cfg.get("tipo_negocio") or "Estanco / Resto-bar",
+        )
+        return {"ok": True, "mensaje": "Supabase actualizado."}
+
+    def creator_test_supabase(self, url, key):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        ok_t, msg_t = sync.probar_conexion_supabase(str(url or "").strip(), str(key or "").strip())
+        return {"ok": bool(ok_t), "mensaje": msg_t}
+
+    def creator_backup_db(self):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        return self._do_backup_db()
+
+    def creator_reset_db(self):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        database.reiniciar_base_datos()
+        database.init_db()
+        return {"ok": True, "mensaje": "Base de datos reiniciada en blanco.", "state": self._creator_state_dict()}
+
+    def creator_open_db_folder(self):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        folder = _obtener_dir_datos()
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(folder)
+            else:
+                webbrowser.open("file://" + folder)
+            return {"ok": True, "path": folder}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    # ---- Catálogo y POS ----
+    def get_pos_catalog(self):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        cats = [{"id": c[0], "nombre": c[1], "descripcion": c[2] or "", "color": c[3] or "#FFAD00", "orden": c[4] or 0} for c in database.obtener_categorias()]
+        # Todos los productos (para búsqueda instantánea y escáner en RAM)
+        all_prods = [_format_product_tuple(p, include_cost=False) for p in database.obtener_productos("")]
+        # Orden popular para la vista inicial
+        fast_rows = database.obtener_productos_rapidos(None, 200)
+        populares_ids = [r[0] for r in fast_rows]
+        vendidos_map = {r[0]: int(r[7] or 0) for r in fast_rows}
+        for item in all_prods:
+            item["vendidos"] = vendidos_map.get(item["id"], 0)
+        mesas = database.obtener_mesas("Todas")
+        return {
+            "ok": True,
+            "categorias": cats,
+            "productos": all_prods,
+            "populares_ids": populares_ids,
+            "mesas": mesas,
+            "alertas_stock": int(database.obtener_alertas_stock() or 0),
+        }
+
+    def lookup_client(self, identificacion):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        c = database.buscar_cliente_por_identificacion(str(identificacion or "").strip())
+        if not c:
+            return {"ok": True, "cliente": None}
+        return {
+            "ok": True,
+            "cliente": {
+                "id": c[0],
+                "nombre": c[1] or "",
+                "identificacion": c[2] or "",
+                "telefono": c[3] or "",
+                "email": c[4] or "",
+                "direccion": c[5] or "",
+            },
+        }
+
+    def autocomplete_clients(self, texto):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        q = str(texto or "").strip()
+        if len(q) < 1:
+            return {"ok": True, "clientes": []}
+        rows = database.buscar_clientes_autocompletar(q)
+        return {"ok": True, "clientes": [{"nombre": r[0] or "", "identificacion": r[1] or ""} for r in rows]}
+
+    def save_client(self, payload):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        p = payload or {}
+        nombre = str(p.get("nombre") or "").strip()
+        if not nombre:
+            return {"ok": False, "error": "Ingresa el nombre del cliente."}
+        res = database.guardar_cliente(
+            nombre,
+            str(p.get("identificacion") or "").strip(),
+            str(p.get("telefono") or "").strip(),
+            str(p.get("email") or "").strip(),
+            str(p.get("direccion") or "").strip(),
+        )
+        ok_s = res[0] if isinstance(res, tuple) else bool(res)
+        msg_s = res[1] if isinstance(res, tuple) and len(res) > 1 else "Cliente guardado."
+        return {"ok": bool(ok_s), "mensaje": msg_s}
+
+    def checkout(self, payload):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        if not self._checkout_lock.acquire(blocking=False):
+            return {"ok": False, "error": "Ya hay un cobro en proceso. Espera un momento."}
+        try:
+            p = payload or {}
+            items_in = p.get("items") or []
+            if not items_in:
+                return {"ok": False, "error": "El pedido está vacío."}
+
+            carrito = []
+            for it in items_in:
+                qty = _safe_int(it.get("cantidad"), 0)
+                if qty <= 0:
+                    continue
+                carrito.append({
+                    "id": _safe_int(it.get("id")),
+                    "codigo": str(it.get("codigo") or ""),
+                    "nombre": str(it.get("nombre") or ""),
+                    "precio": max(0.0, _safe_float(it.get("precio"), 0.0)),
+                    "cantidad": qty,
+                    "nota": str(it.get("nota") or "").strip(),
+                })
+            if not carrito:
+                return {"ok": False, "error": "No hay productos con cantidad válida."}
+
+            metodo = str(p.get("metodo_pago") or "Efectivo")
+            descuento = max(0.0, _safe_float(p.get("descuento"), 0.0))
+            propina = max(0.0, _safe_float(p.get("propina"), 0.0))
+            valor_domicilio = max(0.0, _safe_float(p.get("valor_domicilio"), 0.0))
+            es_cortesia = 1 if p.get("es_cortesia") else 0
+            autorizado_por = str(p.get("autorizado_por") or "").strip()
+
+            if es_cortesia and not self._es_admin():
+                if not autorizado_por:
+                    return {"ok": False, "error": "La cortesía requiere autorización de Administrador."}
+
+            subtotal = sum(it["precio"] * it["cantidad"] for it in carrito)
+            total_base = 0.0 if es_cortesia else max(0.0, subtotal - descuento) + propina + valor_domicilio
+
+            cfg = self._cfg()
+            pais = cfg.get("pais_operacion") or "Colombia"
+            _neto, iva_calc, _tasa = fiscal.calcular_impuestos(0.0 if es_cortesia else max(0.0, subtotal - descuento), pais)
+            cod_fiscal, qr_url = fiscal.generar_codigo_fiscal(pais, total_base)
+
+            pagos_mixtos = []
+            if metodo == "Mixto" and not es_cortesia:
+                for pm in (p.get("pagos_mixtos") or []):
+                    val = _safe_float(pm.get("monto"), 0.0)
+                    if val > 0:
+                        pagos_mixtos.append((str(pm.get("metodo")), val))
+                suma_m = sum(v for _m, v in pagos_mixtos)
+                if abs(suma_m - total_base) > 1.0:
+                    return {"ok": False, "error": f"La suma de pagos mixtos (${suma_m:,.0f}) no coincide con el total (${total_base:,.0f})."}
+
+            monto_recibido = max(0.0, _safe_float(p.get("monto_recibido"), 0.0))
+            cambio = max(0.0, monto_recibido - total_base) if (metodo == "Efectivo" and monto_recibido > 0 and not es_cortesia) else 0.0
+
+            cliente_nombre = str(p.get("cliente_nombre") or "").strip()
+            cliente_id = str(p.get("cliente_identificacion") or "").strip()
+            cliente_tel = str(p.get("cliente_telefono") or "").strip()
+
+            if metodo == "Fiado" and not es_cortesia and not cliente_nombre:
+                return {"ok": False, "error": "Para ventas a Fiado debes indicar el nombre del cliente."}
+
+            mesa_nombre = str(p.get("mesa_nombre") or "").strip()
+            tipo_servicio = str(p.get("tipo_servicio") or "Mostrador")
+            domiciliario = str(p.get("domiciliario") or "").strip()
+            direccion_dom = str(p.get("direccion_domicilio") or "").strip()
+
+            exito, msg_db, res = database.procesar_venta_carrito(
+                carrito,
+                metodo_pago="Cortesía" if es_cortesia else metodo,
+                descuento=0.0 if es_cortesia else descuento,
+                propina=0.0 if es_cortesia else propina,
+                pagos_mixtos=pagos_mixtos,
+                cliente_nombre=cliente_nombre,
+                cliente_identificacion=cliente_id,
+                cliente_telefono=cliente_tel,
+                impuestos_total=iva_calc,
+                codigo_fiscal=cod_fiscal,
+                fiscal_qr_url=qr_url,
+                es_cortesia=es_cortesia,
+                autorizado_por=autorizado_por,
+                mesa_nombre=mesa_nombre,
+                tipo_servicio=tipo_servicio,
+                domiciliario=domiciliario,
+                valor_domicilio=valor_domicilio,
+                monto_recibido=monto_recibido,
+                cambio=cambio,
+                usuario_id=self._usuario_id(),
+            )
+            if not exito:
+                return {"ok": False, "error": msg_db}
+
+            ticket_grupo = res.get("ticket_grupo", "")
+            ticket_text = tickets.generar_texto_ticket(
+                cfg,
+                carrito,
+                metodo_pago="Cortesía" if es_cortesia else metodo,
+                subtotal=subtotal,
+                descuento=0.0 if es_cortesia else descuento,
+                propina=0.0 if es_cortesia else propina,
+                valor_domicilio=valor_domicilio,
+                iva_calculado=iva_calc,
+                pagos_mixtos=pagos_mixtos,
+                monto_recibido=monto_recibido,
+                cambio=cambio,
+                cliente_nombre=cliente_nombre,
+                cliente_identificacion=cliente_id,
+                mesa_nombre=mesa_nombre,
+                domiciliario=domiciliario,
+                direccion_domicilio=direccion_dom,
+                cajero=self._user_dict()["nombre"],
+                ticket_id=ticket_grupo,
+                es_cortesia=bool(es_cortesia),
+                autorizado_por=autorizado_por,
+            )
+
+            print_status = None
+            if p.get("imprimir"):
+                imp_nombre = cfg.get("impresora_ticket") or ""
+                if imp_nombre:
+                    p_ok, p_msg = printer.enviar_impresion_directa(imp_nombre, ticket_text)
+                    print_status = {"ok": bool(p_ok), "mensaje": p_msg}
+                else:
+                    print_status = {"ok": False, "mensaje": "No hay impresora térmica configurada."}
+
+            return {
+                "ok": True,
+                "mensaje": msg_db,
+                "resultado": res,
+                "total_cobrado": float(res.get("total_cobrado", total_base)),
+                "cambio": float(res.get("cambio", cambio)),
+                "ticket_grupo": ticket_grupo,
+                "ticket_text": ticket_text,
+                "print_status": print_status,
+                "alertas_stock": int(database.obtener_alertas_stock() or 0),
+            }
+        finally:
+            self._checkout_lock.release()
+
+    def send_cart_to_mesa(self, mesa_id, items, cliente_nombre=""):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        mid = _safe_int(mesa_id)
+        mesa = database.obtener_mesa_por_id(mid)
+        if not mesa:
+            return {"ok": False, "error": "Mesa no encontrada."}
+        if not items:
+            return {"ok": False, "error": "El pedido está vacío."}
+        if mesa["estado"] == "Libre":
+            database.abrir_mesa(
+                mid,
+                cliente_nombre=str(cliente_nombre or "").strip(),
+                mesero=self._user_dict()["nombre"],
+            )
+        elif cliente_nombre and not mesa.get("cliente_nombre"):
+            database.abrir_mesa(
+                mid,
+                cliente_nombre=str(cliente_nombre).strip(),
+                mesero=mesa.get("mesero") or self._user_dict()["nombre"],
+                cliente_telefono=mesa.get("cliente_telefono") or "",
+                direccion=mesa.get("direccion") or "",
+                domiciliario=mesa.get("domiciliario") or "",
+                costo_domicilio=mesa.get("costo_domicilio") or 0.0,
+                notas=mesa.get("notas") or "",
+            )
+        count = 0
+        for it in items:
+            qty = _safe_int(it.get("cantidad"), 0)
+            if qty <= 0:
+                continue
+            database.agregar_item_mesa(
+                mid,
+                _safe_int(it.get("id")),
+                str(it.get("codigo") or ""),
+                str(it.get("nombre") or ""),
+                _safe_float(it.get("precio"), 0.0),
+                qty,
+                str(it.get("nota") or "").strip(),
+            )
+            count += qty
+        return {
+            "ok": True,
+            "mensaje": f"{count} unidad(es) enviadas a {mesa['nombre']}.",
+            "mesa": database.obtener_mesa_por_id(mid),
+        }
+
+    def print_ticket(self, texto):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        cfg = self._cfg()
+        imp = cfg.get("impresora_ticket") or ""
+        if not imp:
+            return {"ok": False, "error": "Configura una impresora térmica en Ajustes."}
+        p_ok, p_msg = printer.enviar_impresion_directa(imp, str(texto or ""))
+        return {"ok": bool(p_ok), "mensaje": p_msg, "error": "" if p_ok else p_msg}
+
+    def save_ticket_pdf(self, texto, sugerido="ticket_ronda.pdf"):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        path = self._save_dialog("Guardar comprobante PDF", sugerido, ("Archivos PDF (*.pdf)",))
+        if not path:
+            return {"ok": False, "cancelled": True}
+        try:
+            lineas = str(texto or "").splitlines()
+            pdf.generar_pdf_ticket(lineas, path)
+            return {"ok": True, "mensaje": f"PDF guardado en {path}", "path": path}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    # ---- Mesas y Barra ----
+    def get_mesas(self, tipo="Todas"):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        return {"ok": True, "mesas": database.obtener_mesas(tipo)}
+
+    def get_mesa_detail(self, mesa_id):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        mid = _safe_int(mesa_id)
+        mesa = database.obtener_mesa_por_id(mid)
+        if not mesa:
+            return {"ok": False, "error": "Mesa no encontrada."}
+        items = database.obtener_items_mesa(mid)
+        return {"ok": True, "mesa": mesa, "items": items}
+
+    def create_mesa(self, nombre, tipo="Mesa"):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        nom = str(nombre or "").strip()
+        if not nom:
+            return {"ok": False, "error": "Ingresa un nombre para la mesa o barra."}
+        res = database.crear_mesa(nom, str(tipo or "Mesa"))
+        ok_m = res[0] if isinstance(res, tuple) else bool(res)
+        msg_m = res[1] if isinstance(res, tuple) and len(res) > 1 else "Creada."
+        return {"ok": bool(ok_m), "mensaje": msg_m, "mesas": database.obtener_mesas("Todas")}
+
+    def create_domicilio(self, payload):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        p = payload or {}
+        cli = str(p.get("cliente_nombre") or "").strip()
+        dir_txt = str(p.get("direccion") or "").strip()
+        if not cli or not dir_txt:
+            return {"ok": False, "error": "Nombre del cliente y dirección son obligatorios."}
+        res = database.crear_domicilio(
+            cli,
+            str(p.get("cliente_telefono") or "").strip(),
+            dir_txt,
+            str(p.get("domiciliario") or "").strip(),
+            max(0.0, _safe_float(p.get("costo_domicilio"), 0.0)),
+            str(p.get("notas") or "").strip(),
+        )
+        ok_d = res[0] if isinstance(res, tuple) else bool(res)
+        msg_d = res[1] if isinstance(res, tuple) and len(res) > 1 else "Domicilio creado."
+        mesa_id = res[2] if isinstance(res, tuple) and len(res) > 2 else None
+        return {"ok": bool(ok_d), "mensaje": msg_d, "mesa_id": mesa_id, "mesas": database.obtener_mesas("Todas")}
+
+    def delete_mesa(self, mesa_id):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res = database.eliminar_mesa(_safe_int(mesa_id))
+        ok_m = res[0] if isinstance(res, tuple) else bool(res)
+        msg_m = res[1] if isinstance(res, tuple) and len(res) > 1 else "Eliminada."
+        return {"ok": bool(ok_m), "mensaje": msg_m, "mesas": database.obtener_mesas("Todas")}
+
+    def edit_mesa_data(self, mesa_id, payload):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        mid = _safe_int(mesa_id)
+        p = payload or {}
+        database.abrir_mesa(
+            mid,
+            cliente_nombre=str(p.get("cliente_nombre") or "").strip(),
+            mesero=str(p.get("mesero") or self._user_dict()["nombre"]).strip(),
+            cliente_telefono=str(p.get("cliente_telefono") or "").strip(),
+            direccion=str(p.get("direccion") or "").strip(),
+            domiciliario=str(p.get("domiciliario") or "").strip(),
+            costo_domicilio=max(0.0, _safe_float(p.get("costo_domicilio"), 0.0)),
+            notas=str(p.get("notas") or "").strip(),
+        )
+        return {"ok": True, "mesa": database.obtener_mesa_por_id(mid), "mesas": database.obtener_mesas("Todas")}
+
+    def add_mesa_item(self, mesa_id, pid, codigo, nombre, precio, cant=1, nota=""):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        mid = _safe_int(mesa_id)
+        mesa = database.obtener_mesa_por_id(mid)
+        if not mesa:
+            return {"ok": False, "error": "Mesa no encontrada."}
+        if mesa["estado"] == "Libre":
+            database.abrir_mesa(mid, mesero=self._user_dict()["nombre"])
+        database.agregar_item_mesa(mid, _safe_int(pid), str(codigo or ""), str(nombre or ""), _safe_float(precio), max(1, _safe_int(cant, 1)), str(nota or "").strip())
+        return {"ok": True, "mesa": database.obtener_mesa_por_id(mid), "items": database.obtener_items_mesa(mid)}
+
+    def update_mesa_item_qty(self, item_id, nueva_cant, mesa_id=None):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        database.actualizar_cantidad_item_mesa(_safe_int(item_id), _safe_int(nueva_cant))
+        if mesa_id:
+            mid = _safe_int(mesa_id)
+            return {"ok": True, "mesa": database.obtener_mesa_por_id(mid), "items": database.obtener_items_mesa(mid)}
+        return {"ok": True}
+
+    def remove_mesa_item(self, item_id, mesa_id=None):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        database.eliminar_item_mesa(_safe_int(item_id))
+        if mesa_id:
+            mid = _safe_int(mesa_id)
+            return {"ok": True, "mesa": database.obtener_mesa_por_id(mid), "items": database.obtener_items_mesa(mid)}
+        return {"ok": True}
+
+    def send_comanda(self, mesa_id):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        mid = _safe_int(mesa_id)
+        mesa = database.obtener_mesa_por_id(mid)
+        if not mesa:
+            return {"ok": False, "error": "Mesa no encontrada."}
+        items = database.obtener_items_mesa(mid)
+        pendientes = [it for it in items if not it.get("impreso_comanda")]
+        if not pendientes:
+            return {"ok": False, "error": "No hay productos pendientes de comanda."}
+        cfg = self._cfg()
+        texto = tickets.generar_texto_comanda(cfg, mesa, pendientes, usuario=self._user_dict()["nombre"])
+        database.marcar_comanda_impresa(mid)
+        print_status = None
+        if cfg.get("impresora_ticket"):
+            p_ok, p_msg = printer.enviar_impresion_directa(cfg["impresora_ticket"], texto)
+            print_status = {"ok": bool(p_ok), "mensaje": p_msg}
+        return {
+            "ok": True,
+            "texto": texto,
+            "print_status": print_status,
+            "mesa": database.obtener_mesa_por_id(mid),
+            "items": database.obtener_items_mesa(mid),
+        }
+
+    def get_precuenta(self, mesa_id):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        mid = _safe_int(mesa_id)
+        mesa = database.obtener_mesa_por_id(mid)
+        if not mesa:
+            return {"ok": False, "error": "Mesa no encontrada."}
+        items = database.obtener_items_mesa(mid)
+        if not items:
+            return {"ok": False, "error": "La mesa no tiene consumos registrados."}
+        cfg = self._cfg()
+        pct = float(cfg.get("propina_porcentaje") if cfg.get("propina_porcentaje") is not None else 10.0)
+        texto = tickets.generar_texto_precuenta(cfg, mesa, items, propina_pct=pct)
+        return {"ok": True, "texto": texto, "mesa": mesa}
+
+    def move_or_merge_mesa(self, origen_id, destino_id):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res = database.mover_o_unir_mesa(_safe_int(origen_id), _safe_int(destino_id))
+        ok_m = res[0] if isinstance(res, tuple) else bool(res)
+        msg_m = res[1] if isinstance(res, tuple) and len(res) > 1 else "Operación realizada."
+        return {"ok": bool(ok_m), "mensaje": msg_m, "mesas": database.obtener_mesas("Todas")}
+
+    def release_mesa(self, mesa_id):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        mid = _safe_int(mesa_id)
+        items = database.obtener_items_mesa(mid)
+        if items and not self._es_admin():
+            return {"ok": False, "error": "Solo un Administrador puede liberar una mesa con consumos."}
+        database.liberar_mesa(mid)
+        return {"ok": True, "mensaje": "Mesa liberada.", "mesas": database.obtener_mesas("Todas")}
+
+    def checkout_mesa(self, mesa_id, checkout_payload, item_qty_map=None):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        mid = _safe_int(mesa_id)
+        mesa = database.obtener_mesa_por_id(mid)
+        if not mesa:
+            return {"ok": False, "error": "Mesa no encontrada."}
+        items_all = database.obtener_items_mesa(mid)
+        if not items_all:
+            return {"ok": False, "error": "Esta mesa no tiene ítems para cobrar."}
+
+        if item_qty_map:
+            qty_map = {int(k): _safe_int(v) for k, v in item_qty_map.items()}
+            selected = []
+            for it in items_all:
+                take = min(it["cantidad"], max(0, qty_map.get(it["item_id"], 0)))
+                if take > 0:
+                    selected.append({**it, "cantidad": take})
+        else:
+            selected = list(items_all)
+
+        if not selected:
+            return {"ok": False, "error": "Selecciona al menos un producto para cobrar."}
+
+        payload = dict(checkout_payload or {})
+        payload["items"] = selected
+        payload["mesa_nombre"] = mesa["nombre"]
+        payload["tipo_servicio"] = mesa["tipo"]
+        payload.setdefault("cliente_nombre", mesa.get("cliente_nombre") or "")
+        payload.setdefault("cliente_telefono", mesa.get("cliente_telefono") or "")
+        payload.setdefault("domiciliario", mesa.get("domiciliario") or "")
+        payload.setdefault("direccion_domicilio", mesa.get("direccion") or "")
+        if not item_qty_map and mesa["tipo"] == "Domicilio":
+            payload.setdefault("valor_domicilio", mesa.get("costo_domicilio") or 0.0)
+
+        res = self.checkout(payload)
+        if not res.get("ok"):
+            return res
+
+        # Descontar ítems cobrados o liberar mesa si fue cobro total
+        if not item_qty_map:
+            database.liberar_mesa(mid)
+        else:
+            for s in selected:
+                orig = next((x for x in items_all if x["item_id"] == s["item_id"]), None)
+                if orig:
+                    rem = orig["cantidad"] - s["cantidad"]
+                    if rem <= 0:
+                        database.eliminar_item_mesa(s["item_id"])
+                    else:
+                        database.actualizar_cantidad_item_mesa(s["item_id"], rem)
+            if not database.obtener_items_mesa(mid):
+                database.liberar_mesa(mid)
+
+        res["mesas"] = database.obtener_mesas("Todas")
+        res["mesa_restante"] = database.obtener_mesa_por_id(mid)
+        res["items_restantes"] = database.obtener_items_mesa(mid)
+        return res
+
+    # ---- Caja y Turnos ----
+    def get_caja_state(self):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        turno = database.obtener_turno_abierto()
+        es_admin = self._es_admin()
+        resumen = None
+        movimientos = []
+        ventas_turno = []
+        if turno:
+            tid = turno[0]
+            resumen = database.obtener_resumen_turno(tid)
+            if not es_admin and resumen:
+                # Cierre ciego para Cajero: ocultar montos esperados y utilidad
+                resumen = {
+                    "turno_id": resumen["turno_id"],
+                    "apertura": resumen["apertura"],
+                    "fecha_apertura": resumen["fecha_apertura"],
+                    "cajero": resumen["cajero"],
+                    "estado": resumen["estado"],
+                    "transacciones": resumen["transacciones"],
+                    "ciego": True,
+                }
+            with sqlite3.connect(database.DB_NAME) as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    "SELECT id, fecha, tipo, COALESCE(metodo_pago, 'Efectivo'), monto, COALESCE(descripcion, '') FROM movimientos_caja WHERE turno_id = ? ORDER BY fecha DESC, id DESC",
+                    (tid,),
+                )
+                movimientos = [
+                    {"id": r[0], "fecha": r[1], "tipo": r[2], "metodo_pago": r[3], "monto": float(r[4] or 0), "descripcion": r[5]}
+                    for r in cur.fetchall()
+                ]
+                if es_admin:
+                    cur.execute(
+                        "SELECT id, fecha, metodo_pago, total, COALESCE(cliente_nombre, ''), COALESCE(mesa_nombre, '') FROM ventas WHERE turno_id = ? ORDER BY fecha DESC, id DESC LIMIT 100",
+                        (tid,),
+                    )
+                    ventas_turno = [
+                        {"id": r[0], "fecha": r[1], "metodo_pago": r[2], "total": float(r[3] or 0), "cliente": r[4], "mesa": r[5]}
+                        for r in cur.fetchall()
+                    ]
+
+        historial = []
+        for h in database.obtener_historial_turnos(30):
+            historial.append({
+                "id": h[0],
+                "cajero": h[1],
+                "fecha_apertura": h[2],
+                "fecha_cierre": h[3] or "",
+                "monto_apertura": float(h[4] or 0),
+                "esperado": float(h[5] or 0) if es_admin else None,
+                "real": float(h[6] or 0),
+                "diferencia": float(h[7] or 0) if es_admin else None,
+                "estado": h[8],
+            })
+
+        return {
+            "ok": True,
+            "es_admin": es_admin,
+            "turno": (
+                {"id": turno[0], "monto_apertura": float(turno[1] or 0), "fecha_apertura": turno[2], "cajero": turno[3], "usuario_id": turno[4]}
+                if turno
+                else None
+            ),
+            "resumen": resumen,
+            "movimientos": movimientos,
+            "ventas_turno": ventas_turno,
+            "historial": historial,
+            "whatsapp_dueno": self._cfg().get("whatsapp_dueno") or "",
+        }
+
+    def open_turno(self, monto_apertura):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res = database.abrir_turno_caja(self._usuario_id(), max(0.0, _safe_float(monto_apertura, 0.0)))
+        ok_t = res[0] if isinstance(res, tuple) else bool(res)
+        msg_t = res[1] if isinstance(res, tuple) and len(res) > 1 else "Turno abierto."
+        return {"ok": bool(ok_t), "mensaje": msg_t, "state": self.get_caja_state()}
+
+    def add_turno_movimiento(self, tipo, monto, descripcion, metodo_pago="Efectivo"):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        turno = database.obtener_turno_abierto()
+        if not turno:
+            return {"ok": False, "error": "No hay un turno de caja abierto."}
+        ok_m, msg_m = database.registrar_movimiento_caja(
+            turno[0],
+            str(tipo),
+            max(0.0, _safe_float(monto, 0.0)),
+            str(descripcion or "").strip() or str(tipo),
+            str(metodo_pago or "Efectivo"),
+        )
+        return {"ok": bool(ok_m), "mensaje": msg_m, "state": self.get_caja_state()}
+
+    def close_turno(self, monto_cierre_real):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        turno = database.obtener_turno_abierto()
+        if not turno:
+            return {"ok": False, "error": "No hay un turno abierto."}
+        tid = turno[0]
+        real = max(0.0, _safe_float(monto_cierre_real, 0.0))
+        ok_c, msg_c, esperado, diferencia = database.cerrar_turno_caja_mejorado(tid, real)
+        resumen = database.obtener_resumen_turno(tid)
+        texto = tickets.generar_texto_cierre_turno(self._cfg(), resumen, cierre_real=real, incluir_utilidad=self._es_admin())
+        return {
+            "ok": bool(ok_c),
+            "mensaje": msg_c,
+            "esperado": float(esperado),
+            "real": real,
+            "diferencia": float(diferencia),
+            "texto_cierre": texto,
+            "whatsapp_dueno": self._cfg().get("whatsapp_dueno") or "",
+            "state": self.get_caja_state(),
+        }
+
+    def get_turno_report_text(self, turno_id):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        resumen = database.obtener_resumen_turno(_safe_int(turno_id))
+        if not resumen:
+            return {"ok": False, "error": "Turno no encontrado."}
+        texto = tickets.generar_texto_cierre_turno(self._cfg(), resumen, incluir_utilidad=self._es_admin())
+        return {"ok": True, "texto": texto}
+
+    # ---- Créditos (Fiados) ----
+    def get_creditos(self):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        rows = database.obtener_cuentas_cobrar()
+        cuentas = []
+        total_pendiente = 0.0
+        for r in rows:
+            # (id, cliente_nombre, monto_total, saldo_pendiente, estado, fecha_registro, cliente_telefono, notas)
+            saldo = float(r[3] or 0)
+            if r[4] == "Pendiente":
+                total_pendiente += saldo
+            cuentas.append({
+                "id": r[0],
+                "cliente_nombre": r[1] or "",
+                "monto_total": float(r[2] or 0),
+                "saldo_pendiente": saldo,
+                "estado": r[4] or "Pendiente",
+                "fecha_registro": r[5] or "",
+                "cliente_telefono": r[6] or "",
+                "notas": r[7] or "",
+            })
+        return {"ok": True, "cuentas": cuentas, "total_pendiente": total_pendiente}
+
+    def register_abono(self, cuenta_id, monto, metodo_pago="Efectivo"):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res = database.registrar_abono_cuenta(_safe_int(cuenta_id), max(0.0, _safe_float(monto, 0.0)), str(metodo_pago or "Efectivo"))
+        ok_a = res[0] if isinstance(res, tuple) else bool(res)
+        msg_a = res[1] if isinstance(res, tuple) and len(res) > 1 else "Abono registrado."
+        return {"ok": bool(ok_a), "mensaje": msg_a, "data": self.get_creditos()}
+
+    def get_abonos(self, cuenta_id):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        rows = database.obtener_abonos_cuenta(_safe_int(cuenta_id))
+        return {
+            "ok": True,
+            "abonos": [{"id": r[0], "fecha": r[1], "monto": float(r[2] or 0), "metodo_pago": r[3]} for r in rows],
+        }
+
+    # ---- Inventario ----
+    def get_inventario(self, filtro=""):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        es_admin = self._es_admin()
+        prods = [_format_product_tuple(p, include_cost=es_admin) for p in database.obtener_productos(str(filtro or ""))]
+        cats = [{"id": c[0], "nombre": c[1], "descripcion": c[2] or "", "color": c[3] or "#FFAD00", "orden": c[4] or 0} for c in database.obtener_categorias()]
+        provs = [{"id": pr[0], "nombre": pr[1]} for pr in database.obtener_proveedores("")]
+        return {
+            "ok": True,
+            "es_admin": es_admin,
+            "productos": prods,
+            "categorias": cats,
+            "proveedores": provs,
+            "alertas_stock": int(database.obtener_alertas_stock() or 0),
+        }
+
+    def save_producto(self, payload):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        p = payload or {}
+        pid = _safe_int(p.get("id"), 0)
+        codigo = str(p.get("codigo") or "").strip()
+        nombre = str(p.get("nombre") or "").strip()
+        categoria = str(p.get("categoria") or "General").strip()
+        costo = max(0.0, _safe_float(p.get("precio_costo"), 0.0))
+        venta = max(0.0, _safe_float(p.get("precio_venta"), 0.0))
+        stock = max(0, _safe_int(p.get("stock"), 0))
+        stock_min = max(0, _safe_int(p.get("stock_minimo"), 0))
+        unidad = str(p.get("unidad_medida") or "Unidad").strip()
+        img_ruta = str(p.get("imagen_ruta") or "").strip()
+        prov_id = _safe_int(p.get("proveedor_id"), 0) or None
+
+        if not nombre:
+            return {"ok": False, "error": "El nombre del producto es obligatorio."}
+        if venta <= 0:
+            return {"ok": False, "error": "El precio de venta debe ser mayor a $0."}
+
+        if pid > 0:
+            res = database.actualizar_producto_completo(pid, codigo, nombre, categoria, costo, venta, stock, stock_min, img_ruta, unidad, prov_id, self._usuario_id())
+        else:
+            res = database.insertar_producto(codigo, nombre, categoria, costo, venta, stock, stock_min, img_ruta, unidad, prov_id, self._usuario_id())
+        ok_p = res[0] if isinstance(res, tuple) else bool(res)
+        msg_p = res[1] if isinstance(res, tuple) and len(res) > 1 else ("Producto actualizado." if pid else "Producto creado.")
+        return {"ok": bool(ok_p), "mensaje": msg_p}
+
+    def delete_producto(self, pid):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res = database.eliminar_producto(_safe_int(pid))
+        ok_p = res[0] if isinstance(res, tuple) else bool(res)
+        msg_p = res[1] if isinstance(res, tuple) and len(res) > 1 else "Producto eliminado."
+        return {"ok": bool(ok_p), "mensaje": msg_p}
+
+    def adjust_stock(self, pid, delta, motivo="Ajuste manual"):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res = database.modificar_stock(_safe_int(pid), _safe_int(delta), self._usuario_id(), str(motivo or "Ajuste manual"))
+        ok_s = res[0] if isinstance(res, tuple) else bool(res)
+        msg_s = res[1] if isinstance(res, tuple) and len(res) > 1 else "Stock actualizado."
+        return {"ok": bool(ok_s), "mensaje": msg_s}
+
+    def pick_product_image(self):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        path = self._open_dialog("Seleccionar foto de producto", ("Imágenes (*.png;*.jpg;*.jpeg;*.webp)",))
+        if not path:
+            return {"ok": False, "cancelled": True}
+        try:
+            dest_dir = _obtener_dir_imagenes()
+            ext = os.path.splitext(path)[1].lower() or ".png"
+            dest_name = f"prod_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f')}{ext}"
+            dest_path = os.path.join(dest_dir, dest_name)
+            shutil.copy2(path, dest_path)
+            return {"ok": True, "path": dest_path, "filename": os.path.basename(dest_path)}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def add_categoria(self, nombre):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        nom = str(nombre or "").strip()
+        if not nom:
+            return {"ok": False, "error": "Ingresa un nombre de categoría."}
+        res = database.insertar_categoria(nom, "", "#FFAD00", 0)
+        ok_c = res[0] if isinstance(res, tuple) else bool(res)
+        msg_c = res[1] if isinstance(res, tuple) and len(res) > 1 else "Categoría añadida."
+        return {"ok": bool(ok_c), "mensaje": msg_c}
+
+    def delete_categoria(self, cid):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        database.eliminar_categoria(_safe_int(cid))
+        return {"ok": True, "mensaje": "Categoría eliminada."}
+
+    def load_bar_template(self):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res = database.cargar_plantilla_estanco_bar()
+        ok_t = res[0] if isinstance(res, tuple) else bool(res)
+        msg_t = res[1] if isinstance(res, tuple) and len(res) > 1 else f"Plantilla cargada ({res} productos)."
+        return {"ok": bool(ok_t), "mensaje": msg_t}
+
+    def import_csv_dialog(self):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        path = self._open_dialog("Importar inventario CSV", ("Archivos CSV (*.csv)",))
+        if not path:
+            return {"ok": False, "cancelled": True}
+        res = database.importar_productos_csv(path, self._usuario_id())
+        ok_i = res[0] if isinstance(res, tuple) else bool(res)
+        msg_i = res[1] if isinstance(res, tuple) and len(res) > 1 else "CSV importado."
+        return {"ok": bool(ok_i), "mensaje": msg_i}
+
+    def create_combo(self, payload):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        p = payload or {}
+        nombre = str(p.get("nombre") or "").strip()
+        precio = max(0.0, _safe_float(p.get("precio_venta"), 0.0))
+        componentes = [(int(c["id"]), max(1, _safe_int(c["cantidad"], 1))) for c in (p.get("componentes") or []) if _safe_int(c.get("id")) > 0]
+        if not nombre or precio <= 0 or not componentes:
+            return {"ok": False, "error": "Nombre, precio y al menos un componente son obligatorios."}
+        res = database.crear_combo(nombre, precio, componentes, str(p.get("categoria") or "Combos"), str(p.get("codigo") or "").strip() or None)
+        ok_c = res[0] if isinstance(res, tuple) else bool(res)
+        msg_c = res[1] if isinstance(res, tuple) and len(res) > 1 else "Combo creado."
+        return {"ok": bool(ok_c), "mensaje": msg_c}
+
+    def get_kardex(self, pid):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        rows = database.obtener_kardex_producto(_safe_int(pid))
+        return {
+            "ok": True,
+            "movimientos": [
+                {"fecha": r[0], "tipo": r[1], "cantidad": int(r[2] or 0), "stock_anterior": int(r[3] or 0), "stock_nuevo": int(r[4] or 0), "motivo": r[5] or "", "usuario": r[6] or "Sistema"}
+                for r in rows
+            ],
+        }
+
+    def register_merma(self, pid, cant, motivo):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res = database.registrar_merma(_safe_int(pid), max(1, _safe_int(cant, 1)), str(motivo or "Merma").strip(), self._usuario_id())
+        ok_m = res[0] if isinstance(res, tuple) else bool(res)
+        msg_m = res[1] if isinstance(res, tuple) and len(res) > 1 else "Merma registrada."
+        return {"ok": bool(ok_m), "mensaje": msg_m}
+
+    def get_mermas(self):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        rows = database.obtener_mermas()
+        return {
+            "ok": True,
+            "mermas": [
+                {"id": r[0], "producto": r[1], "cantidad": int(r[2] or 0), "motivo": r[3] or "", "fecha": r[4], "usuario": r[5] or "Sistema"}
+                for r in rows
+            ],
+        }
+
+    # ---- Historial y Analíticas ----
+    def get_reportes(self, filtro_fecha="Hoy", fecha_especifica=""):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        f_esp = str(fecha_especifica or "").strip() or None
+        resumen = database.obtener_resumen_ventas(filtro_fecha, f_esp) or {}
+        if not self._es_admin():
+            resumen = dict(resumen)
+            resumen["utilidad"] = None
+        rows = database.obtener_ventas_reporte(filtro_fecha, f_esp)
+        ventas = []
+        for r in rows:
+            # (id, codigo, nombre, cantidad, precio_unitario, total, fecha, metodo_pago, descuento, cliente_nombre, cliente_identificacion, impuestos, codigo_fiscal, fiscal_qr_url, es_cortesia, autorizado_por, propina, mesa_nombre, ticket_grupo)
+            ventas.append({
+                "id": r[0],
+                "codigo": r[1] or "",
+                "nombre": r[2] or "",
+                "cantidad": int(r[3] or 0),
+                "precio_unitario": float(r[4] or 0),
+                "total": float(r[5] or 0),
+                "fecha": r[6] or "",
+                "metodo_pago": r[7] or "",
+                "descuento": float(r[8] or 0),
+                "cliente_nombre": r[9] or "",
+                "cliente_identificacion": r[10] or "",
+                "impuestos": float(r[11] or 0),
+                "es_cortesia": int(r[14] or 0),
+                "autorizado_por": r[15] or "",
+                "propina": float(r[16] or 0),
+                "mesa_nombre": r[17] or "",
+                "ticket_grupo": r[18] or "",
+            })
+        return {"ok": True, "es_admin": self._es_admin(), "resumen": resumen, "ventas": ventas}
+
+    def get_analytics(self, filtro_fecha="Este mes", fecha_especifica=""):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        f_esp = str(fecha_especifica or "").strip() or None
+        resumen = database.obtener_resumen_ventas(filtro_fecha, f_esp) or {}
+        top_raw = database.obtener_top_productos(filtro_fecha, f_esp, 5) or []
+        top = [{"nombre": r[0], "unidades": int(r[1] or 0)} for r in top_raw]
+
+        # Serie temporal agrupada por día (ISO YYYY-MM-DD) usando las ventas filtradas
+        rows = database.obtener_ventas_reporte(filtro_fecha, f_esp)
+        por_dia = {}
+        for r in rows:
+            fecha_str = str(r[6] or "")
+            dia = fecha_str[:10] if len(fecha_str) >= 10 else fecha_str
+            if dia:
+                por_dia[dia] = por_dia.get(dia, 0.0) + float(r[5] or 0)
+        serie = [{"fecha": d, "label": d[5:], "total": por_dia[d]} for d in sorted(por_dia.keys())]
+
+        metodos = [
+            {"metodo": "Efectivo", "total": float(resumen.get("efe", 0) or 0)},
+            {"metodo": "Nequi", "total": float(resumen.get("nequi", 0) or 0)},
+            {"metodo": "Daviplata", "total": float(resumen.get("daviplata", 0) or 0)},
+            {"metodo": "Transferencia", "total": float(resumen.get("transferencia", 0) or 0)},
+            {"metodo": "Datáfono", "total": float(resumen.get("datafono", 0) or 0)},
+            {"metodo": "Fiado", "total": float(resumen.get("fiado", 0) or 0)},
+        ]
+        if float(resumen.get("otros", 0) or 0) > 0:
+            metodos.append({"metodo": "Otros", "total": float(resumen.get("otros", 0) or 0)})
+
+        if not self._es_admin():
+            resumen = dict(resumen)
+            resumen["utilidad"] = None
+
+        return {
+            "ok": True,
+            "es_admin": self._es_admin(),
+            "filtro": filtro_fecha,
+            "has_data": len(rows) > 0,
+            "resumen": resumen,
+            "serie": serie,
+            "metodos": metodos,
+            "top": top,
+        }
+
+    def get_corte_hoy_text(self):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res = database.obtener_resumen_ventas("Hoy", None) or {}
+        cfg = self._cfg()
+        emp = (cfg.get("nombre_empresa") or "MI NEGOCIO").upper()
+        lines = [
+            "=" * 32,
+            emp.center(32),
+            "CORTE DEL DIA".center(32),
+            datetime.datetime.now().strftime("%d/%m/%Y %H:%M").center(32),
+            "-" * 32,
+            tickets._linea_par("Total Ventas:", f"${res.get('total', 0):,.0f}"),
+            tickets._linea_par("Transacciones:", str(res.get("cant", 0))),
+            tickets._linea_par("Efectivo:", f"${res.get('efe', 0):,.0f}"),
+            tickets._linea_par("Nequi:", f"${res.get('nequi', 0):,.0f}"),
+            tickets._linea_par("Daviplata:", f"${res.get('daviplata', 0):,.0f}"),
+            tickets._linea_par("Transferencia:", f"${res.get('transferencia', 0):,.0f}"),
+            tickets._linea_par("Datafono:", f"${res.get('datafono', 0):,.0f}"),
+            tickets._linea_par("Fiado:", f"${res.get('fiado', 0):,.0f}"),
+            tickets._linea_par("Propinas:", f"${res.get('propinas', 0):,.0f}"),
+            tickets._linea_par("Descuentos:", f"${res.get('descuentos', 0):,.0f}"),
+        ]
+        if self._es_admin():
+            lines.append(tickets._linea_par("Utilidad est.:", f"${res.get('utilidad', 0):,.0f}"))
+        lines.append("=" * 32)
+        return {"ok": True, "texto": "\n".join(lines) + "\n", "whatsapp_dueno": cfg.get("whatsapp_dueno") or ""}
+
+    def reprint_sale_ticket(self, venta_id, ticket_grupo=""):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        cfg = self._cfg()
+        tg = str(ticket_grupo or "").strip()
+        rows = database.obtener_ventas_por_ticket(tg) if tg else []
+        if rows:
+            items = [{"nombre": r[2], "cantidad": r[3], "precio": r[4], "nota": ""} for r in rows]
+            vids = [r[0] for r in rows]
+            pm = database.obtener_pagos_mixtos_venta(vids)
+            r0 = rows[0]
+            texto = tickets.generar_texto_ticket(
+                cfg,
+                items,
+                metodo_pago=r0[7],
+                descuento=sum(float(x[8] or 0) for x in rows),
+                propina=sum(float(x[16] or 0) for x in rows),
+                valor_domicilio=float(r0[20] or 0),
+                iva_calculado=sum(float(x[11] or 0) for x in rows),
+                pagos_mixtos=pm,
+                monto_recibido=float(r0[18] or 0),
+                cambio=float(r0[19] or 0),
+                cliente_nombre=r0[9] or "",
+                cliente_identificacion=r0[10] or "",
+                mesa_nombre=r0[17] or "",
+                ticket_id=tg,
+                es_copia=True,
+                es_cortesia=bool(r0[14]),
+                autorizado_por=r0[15] or "",
+                fecha_str=str(r0[6] or "")[:16],
+            )
+            return {"ok": True, "texto": texto}
+        # Fallback por venta_id individual
+        rep = database.obtener_ventas_reporte("Todo", None)
+        found = next((x for x in rep if x[0] == _safe_int(venta_id)), None)
+        if not found:
+            return {"ok": False, "error": "Venta no encontrada."}
+        items = [{"nombre": found[2], "cantidad": found[3], "precio": found[4], "nota": ""}]
+        texto = tickets.generar_texto_ticket(
+            cfg,
+            items,
+            metodo_pago=found[7],
+            descuento=float(found[8] or 0),
+            propina=float(found[16] or 0),
+            iva_calculado=float(found[11] or 0),
+            cliente_nombre=found[9] or "",
+            cliente_identificacion=found[10] or "",
+            mesa_nombre=found[17] or "",
+            ticket_id=str(found[0]),
+            es_copia=True,
+            es_cortesia=bool(found[14]),
+            autorizado_por=found[15] or "",
+            fecha_str=str(found[6] or "")[:16],
+        )
+        return {"ok": True, "texto": texto}
+
+    def void_sale(self, venta_id):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res = database.anular_venta(_safe_int(venta_id), self._usuario_id())
+        ok_v = res[0] if isinstance(res, tuple) else bool(res)
+        msg_v = res[1] if isinstance(res, tuple) and len(res) > 1 else "Venta anulada."
+        return {"ok": bool(ok_v), "mensaje": msg_v}
+
+    def partial_return(self, venta_id, cantidad):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res = database.devolucion_parcial(_safe_int(venta_id), max(1, _safe_int(cantidad, 1)), self._usuario_id())
+        ok_r = res[0] if isinstance(res, tuple) else bool(res)
+        msg_r = res[1] if isinstance(res, tuple) and len(res) > 1 else "Devolución procesada."
+        return {"ok": bool(ok_r), "mensaje": msg_r}
+
+    def export_report_csv(self, filtro_fecha="Hoy", fecha_especifica=""):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        import csv
+        f_esp = str(fecha_especifica or "").strip() or None
+        rows = database.obtener_ventas_reporte(filtro_fecha, f_esp)
+        path = self._save_dialog("Exportar reporte CSV", f"ventas_ronda_{datetime.date.today()}.csv", ("CSV (*.csv)",))
+        if not path:
+            return {"ok": False, "cancelled": True}
+        try:
+            with open(path, "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f)
+                w.writerow(["ID", "Ticket", "Código", "Producto", "Cant", "Precio Unit", "Descuento", "Propina", "Total", "Fecha", "Método", "Mesa", "Cliente", "CC/NIT"])
+                for r in rows:
+                    w.writerow([r[0], r[18], r[1], r[2], r[3], r[4], r[8], r[16], r[5], r[6], r[7], r[17], r[9], r[10]])
+            return {"ok": True, "mensaje": f"CSV exportado en {path}"}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def export_report_pdf(self, filtro_fecha="Hoy", fecha_especifica=""):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        f_esp = str(fecha_especifica or "").strip() or None
+        resumen = database.obtener_resumen_ventas(filtro_fecha, f_esp) or {}
+        rows = database.obtener_ventas_reporte(filtro_fecha, f_esp)
+        path = self._save_dialog("Exportar reporte PDF", f"reporte_ronda_{datetime.date.today()}.pdf", ("PDF (*.pdf)",))
+        if not path:
+            return {"ok": False, "cancelled": True}
+        try:
+            from utils import pdf_export
+            pdf_export.generar_reporte_pdf(path, filtro_fecha, resumen, rows, self._cfg().get("nombre_empresa") or "Ronda")
+            return {"ok": True, "mensaje": f"PDF exportado en {path}"}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def backup_db(self):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        return self._do_backup_db()
+
+    def _do_backup_db(self):
+        default_name = f"ronda_respaldo_{datetime.datetime.now().strftime('%Y%m%d_%H%M')}.db"
+        path = self._save_dialog("Guardar respaldo de base de datos", default_name, ("Base SQLite (*.db)",))
+        if not path:
+            return {"ok": False, "cancelled": True}
+        try:
+            src = database.obtener_ruta_db()
+            shutil.copy2(src, path)
+            return {"ok": True, "mensaje": f"Respaldo guardado en {path}"}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    # ---- Proveedores y Compras ----
+    def get_proveedores(self, filtro=""):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        rows = database.obtener_proveedores(str(filtro or ""))
+        provs = [
+            {"id": r[0], "nombre": r[1], "contacto": r[2] or "", "telefono": r[3] or "", "email": r[4] or "", "direccion": r[5] or "", "notas": r[6] or ""}
+            for r in rows
+        ]
+        prods = [_format_product_tuple(p, include_cost=self._es_admin()) for p in database.obtener_productos("")]
+        compras = [
+            {"id": c[0], "proveedor": c[1], "fecha": c[2], "total": float(c[3] or 0), "notas": c[4] or "", "usuario": c[5] or "Admin"}
+            for c in database.obtener_historial_compras()
+        ]
+        return {"ok": True, "es_admin": self._es_admin(), "proveedores": provs, "productos": prods, "compras": compras}
+
+    def save_proveedor(self, payload):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        p = payload or {}
+        pid = _safe_int(p.get("id"), 0)
+        nom = str(p.get("nombre") or "").strip()
+        if not nom:
+            return {"ok": False, "error": "El nombre del proveedor es obligatorio."}
+        args = (nom, str(p.get("contacto") or "").strip(), str(p.get("telefono") or "").strip(), str(p.get("email") or "").strip(), str(p.get("direccion") or "").strip(), str(p.get("notas") or "").strip())
+        if pid > 0:
+            res = database.actualizar_proveedor(pid, *args)
+        else:
+            res = database.insertar_proveedor(*args)
+        ok_p = res[0] if isinstance(res, tuple) else bool(res)
+        msg_p = res[1] if isinstance(res, tuple) and len(res) > 1 else ("Proveedor actualizado." if pid else "Proveedor creado.")
+        return {"ok": bool(ok_p), "mensaje": msg_p}
+
+    def delete_proveedor(self, pid):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res = database.eliminar_proveedor(_safe_int(pid))
+        ok_p = res[0] if isinstance(res, tuple) else bool(res)
+        msg_p = res[1] if isinstance(res, tuple) and len(res) > 1 else "Proveedor eliminado."
+        return {"ok": bool(ok_p), "mensaje": msg_p}
+
+    def register_compra(self, payload):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        p = payload or {}
+        prov_id = _safe_int(p.get("proveedor_id"))
+        if prov_id <= 0:
+            return {"ok": False, "error": "Selecciona un proveedor."}
+        detalles = []
+        total = 0.0
+        for it in (p.get("items") or []):
+            qty_und = max(1, _safe_int(it.get("cantidad"), 0))
+            costo_und = max(0.0, _safe_float(it.get("precio_unitario"), 0.0))
+            detalles.append({"id": _safe_int(it.get("id")), "cantidad": qty_und, "precio_unitario": costo_und})
+            total += qty_und * costo_und
+        if not detalles:
+            return {"ok": False, "error": "Agrega al menos un producto a la compra."}
+        res = database.registrar_compra(prov_id, self._usuario_id(), total, str(p.get("notas") or "").strip(), detalles)
+        ok_c = res[0] if isinstance(res, tuple) else bool(res)
+        msg_c = res[1] if isinstance(res, tuple) and len(res) > 1 else "Compra registrada y stock actualizado."
+        return {"ok": bool(ok_c), "mensaje": msg_c}
+
+    def get_compra_detail(self, compra_id):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        rows = database.obtener_detalle_compra(_safe_int(compra_id))
+        return {
+            "ok": True,
+            "items": [{"producto": r[0], "cantidad": int(r[1] or 0), "precio_unitario": float(r[2] or 0), "total": float(r[3] or 0)} for r in rows],
+        }
+
+    # ---- Ajustes y Usuarios ----
+    def get_config_panel(self):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        cfg = self._cfg()
+        return {
+            "ok": True,
+            "config": self._public_config(),
+            "supabase_url": cfg.get("supabase_url") or "",
+            "supabase_key": cfg.get("supabase_key") or "",
+            "printers": printer.obtener_impresoras_sistema(),
+            "users": [
+                {"id": u[0], "usuario": u[1], "rol": u[2], "nombre": u[3] or u[1]}
+                for u in database.obtener_usuarios()
+            ],
+            "licencia": self._lic_dict(),
+            "sync": self.get_sync_status(),
+            "version": updater.APP_VERSION,
+        }
+
+    def save_config(self, payload):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        p = payload or {}
+        cfg = self._cfg()
+        tema_norm = self._normalize_theme(p.get("tema") or cfg.get("tema") or "Light")
+        db_tema = "Dark" if tema_norm == "dark" else "Light"
+        database.guardar_configuracion(
+            str(p.get("nombre_empresa") or cfg.get("nombre_empresa") or "Mi Estanco").strip(),
+            str(p.get("propietario") if "propietario" in p else (cfg.get("propietario") or "")).strip(),
+            str(p.get("telefono") if "telefono" in p else (cfg.get("telefono") or "")).strip(),
+            str(p.get("direccion") if "direccion" in p else (cfg.get("direccion") or "")).strip(),
+            str(p.get("mensaje_ticket") if "mensaje_ticket" in p else (cfg.get("mensaje_ticket") or "¡Gracias por su compra!")).strip(),
+            str(p.get("impresora_ticket") if "impresora_ticket" in p else (cfg.get("impresora_ticket") or "")).strip(),
+            str(p.get("pais_operacion") if "pais_operacion" in p else (cfg.get("pais_operacion") or "Colombia")).strip(),
+            str(p.get("supabase_url") if "supabase_url" in p else (cfg.get("supabase_url") or "")).strip(),
+            str(p.get("supabase_key") if "supabase_key" in p else (cfg.get("supabase_key") or "")).strip(),
+            db_tema,
+            str(p.get("whatsapp_dueno") if "whatsapp_dueno" in p else (cfg.get("whatsapp_dueno") or "")).strip(),
+            max(0.0, min(30.0, _safe_float(p.get("propina_porcentaje", cfg.get("propina_porcentaje", 10.0)), 10.0))),
+            str(p.get("tipo_negocio") if "tipo_negocio" in p else (cfg.get("tipo_negocio") or "Estanco / Resto-bar")).strip(),
+        )
+        return {"ok": True, "mensaje": "Configuración guardada.", "config": self._public_config()}
+
+    def test_printer(self, nombre):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        cfg = self._cfg()
+        texto = "\n".join([
+            "=" * 32,
+            (cfg.get("nombre_empresa") or "RONDA").upper().center(32),
+            "PRUEBA DE IMPRESORA OK".center(32),
+            datetime.datetime.now().strftime("%d/%m/%Y %H:%M").center(32),
+            "=" * 32,
+            "",
+        ])
+        p_ok, p_msg = printer.enviar_impresion_directa(str(nombre or ""), texto)
+        return {"ok": bool(p_ok), "mensaje": p_msg, "error": "" if p_ok else p_msg}
+
+    def create_user(self, usuario, clave, rol, nombre):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        u = str(usuario or "").strip()
+        p = str(clave or "")
+        if not u or len(p) < 4:
+            return {"ok": False, "error": "Usuario obligatorio y clave mínimo 4 caracteres."}
+        res_u = database.crear_usuario(u, p, str(rol or "Cajero"), str(nombre or u).strip()); res_ok, res_msg = (res_u if isinstance(res_u, tuple) else (bool(res_u), "Usuario creado." if res_u else "El usuario ya existe o los datos son inválidos."))
+        return {"ok": bool(res_ok), "mensaje": res_msg}
+
+    def reset_user_password(self, uid, nueva):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        if len(str(nueva or "")) < 4:
+            return {"ok": False, "error": "La clave debe tener al menos 4 caracteres."}
+        res_ok, res_msg = database.cambiar_clave_usuario(_safe_int(uid), str(nueva))
+        return {"ok": bool(res_ok), "mensaje": res_msg}
+
+    def change_user_role(self, uid, rol):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        res_ok, res_msg = database.cambiar_rol_usuario(_safe_int(uid), str(rol))
+        return {"ok": bool(res_ok), "mensaje": res_msg}
+
+    def delete_user(self, uid):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        if _safe_int(uid) == self._usuario_id():
+            return {"ok": False, "error": "No puedes eliminar tu propio usuario en sesión."}
+        res_ok, res_msg = database.eliminar_usuario(_safe_int(uid))
+        return {"ok": bool(res_ok), "mensaje": res_msg}
+
+    # ---- Diálogos nativos de archivo ----
+    def _open_dialog(self, title, file_types):
+        win = self._window_ref
+        if win is None:
+            return None
+        try:
+            import webview
+            res = win.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False, file_types=tuple(file_types))
+            if res and len(res) > 0:
+                return res[0]
+        except Exception:
+            pass
+        return None
+
+    def _save_dialog(self, title, save_filename, file_types):
+        win = self._window_ref
+        if win is None:
+            return None
+        try:
+            import webview
+            res = win.create_file_dialog(webview.SAVE_DIALOG, save_filename=save_filename, file_types=tuple(file_types))
+            if isinstance(res, (list, tuple)) and res:
+                return res[0]
+            if isinstance(res, str) and res:
+                return res
+        except Exception:
+            pass
+        return None

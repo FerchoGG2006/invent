@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 a = Analysis(
     ['app.py'],
@@ -7,57 +7,48 @@ a = Analysis(
     binaries=[],
     datas=[
         ('database.py', '.'),
-        ('modules', 'modules'),
+        ('api_bridge.py', '.'),
         ('utils', 'utils'),
         ('assets', 'assets'),
-    ] + collect_data_files('customtkinter'),
+        ('ui', 'ui'),
+    ] + collect_data_files('webview'),
     hiddenimports=[
-        'customtkinter',
-        'darkdetect',
+        'webview',
+        'webview.platforms.edgechromium',
+        'webview.platforms.winforms',
+        'clr',
+        'pythonnet',
+        'bottle',
+        'proxy_tools',
         'PIL',
         'PIL.Image',
-        'PIL.ImageOps',
-        'PIL.ImageTk',
-        'matplotlib',
-        'matplotlib.backends.backend_tkagg',
+        'PIL.ImageGrab',
         'reportlab',
         'reportlab.platypus',
+        'api_bridge',
         'utils.branding',
         'utils.printer',
         'utils.sync',
+        'utils.pdf',
         'utils.pdf_export',
         'utils.tickets',
         'utils.fiscal',
         'utils.network',
         'utils.updater',
         'utils.licensing',
-        'utils.theme',
-        'utils.ui_components',
-        'modules.usuarios',
-        'modules.cobro_modal',
-        'modules.mesas',
-        'modules.pos',
-        'modules.caja',
-        'modules.inventario',
-        'modules.proveedores',
-        'modules.reportes',
-        'modules.creditos',
-        'modules.config',
-        'modules.login_view',
-        'modules.creator_panel',
-    ],
+    ] + collect_submodules('webview'),
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=['customtkinter', 'matplotlib', 'tkinter'],
     noarchive=False,
     optimize=0,
 )
 pyz = PYZ(a.pure)
 
 # Modo onedir (exclude_binaries=True + COLLECT):
-# - Evita auto-extracción a %TEMP% (principal causa de falsos positivos de Windows Defender)
-# - Arranca mucho más rápido en PCs de estancos y resto-bares
+# - Evita auto-extracción a %TEMP% (falsos positivos de Windows Defender)
+# - Arranque instantáneo + WebView2 nativo de Windows 10/11
 exe = EXE(
     pyz,
     a.scripts,
