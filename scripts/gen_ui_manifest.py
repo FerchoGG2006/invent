@@ -15,6 +15,14 @@ def main():
         ver_data = json.load(f)
     version = str(ver_data.get("version") or "2.1.0").strip()
     min_exe = str(ver_data.get("min_exe_version") or "2.1.0").strip()
+    if "--ui-version" in sys.argv:
+        i = sys.argv.index("--ui-version")
+        if i + 1 < len(sys.argv):
+            version = sys.argv[i + 1].strip()
+    if "--min-exe" in sys.argv:
+        i = sys.argv.index("--min-exe")
+        if i + 1 < len(sys.argv):
+            min_exe = sys.argv[i + 1].strip()
 
     files = {}
     for name in sorted(os.listdir(UI_DIR)):

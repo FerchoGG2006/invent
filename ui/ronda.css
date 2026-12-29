@@ -602,45 +602,70 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 32px;
+  justify-content: flex-start;
+  padding: 16px 28px 20px;
   overflow-y: auto;
   position: relative;
 }
 
 .login-theme-corner {
-  position: absolute;
-  top: 20px;
-  right: 24px;
+  align-self: flex-end;
+  position: static;
+  margin-bottom: 10px;
+  flex-shrink: 0;
 }
 
 .login-card {
   width: 100%;
   max-width: 430px;
-  padding: 32px;
+  margin: auto 0;
+  padding: 28px 30px;
   border-radius: 20px;
   background: var(--r-surface);
   border: 1px solid var(--r-line);
   box-shadow: var(--r-shadow-md);
 }
 
+.login-card.login-card-compact {
+  max-width: 472px;
+  padding: 20px 24px;
+}
+
+.login-card.login-card-compact .subtitle {
+  margin-bottom: 12px;
+}
+
+.login-card.login-card-compact .login-form {
+  gap: 10px;
+}
+
+.login-card.login-card-compact .r-input,
+.login-card.login-card-compact .r-select {
+  min-height: 40px;
+}
+
+.login-card.login-card-compact .login-links {
+  margin-top: 12px;
+  padding-top: 10px;
+}
+
 .login-card h2 {
   margin: 0 0 6px;
-  font-size: 24px;
+  font-size: 23px;
   line-height: 1.2;
-  font-weight: 800;
+  font-weight: 750;
 }
 
 .login-card .subtitle {
-  margin: 0 0 22px;
+  margin: 0 0 18px;
   color: var(--r-muted);
-  font-size: 14px;
+  font-size: 13.5px;
 }
 
 .login-form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 13px;
 }
 
 .login-error {

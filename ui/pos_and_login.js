@@ -69,6 +69,7 @@
 
   function renderCredentialsCard() {
     const card = document.getElementById('login-card');
+    card.classList.remove('login-card-compact');
     const remU = (state.remembered && state.remembered.usuario) || '';
     const remP = (state.remembered && state.remembered.clave) || '';
     card.innerHTML =
@@ -141,6 +142,7 @@
 
   function renderActivationCard(allowBack = false) {
     const card = document.getElementById('login-card');
+    card.classList.add('login-card-compact');
     card.innerHTML =
       '<h2>Activar Ronda</h2>' +
       '<p class="subtitle">Ingresa tu código de licencia para configurar este equipo por primera vez o renovar.</p>' +
@@ -148,7 +150,7 @@
         '<div id="act-error" class="login-error hidden" role="alert"></div>' +
         '<div class="field-group">' +
           '<label class="field-label" for="act-code">Código de activación</label>' +
-          '<input id="act-code" class="r-input" placeholder="RONDA-XXXX-XXXX-XXXX" required>' +
+          '<input id="act-code" class="r-input" placeholder="RND-ANU-20271229-XXXX-XXXXXXXX" required>' +
         '</div>' +
         '<div class="form-grid-2">' +
           '<div class="field-group">' +

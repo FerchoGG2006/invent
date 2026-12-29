@@ -1,9 +1,9 @@
 /* RONDA v2.0.0 — Estado global, puente pywebview, modales accesibles y utilidades COP */
 (function () {
   const state = {
-    version: '2.0.0',
-    config: { nombre_empresa: 'Mi Estanco', tema: 'light', propina_porcentaje: 10, pais_operacion: 'Colombia', label_id_fiscal: 'Cédula / NIT', label_id_corto: 'CC/NIT' },
-    licencia: { acceso_permitido: false, estado: 'Prueba' },
+    version: '2.1.0',
+    config: { nombre_empresa: 'Ronda', tema: 'light', propina_porcentaje: 10, pais_operacion: 'Colombia', label_id_fiscal: 'Cédula / NIT', label_id_corto: 'CC/NIT' },
+    licencia: { acceso_permitido: false, estado: 'Verificando…' },
     hasUsers: false,
     remembered: { usuario: '', clave: '' },
     vendorWhatsapp: '',

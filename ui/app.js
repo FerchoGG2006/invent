@@ -202,26 +202,87 @@
     }
   }
 
+  function waitForPywebviewReady(maxMs = 15000) {
+    if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.bootstrap === 'function') {
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        clearInterval(poll);
+        clearTimeout(timer);
+        window.removeEventListener('pywebviewready', onReady);
+        resolve(ok);
+      };
+      const onReady = () => finish(true);
+      window.addEventListener('pywebviewready', onReady);
+      const poll = setInterval(() => {
+        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.bootstrap === 'function') {
+          finish(true);
+        }
+      }, 50);
+      const timer = setTimeout(() => finish(Boolean(window.pywebview && window.pywebview.api)), maxMs);
+    });
+  }
+
+  function renderBridgeError(detail) {
+    const lv = document.getElementById('login-view');
+    const shell = document.getElementById('app-shell');
+    if (lv) lv.classList.remove('hidden');
+    if (shell) shell.classList.add('hidden');
+    const pill = document.getElementById('login-license-pill');
+    if (pill) {
+      pill.className = 'badge badge-warning';
+      pill.textContent = 'Sin conexión interna';
+    }
+    const card = document.getElementById('login-card');
+    if (!card) return;
+    card.innerHTML =
+      '<h2>No se pudo leer tu sesión local</h2>' +
+      '<p class="subtitle">Tu información y tu licencia siguen guardadas. Vuelve a intentarlo en unos segundos.</p>' +
+      (detail ? '<div class="login-error" style="margin-bottom:14px;">' + esc(detail) + '</div>' : '') +
+      '<button type="button" class="r-btn r-primary" id="bridge-retry-btn" style="width:100%;min-height:48px;">Reintentar</button>';
+    const btn = document.getElementById('bridge-retry-btn');
+    if (btn) btn.onclick = () => { btn.disabled = true; init(); };
+  }
+
   async function init() {
     setupGlobalEvents();
-    let waited = 0;
-    while (!(window.pywebview && window.pywebview.api) && waited < 4000) {
-      await new Promise((r) => setTimeout(r, 40));
-      waited += 40;
+    const card = document.getElementById('login-card');
+    if (card && !card.innerHTML.trim()) {
+      card.innerHTML =
+        '<h2>Abriendo Ronda</h2>' +
+        '<p class="subtitle" style="margin-bottom:0;">Cargando tu local y preferencias…</p>';
     }
 
-    const boot = await api('bootstrap');
-    if (boot.ok) {
-      state.version = boot.version || '2.0.0';
-      state.config = boot.config || state.config;
-      state.licencia = boot.licencia || state.licencia;
-      state.hasUsers = Boolean(boot.has_users);
-      state.remembered = boot.remembered || state.remembered;
-      state.vendorWhatsapp = boot.vendor_whatsapp || '';
-      state.sync = boot.sync || state.sync;
-      state.alertasStock = boot.alertas_stock || 0;
-      if (boot.user) state.user = boot.user;
+    const ready = await waitForPywebviewReady(15000);
+    let boot = { ok: false, error: 'El motor local tardó demasiado en responder.' };
+    if (ready) {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        boot = await api('bootstrap');
+        if (boot && boot.ok) break;
+        await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+      }
     }
+
+    if (!boot || !boot.ok) {
+      renderBridgeError((boot && boot.error) || 'No se pudo conectar con la base de datos local.');
+      window.__RONDA_READY__ = true;
+      return;
+    }
+
+    state.version = boot.version || state.version;
+    state.config = boot.config || state.config;
+    state.licencia = boot.licencia || state.licencia;
+    state.hasUsers = Boolean(boot.has_users);
+    state.remembered = boot.remembered || state.remembered;
+    state.vendorWhatsapp = boot.vendor_whatsapp || '';
+    state.sync = boot.sync || state.sync;
+    state.alertasStock = boot.alertas_stock || 0;
+    if (boot.user) state.user = boot.user;
+
     applyTheme(state.config.tema);
     syncBrandLabels();
 
@@ -230,7 +291,7 @@
 
     window.__RONDA_READY__ = true;
 
-    // Verificar red y actualizaciones en segundo plano sin bloquear el arranque
+    // Verificar red y actualizaciones de base (.exe) en segundo plano sin bloquear el arranque
     setTimeout(pollNetwork, 1200);
     setInterval(pollNetwork, 45000);
     setTimeout(async () => {
