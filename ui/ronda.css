@@ -696,11 +696,26 @@ html, body {
 .login-links {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   margin-top: 18px;
   padding-top: 16px;
   border-top: 1px solid var(--r-line);
   align-items: center;
+  text-align: center;
+}
+
+.login-cta-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--r-ink);
+}
+
+.login-wa-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--r-success);
 }
 
 .link-btn {

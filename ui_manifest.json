@@ -1,5 +1,5 @@
 {
-  "ui_version": "2.1.1",
+  "ui_version": "2.1.2",
   "min_exe_version": "2.1.0",
   "files": {
     "ui/app.js": {
@@ -23,12 +23,12 @@
       "size": 97356
     },
     "ui/pos_and_login.js": {
-      "sha256": "8db166aa6d347f7c2115c7a50b34ded657b134274f15d8c1e5792c0a73b11c84",
-      "size": 70131
+      "sha256": "e5ad032d1b263b144751f825552460ce68a2da2f1cc1885050109395467ebe27",
+      "size": 70854
     },
     "ui/ronda.css": {
-      "sha256": "318b9d6ecaa3eadbd4357dad3b971abaaedd22bb54b548f186ab13381892a8c2",
-      "size": 50784
+      "sha256": "21448d77ac9da7f99e777fda4d360e7dfa11cee4056b4163dc5348027d3d852f",
+      "size": 51009
     }
   }
 }

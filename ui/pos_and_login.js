@@ -60,11 +60,7 @@
       licPill.textContent = lic.estado || 'Requiere activación';
     }
 
-    if (!lic.acceso_permitido || !state.hasUsers) {
-      renderActivationCard();
-    } else {
-      renderCredentialsCard();
-    }
+    renderCredentialsCard();
   }
 
   function renderCredentialsCard() {
@@ -72,9 +68,13 @@
     card.classList.remove('login-card-compact');
     const remU = (state.remembered && state.remembered.usuario) || '';
     const remP = (state.remembered && state.remembered.clave) || '';
+    const isActivated = Boolean(state.licencia && state.licencia.acceso_permitido && state.hasUsers);
+    const bizSubtitle = isActivated
+      ? 'Ingresa con tu usuario para abrir <strong>' + esc(state.config.nombre_empresa || 'tu negocio') + '</strong>.'
+      : 'Ingresa con tu usuario para continuar.';
     card.innerHTML =
       '<h2>Iniciar sesión</h2>' +
-      '<p class="subtitle">Ingresa con tu usuario para abrir <strong>' + esc(state.config.nombre_empresa || 'tu negocio') + '</strong>.</p>' +
+      '<p class="subtitle">' + bizSubtitle + '</p>' +
       '<form class="login-form" id="login-form">' +
         '<div id="login-error" class="login-error hidden" role="alert"></div>' +
         '<div class="field-group">' +
@@ -94,8 +94,12 @@
         '</button>' +
       '</form>' +
       '<div class="login-links">' +
-        '<button type="button" class="link-btn" id="lg-forgot">¿Olvidaste tu contraseña? Pedir soporte por WhatsApp</button>' +
-        '<button type="button" class="link-btn" id="lg-go-activate">¿Tienes un código de activación o renovación?</button>' +
+        '<h3 class="login-cta-title">¿Quieres activar tu negocio aquí?</h3>' +
+        '<button type="button" class="link-btn login-wa-link" id="lg-wa-activate">' +
+          window.rIcon('whatsapp', 'icon-sm') + '<span>Escríbenos por WhatsApp</span>' +
+        '</button>' +
+        (isActivated ? '<button type="button" class="link-btn" id="lg-forgot">¿Olvidaste tu contraseña?</button>' : '') +
+        '<button type="button" class="link-btn" id="lg-go-activate">¿Ya tienes un código de activación?</button>' +
       '</div>';
 
     const passInp = document.getElementById('lg-pass');
@@ -105,11 +109,21 @@
       passInp.type = show ? 'text' : 'password';
       toggleBtn.innerHTML = window.rIcon(show ? 'eyeOff' : 'eye', 'icon-sm');
     };
-    document.getElementById('lg-forgot').onclick = async () => {
-      const u = document.getElementById('lg-user').value.trim();
-      const res = await api('open_vendor_support', 'password', u);
-      if (!res.ok) toast(res.error || 'Soporte no configurado', 'warning');
-    };
+    const waAct = document.getElementById('lg-wa-activate');
+    if (waAct) {
+      waAct.onclick = async () => {
+        const res = await api('open_vendor_support', 'access', '');
+        if (!res.ok) toast(res.error || 'WhatsApp no configurado', 'warning');
+      };
+    }
+    const forgotBtn = document.getElementById('lg-forgot');
+    if (forgotBtn) {
+      forgotBtn.onclick = async () => {
+        const u = document.getElementById('lg-user').value.trim();
+        const res = await api('open_vendor_support', 'password', u);
+        if (!res.ok) toast(res.error || 'Soporte no configurado', 'warning');
+      };
+    }
     document.getElementById('lg-go-activate').onclick = () => renderActivationCard(true);
 
     document.getElementById('login-form').addEventListener('submit', async (e) => {
