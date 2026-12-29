@@ -335,18 +335,33 @@
             '</div>' +
             (sbOk ? (
               '<div class="diff-box ok"><span>Sesión: <strong>' + esc(sb.email || '') + '</strong>' + (sb.negocio_id ? ' · Negocio <code>' + esc(String(sb.negocio_id).slice(0, 8)) + '</code>' : '') + '</span>' +
-                '<div style="display:flex;gap:6px;">' +
-                  '<button type="button" class="r-btn r-btn-sm" id="cr-sb-load-neg">Ver negocios nube</button>' +
+                '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                  '<button type="button" class="r-btn r-btn-sm" id="cr-sb-load-neg">Ver negocios</button>' +
+                  '<button type="button" class="r-btn r-btn-sm" id="cr-sb-load-usr">Ver usuarios</button>' +
                   '<button type="button" class="r-btn r-btn-sm" id="cr-sb-logout">Salir nube</button>' +
                 '</div>' +
               '</div>' +
               '<div id="cr-sb-neg-list" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>' +
-              '<div class="form-grid-3">' +
-                '<input id="cr-sb-new-nom" class="r-input" placeholder="Nuevo negocio en Supabase">' +
-                '<select id="cr-sb-new-plan" class="r-select"><option>Prueba</option><option>Mensual</option><option>Trimestral</option><option selected>Anual</option><option>Vitalicia</option></select>' +
-                '<button type="button" class="r-btn r-btn-sm r-primary" id="cr-sb-create-neg">Crear en nube</button>' +
+              '<div id="cr-sb-usr-list" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>' +
+              '<div style="border-top:1px solid var(--r-line);padding-top:10px;display:flex;flex-direction:column;gap:8px;">' +
+                '<strong style="font-size:12.5px;">Crear negocio y credenciales válidas al instante (Edge Function)</strong>' +
+                '<div class="form-grid-2">' +
+                  '<select id="cr-sb-target-neg" class="r-select"><option value="">+ Nuevo negocio en Supabase</option></select>' +
+                  '<input id="cr-sb-new-nom" class="r-input" placeholder="Nombre del negocio (ej. Zona Alta)">' +
+                '</div>' +
+                '<div class="form-grid-3">' +
+                  '<input id="cr-sb-u-email" type="email" class="r-input" placeholder="Correo cliente (login)">' +
+                  '<input id="cr-sb-u-pass" type="password" class="r-input" placeholder="Clave (mín. 6)">' +
+                  '<select id="cr-sb-u-rol" class="r-select"><option selected>Administrador</option><option>Cajero</option><option>Mesero</option><option>Creador</option></select>' +
+                '</div>' +
+                '<div class="form-grid-3">' +
+                  '<input id="cr-sb-u-nombre" class="r-input" placeholder="Nombre visible (opcional)">' +
+                  '<select id="cr-sb-new-plan" class="r-select"><option>Prueba</option><option>Mensual</option><option>Trimestral</option><option selected>Anual</option><option>Vitalicia</option></select>' +
+                  '<button type="button" class="r-btn r-btn-sm r-primary" id="cr-sb-provision">Crear negocio + acceso</button>' +
+                '</div>' +
+                '<div id="cr-sb-prov-out" style="font-size:12px;"></div>' +
               '</div>' +
-              '<div class="negocio-note">Las cuentas de correo/clave (<code>auth.users</code>) se crean en <strong>Supabase Dashboard → Authentication → Users</strong> y se asignan al negocio en <code>public.perfiles_usuario</code>.</div>'
+              '<div class="negocio-note">Requiere desplegar una sola vez <code>supabase/functions/ronda-provision/index.ts</code> en <strong>Supabase Dashboard → Edge Functions</strong>. Desde ese momento cada acceso creado aquí sirve al instante en cualquier PC o navegador.</div>'
             ) : (
               '<div class="form-grid-3">' +
                 '<input id="cr-sb-email" type="email" class="r-input" placeholder="Correo Creador Auth" value="' + esc(sb.email || '') + '">' +
@@ -470,6 +485,13 @@
         });
         const renderCloudNegocios = (rows) => {
           const listEl = document.getElementById('cr-sb-neg-list');
+          const selEl = document.getElementById('cr-sb-target-neg');
+          if (selEl) {
+            const cur = selEl.value;
+            selEl.innerHTML = '<option value="">+ Nuevo negocio en Supabase</option>' +
+              (rows || []).map((n) => '<option value="' + esc(n.id) + '">Agregar usuario a: ' + esc(n.nombre) + '</option>').join('');
+            if (cur && (rows || []).some((n) => n.id === cur)) selEl.value = cur;
+          }
           if (!listEl) return;
           if (!rows || !rows.length) {
             listEl.innerHTML = '<span style="color:var(--r-muted);">Aún no hay negocios en Supabase.</span>';
@@ -479,6 +501,29 @@
             '<div class="negocio-row"><div class="negocio-meta"><strong>' + esc(n.nombre) + '</strong><span><code>' + esc(String(n.id || '').slice(0, 8)) + '</code> · ' + esc(n.slug || '') + ' · ' + esc(n.lic_estado || '') + ' ' + esc(n.lic_plan || '') + '</span></div></div>'
           ).join('');
         };
+        const renderCloudUsuarios = (rows) => {
+          const listEl = document.getElementById('cr-sb-usr-list');
+          if (!listEl) return;
+          if (!rows || !rows.length) {
+            listEl.innerHTML = '<span style="color:var(--r-muted);">Aún no hay usuarios nube registrados.</span>';
+            return;
+          }
+          listEl.innerHTML = rows.map((u) =>
+            '<div class="negocio-row"><div class="negocio-meta"><strong>' + esc(u.email || u.usuario) + ' · ' + esc(u.rol || '') + '</strong><span>' + esc(u.negocio_nombre || u.negocio_slug || '') + ' (' + esc(u.usuario || '') + ')</span></div></div>'
+          ).join('');
+        };
+        const syncProvisionMode = () => {
+          const selEl = document.getElementById('cr-sb-target-neg');
+          const nomEl = document.getElementById('cr-sb-new-nom');
+          const btnEl = document.getElementById('cr-sb-provision');
+          if (!selEl || !nomEl || !btnEl) return;
+          const existing = Boolean(selEl.value);
+          nomEl.disabled = existing;
+          nomEl.placeholder = existing ? '(Negocio existente seleccionado)' : 'Nombre del negocio (ej. Zona Alta)';
+          btnEl.textContent = existing ? 'Crear acceso' : 'Crear negocio + acceso';
+        };
+        const crSbTargetNeg = document.getElementById('cr-sb-target-neg');
+        if (crSbTargetNeg) crSbTargetNeg.onchange = syncProvisionMode;
         const crSbTest = document.getElementById('cr-sb-test');
         if (crSbTest) crSbTest.onclick = async () => {
           const r = await api('creator_test_supabase', document.getElementById('cr-sb-url').value.trim(), document.getElementById('cr-sb-key').value.trim());
@@ -515,19 +560,62 @@
           if (!r.ok) { toast(r.error || 'Error', 'error'); return; }
           renderCloudNegocios(r.negocios);
         };
-        const crSbCreateNeg = document.getElementById('cr-sb-create-neg');
-        if (crSbCreateNeg) crSbCreateNeg.onclick = async () => {
-          crSbCreateNeg.disabled = true;
-          const r = await api('creator_supabase_create_negocio', {
-            nombre: document.getElementById('cr-sb-new-nom').value.trim(),
-            lic_plan: document.getElementById('cr-sb-new-plan').value,
-          });
-          crSbCreateNeg.disabled = false;
-          toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
-          if (r.ok) {
-            document.getElementById('cr-sb-new-nom').value = '';
-            renderCloudNegocios(r.negocios);
+        const crSbLoadUsr = document.getElementById('cr-sb-load-usr');
+        if (crSbLoadUsr) crSbLoadUsr.onclick = async () => {
+          const r = await api('creator_supabase_list_usuarios', (document.getElementById('cr-sb-target-neg') || {}).value || '');
+          if (!r.ok) { toast(r.error || 'Error', 'error'); return; }
+          renderCloudUsuarios(r.usuarios);
+        };
+        const crSbProvision = document.getElementById('cr-sb-provision');
+        if (crSbProvision) crSbProvision.onclick = async () => {
+          const negId = document.getElementById('cr-sb-target-neg').value;
+          const negNom = document.getElementById('cr-sb-new-nom').value.trim();
+          const emailVal = document.getElementById('cr-sb-u-email').value.trim();
+          const passVal = document.getElementById('cr-sb-u-pass').value;
+          const rolVal = document.getElementById('cr-sb-u-rol').value;
+          const nombreVal = document.getElementById('cr-sb-u-nombre').value.trim();
+          const planVal = document.getElementById('cr-sb-new-plan').value;
+          const outEl = document.getElementById('cr-sb-prov-out');
+
+          crSbProvision.disabled = true;
+          let r;
+          if (!negId && !emailVal && !passVal) {
+            r = await api('creator_supabase_create_negocio', { nombre: negNom, lic_plan: planVal });
+          } else {
+            r = await api('creator_supabase_provision', {
+              negocio_id: negId,
+              negocio_nombre: negNom,
+              email: emailVal,
+              password: passVal,
+              rol: rolVal,
+              nombre: nombreVal,
+              lic_plan: planVal,
+            });
           }
+          crSbProvision.disabled = false;
+          toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+          if (!r.ok) {
+            if (outEl) outEl.innerHTML = '<div class="diff-box bad"><span>' + esc(r.error || 'Error') + '</span></div>';
+            return;
+          }
+          if (r.negocios && r.negocios.length) renderCloudNegocios(r.negocios);
+          if (r.usuarios && r.usuarios.length) renderCloudUsuarios(r.usuarios);
+          document.getElementById('cr-sb-new-nom').value = '';
+          document.getElementById('cr-sb-u-email').value = '';
+          document.getElementById('cr-sb-u-pass').value = '';
+          document.getElementById('cr-sb-u-nombre').value = '';
+          if (outEl && r.user && r.user.email) {
+            const shareText = 'Acceso Ronda\nNegocio: ' + ((r.negocio && r.negocio.nombre) || negNom) + '\nCorreo: ' + r.user.email + '\nClave: ' + passVal;
+            outEl.innerHTML = '<div class="diff-box ok"><span>Listo al instante: <strong>' + esc(r.user.email) + '</strong> (' + esc(rolVal) + ')</span><button type="button" class="r-btn r-btn-sm" id="cr-sb-copy-cred">Copiar acceso</button></div>';
+            const cp = document.getElementById('cr-sb-copy-cred');
+            if (cp) cp.onclick = () => {
+              if (navigator.clipboard) navigator.clipboard.writeText(shareText).catch(() => {});
+              toast('Credenciales copiadas para WhatsApp', 'success');
+            };
+          } else if (outEl) {
+            outEl.innerHTML = '<div class="diff-box ok"><span>' + esc(r.mensaje || 'Creado.') + '</span></div>';
+          }
+          syncProvisionMode();
         };
         document.getElementById('cr-gen-btn').onclick = async () => {
           const r = await api('creator_generate_code', document.getElementById('cr-plan').value, document.getElementById('cr-vence').value.trim(), cfg.nombre_empresa || '');

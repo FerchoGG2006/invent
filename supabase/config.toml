@@ -1,0 +1,4 @@
+project_id = "msfiyykybzxpurdwvlwv"
+
+[functions.ronda-provision]
+verify_jwt = true

@@ -1038,6 +1038,55 @@ class RondaAPI:
             "negocios": rows if ok_l else ([created] if created else []),
         }
 
+    def creator_supabase_provision(self, payload):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        p = payload or {}
+        cfg = self._cfg()
+        url = cfg.get("supabase_url") or ""
+        key = cfg.get("supabase_key") or ""
+        ok_p, data, err = sync.provisionar_negocio_y_usuario_nube(
+            url,
+            key,
+            email=p.get("email") or "",
+            password=p.get("password") or "",
+            rol=p.get("rol") or "Administrador",
+            usuario=p.get("usuario") or "",
+            nombre=p.get("nombre") or "",
+            negocio_id=p.get("negocio_id") or "",
+            negocio_nombre=p.get("negocio_nombre") or "",
+            tipo_negocio=p.get("tipo_negocio") or "Estanco / Resto-bar",
+            lic_plan=p.get("lic_plan") or "Anual",
+            lic_vence=p.get("lic_vence") or "",
+            whatsapp_dueno=p.get("whatsapp_dueno") or "",
+        )
+        if not ok_p:
+            return {"ok": False, "error": err}
+        ok_l, rows, _ = sync.listar_negocios_nube(url, key)
+        ok_u, users, _ = sync.listar_usuarios_nube(url, key)
+        return {
+            "ok": True,
+            "mensaje": (data or {}).get("mensaje") or "Negocio y credenciales creados en Supabase.",
+            "negocio": (data or {}).get("negocio"),
+            "perfil": (data or {}).get("perfil"),
+            "user": (data or {}).get("user"),
+            "negocios": rows if ok_l else [],
+            "usuarios": users if ok_u else [],
+        }
+
+    def creator_supabase_list_usuarios(self, negocio_id=""):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        cfg = self._cfg()
+        ok_u, rows, err = sync.listar_usuarios_nube(
+            cfg.get("supabase_url") or "",
+            cfg.get("supabase_key") or "",
+            negocio_id=negocio_id or "",
+        )
+        return {"ok": bool(ok_u), "usuarios": rows, "error": err}
+
     def creator_backup_db(self):
         ok, msg = self._require_creator()
         if not ok:

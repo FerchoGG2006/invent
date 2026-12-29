@@ -95,12 +95,20 @@ export default function FuturisticDashboard() {
   const [activeTab, setActiveTab] = useState("home");
   const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
 
-  // Form state para crear negocio (solo Creador)
+  // Form state para crear negocio y/o usuario válido al instante (solo Creador)
+  const [targetNegocioId, setTargetNegocioId] = useState("");
   const [newNegNombre, setNewNegNombre] = useState("");
   const [newNegTipo, setNewNegTipo] = useState("Estanco / Resto-bar");
   const [newNegPlan, setNewNegPlan] = useState("Anual");
   const [newNegWa, setNewNegWa] = useState("");
   const [newNegVence, setNewNegVence] = useState("");
+  const [newUserEmail, setNewUserEmail] = useState("");
+  const [newUserPassword, setNewUserPassword] = useState("");
+  const [newUserNombre, setNewUserNombre] = useState("");
+  const [newUserRol, setNewUserRol] = useState<"Administrador" | "Cajero" | "Mesero" | "Creador">("Administrador");
+  const [lastProvisioned, setLastProvisioned] = useState<{ negocio: string; email: string; password: string } | null>(null);
+  const [cloudUsers, setCloudUsers] = useState<Array<{ user_id: string; email: string; usuario: string; rol: string; negocio_nombre: string }>>([]);
+  const [loadingCloudUsers, setLoadingCloudUsers] = useState(false);
   const [newNegMsg, setNewNegMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [creatingNeg, setCreatingNeg] = useState(false);
 
@@ -241,15 +249,108 @@ export default function FuturisticDashboard() {
     setNewNegMsg(null);
   };
 
+  const handleLoadCloudUsers = async () => {
+    setLoadingCloudUsers(true);
+    setNewNegMsg(null);
+    const { data, error } = await supabase.functions.invoke("ronda-provision", {
+      body: { action: "list_usuarios", negocio_id: targetNegocioId || "" },
+    });
+    setLoadingCloudUsers(false);
+    if (error || !data?.ok) {
+      const errText = data?.error || error?.message || "Error consultando usuarios nube.";
+      setNewNegMsg({
+        kind: "err",
+        text: errText.includes("404") || errText.toLowerCase().includes("not found")
+          ? "Primero despliega la Edge Function 'ronda-provision' (supabase/functions/ronda-provision/index.ts)."
+          : errText,
+      });
+      return;
+    }
+    setCloudUsers(Array.isArray(data.usuarios) ? data.usuarios : []);
+  };
+
   const handleCreateNegocio = async (e: FormEvent) => {
     e.preventDefault();
     const nombre = newNegNombre.trim();
+    const uEmail = newUserEmail.trim().toLowerCase();
+    const uPass = newUserPassword;
+
+    setCreatingNeg(true);
+    setNewNegMsg(null);
+    setLastProvisioned(null);
+
+    // Si hay correo o clave, o se eligió un negocio existente -> usar Edge Function ronda-provision
+    if (targetNegocioId || uEmail || uPass) {
+      if (!targetNegocioId && !nombre) {
+        setCreatingNeg(false);
+        setNewNegMsg({ kind: "err", text: "Escribe el nombre del negocio o elige uno existente." });
+        return;
+      }
+      if (!uEmail || uPass.length < 6) {
+        setCreatingNeg(false);
+        setNewNegMsg({ kind: "err", text: "Ingresa correo válido y contraseña (mínimo 6 caracteres)." });
+        return;
+      }
+
+      const { data, error } = await supabase.functions.invoke("ronda-provision", {
+        body: {
+          action: targetNegocioId ? "create_usuario" : "create_negocio_y_usuario",
+          negocio_id: targetNegocioId || "",
+          negocio_nombre: nombre,
+          tipo_negocio: newNegTipo,
+          lic_plan: newNegPlan,
+          lic_vence: newNegVence.trim(),
+          whatsapp_dueno: newNegWa.trim(),
+          email: uEmail,
+          password: uPass,
+          nombre: newUserNombre.trim(),
+          rol: newUserRol,
+        },
+      });
+      setCreatingNeg(false);
+
+      if (error || !data?.ok) {
+        let errText = data?.error || error?.message || "No se pudo aprovisionar el acceso.";
+        if (error && "context" in error && error.context && typeof (error.context as Response).json === "function") {
+          try {
+            const payload = await (error.context as Response).json();
+            if (payload?.error) errText = String(payload.error);
+          } catch {
+            // Mantener mensaje original
+          }
+        }
+        if (errText.includes("404") || errText.toLowerCase().includes("not found")) {
+          errText = "Falta desplegar la Edge Function 'ronda-provision' en Supabase Dashboard → Edge Functions (supabase/functions/ronda-provision/index.ts).";
+        }
+        setNewNegMsg({ kind: "err", text: errText });
+        return;
+      }
+
+      const neg = data.negocio as Negocio | undefined;
+      if (neg) {
+        setNegocios((prev) => (prev.some((n) => n.id === neg.id) ? prev : [neg, ...prev]));
+        setSelectedNegocioId(neg.id);
+      }
+      setLastProvisioned({ negocio: neg?.nombre || nombre, email: uEmail, password: uPass });
+      setNewNegNombre("");
+      setNewNegWa("");
+      setNewNegVence("");
+      setNewUserEmail("");
+      setNewUserPassword("");
+      setNewUserNombre("");
+      setNewNegMsg({
+        kind: "ok",
+        text: data.mensaje || `Acceso listo al instante para ${uEmail}.`,
+      });
+      return;
+    }
+
+    // Solo crear negocio vacío en public.negocios (sin usuario)
     if (!nombre) {
+      setCreatingNeg(false);
       setNewNegMsg({ kind: "err", text: "Escribe el nombre del negocio." });
       return;
     }
-    setCreatingNeg(true);
-    setNewNegMsg(null);
     const { data, error } = await supabase
       .from("negocios")
       .insert({
@@ -780,48 +881,122 @@ ON CONFLICT (user_id) DO NOTHING;`}</pre>
                 {isCreator && (
                   <div className={styles.panelCard}>
                     <h2 style={{ fontSize: "18px", fontWeight: 800, display: "flex", alignItems: "center", gap: 8 }}>
-                      <Building2 size={20} /> Nuevo negocio en Supabase
+                      <Building2 size={20} /> Negocios y credenciales inmediatas
                     </h2>
                     <form className={styles.formStack} onSubmit={handleCreateNegocio}>
                       <div className={styles.fieldGroup}>
-                        <label className={styles.fieldLabel} htmlFor="neg-nombre">Nombre del negocio</label>
-                        <input
-                          id="neg-nombre"
+                        <label className={styles.fieldLabel} htmlFor="neg-target">Destino</label>
+                        <select
+                          id="neg-target"
                           className={styles.textInput}
-                          placeholder="Ej. Zona Alta"
-                          value={newNegNombre}
-                          onChange={(e) => setNewNegNombre(e.target.value)}
-                          required
-                        />
+                          value={targetNegocioId}
+                          onChange={(e) => setTargetNegocioId(e.target.value)}
+                        >
+                          <option value="">+ Crear nuevo negocio en Supabase</option>
+                          {negocios.map((n) => (
+                            <option key={n.id} value={n.id}>Agregar usuario a: {n.nombre}</option>
+                          ))}
+                        </select>
+                      </div>
+                      {!targetNegocioId && (
+                        <>
+                          <div className={styles.fieldGroup}>
+                            <label className={styles.fieldLabel} htmlFor="neg-nombre">Nombre del negocio</label>
+                            <input
+                              id="neg-nombre"
+                              className={styles.textInput}
+                              placeholder="Ej. Zona Alta"
+                              value={newNegNombre}
+                              onChange={(e) => setNewNegNombre(e.target.value)}
+                              required
+                            />
+                          </div>
+                          <div className={styles.formRow2}>
+                            <div className={styles.fieldGroup}>
+                              <label className={styles.fieldLabel} htmlFor="neg-tipo">Tipo</label>
+                              <select id="neg-tipo" className={styles.textInput} value={newNegTipo} onChange={(e) => setNewNegTipo(e.target.value)}>
+                                <option>Estanco / Resto-bar</option>
+                                <option>Licorera</option>
+                                <option>Bar / Discoteca</option>
+                              </select>
+                            </div>
+                            <div className={styles.fieldGroup}>
+                              <label className={styles.fieldLabel} htmlFor="neg-plan">Plan</label>
+                              <select id="neg-plan" className={styles.textInput} value={newNegPlan} onChange={(e) => setNewNegPlan(e.target.value)}>
+                                <option>Prueba</option>
+                                <option>Mensual</option>
+                                <option>Trimestral</option>
+                                <option>Anual</option>
+                                <option>Vitalicia</option>
+                              </select>
+                            </div>
+                          </div>
+                          <div className={styles.formRow2}>
+                            <div className={styles.fieldGroup}>
+                              <label className={styles.fieldLabel} htmlFor="neg-wa">WhatsApp dueño</label>
+                              <input id="neg-wa" className={styles.textInput} placeholder="+57 300..." value={newNegWa} onChange={(e) => setNewNegWa(e.target.value)} />
+                            </div>
+                            <div className={styles.fieldGroup}>
+                              <label className={styles.fieldLabel} htmlFor="neg-vence">Vence (opcional)</label>
+                              <input id="neg-vence" type="date" className={styles.textInput} value={newNegVence} onChange={(e) => setNewNegVence(e.target.value)} />
+                            </div>
+                          </div>
+                        </>
+                      )}
+                      <div className={styles.formRow2}>
+                        <div className={styles.fieldGroup}>
+                          <label className={styles.fieldLabel} htmlFor="usr-email">
+                            Correo Auth {targetNegocioId ? "" : "(opcional)"}
+                          </label>
+                          <input
+                            id="usr-email"
+                            type="email"
+                            className={styles.textInput}
+                            placeholder="cliente@negocio.com"
+                            value={newUserEmail}
+                            onChange={(e) => setNewUserEmail(e.target.value)}
+                            required={Boolean(targetNegocioId)}
+                          />
+                        </div>
+                        <div className={styles.fieldGroup}>
+                          <label className={styles.fieldLabel} htmlFor="usr-pass">
+                            Contraseña {targetNegocioId ? "(mín. 6)" : "(opcional)"}
+                          </label>
+                          <input
+                            id="usr-pass"
+                            type="password"
+                            className={styles.textInput}
+                            placeholder="Mín. 6 caracteres"
+                            value={newUserPassword}
+                            onChange={(e) => setNewUserPassword(e.target.value)}
+                            required={Boolean(targetNegocioId || newUserEmail)}
+                          />
+                        </div>
                       </div>
                       <div className={styles.formRow2}>
                         <div className={styles.fieldGroup}>
-                          <label className={styles.fieldLabel} htmlFor="neg-tipo">Tipo</label>
-                          <select id="neg-tipo" className={styles.textInput} value={newNegTipo} onChange={(e) => setNewNegTipo(e.target.value)}>
-                            <option>Estanco / Resto-bar</option>
-                            <option>Licorera</option>
-                            <option>Bar / Discoteca</option>
+                          <label className={styles.fieldLabel} htmlFor="usr-nombre">Nombre visible</label>
+                          <input
+                            id="usr-nombre"
+                            className={styles.textInput}
+                            placeholder="Ej. Carlos (Admin)"
+                            value={newUserNombre}
+                            onChange={(e) => setNewUserNombre(e.target.value)}
+                          />
+                        </div>
+                        <div className={styles.fieldGroup}>
+                          <label className={styles.fieldLabel} htmlFor="usr-rol">Rol</label>
+                          <select
+                            id="usr-rol"
+                            className={styles.textInput}
+                            value={newUserRol}
+                            onChange={(e) => setNewUserRol(e.target.value as "Administrador" | "Cajero" | "Mesero" | "Creador")}
+                          >
+                            <option value="Administrador">Administrador</option>
+                            <option value="Cajero">Cajero</option>
+                            <option value="Mesero">Mesero</option>
+                            <option value="Creador">Creador</option>
                           </select>
-                        </div>
-                        <div className={styles.fieldGroup}>
-                          <label className={styles.fieldLabel} htmlFor="neg-plan">Plan</label>
-                          <select id="neg-plan" className={styles.textInput} value={newNegPlan} onChange={(e) => setNewNegPlan(e.target.value)}>
-                            <option>Prueba</option>
-                            <option>Mensual</option>
-                            <option>Trimestral</option>
-                            <option>Anual</option>
-                            <option>Vitalicia</option>
-                          </select>
-                        </div>
-                      </div>
-                      <div className={styles.formRow2}>
-                        <div className={styles.fieldGroup}>
-                          <label className={styles.fieldLabel} htmlFor="neg-wa">WhatsApp dueño</label>
-                          <input id="neg-wa" className={styles.textInput} placeholder="+57 300..." value={newNegWa} onChange={(e) => setNewNegWa(e.target.value)} />
-                        </div>
-                        <div className={styles.fieldGroup}>
-                          <label className={styles.fieldLabel} htmlFor="neg-vence">Vence (opcional)</label>
-                          <input id="neg-vence" type="date" className={styles.textInput} value={newNegVence} onChange={(e) => setNewNegVence(e.target.value)} />
                         </div>
                       </div>
                       {newNegMsg && (
@@ -829,13 +1004,65 @@ ON CONFLICT (user_id) DO NOTHING;`}</pre>
                           {newNegMsg.text}
                         </div>
                       )}
-                      <button type="submit" className={styles.primaryBtn} disabled={creatingNeg}>
-                        <Plus size={16} /> {creatingNeg ? "Creando..." : "Crear negocio"}
-                      </button>
+                      {lastProvisioned && (
+                        <div className={`${styles.alertBox} ${styles.alertSuccess}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                          <span>Listo: <strong>{lastProvisioned.email}</strong></span>
+                          <button
+                            type="button"
+                            className={styles.secondaryBtn}
+                            onClick={() => {
+                              const txt = `Acceso Ronda\nNegocio: ${lastProvisioned.negocio}\nCorreo: ${lastProvisioned.email}\nClave: ${lastProvisioned.password}`;
+                              navigator.clipboard?.writeText(txt).catch(() => {});
+                            }}
+                          >
+                            Copiar acceso
+                          </button>
+                        </div>
+                      )}
+                      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                        <button type="submit" className={styles.primaryBtn} style={{ flex: 1 }} disabled={creatingNeg}>
+                          <Plus size={16} />{" "}
+                          {creatingNeg
+                            ? "Creando..."
+                            : targetNegocioId
+                            ? "Crear usuario válido"
+                            : newUserEmail
+                            ? "Crear negocio + acceso"
+                            : "Crear negocio"}
+                        </button>
+                        <button type="button" className={styles.secondaryBtn} onClick={handleLoadCloudUsers} disabled={loadingCloudUsers}>
+                          {loadingCloudUsers ? "Cargando..." : "Ver usuarios nube"}
+                        </button>
+                      </div>
                     </form>
                   </div>
                 )}
               </div>
+
+              {isCreator && cloudUsers.length > 0 && (
+                <div className={styles.tableWrapper}>
+                  <table className={styles.modernTable}>
+                    <thead>
+                      <tr>
+                        <th>Correo</th>
+                        <th>Usuario</th>
+                        <th>Rol</th>
+                        <th>Negocio</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cloudUsers.map((u) => (
+                        <tr key={u.user_id}>
+                          <td style={{ fontWeight: 700 }}>{u.email || "—"}</td>
+                          <td style={{ color: "#64748b" }}>{u.usuario}</td>
+                          <td><span className={`${styles.badge} ${styles.badgeInfo}`}>{u.rol}</span></td>
+                          <td>{u.negocio_nombre || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
               {isCreator && negocios.length > 0 && (
                 <div className={styles.tableWrapper}>

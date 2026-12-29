@@ -525,3 +525,95 @@ def crear_negocio_nube(url_base, key, nombre, tipo_negocio="Estanco / Resto-bar"
         return False, None, _extraer_error_http(e)
     except Exception as e:
         return False, None, str(e)
+
+
+def _invocar_edge_provision(url_base, key, payload):
+    """Invoca la Edge Function `ronda-provision` con el JWT del usuario Creador."""
+    url_base = str(url_base or "").strip().rstrip("/")
+    key = str(key or "").strip()
+    if not url_base or not key:
+        return False, None, "Configura URL y Publishable Key de Supabase."
+
+    access_token, err_auth = _obtener_token_valido(url_base, key)
+    if not access_token:
+        return False, None, err_auth
+
+    headers = {
+        "apikey": key,
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+    }
+    url = f"{url_base}/functions/v1/ronda-provision"
+    try:
+        _, data = _http_json(url, method="POST", headers=headers, payload=payload, timeout=18)
+        if isinstance(data, dict) and data.get("ok"):
+            return True, data, ""
+        err_msg = data.get("error") if isinstance(data, dict) else "Respuesta inesperada de ronda-provision."
+        return False, data if isinstance(data, dict) else None, str(err_msg)
+    except urllib.error.HTTPError as e:
+        raw = ""
+        try:
+            raw = e.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        if e.code == 404:
+            return (
+                False,
+                None,
+                "Falta desplegar la Edge Function 'ronda-provision' en Supabase Dashboard → Edge Functions (supabase/functions/ronda-provision/index.ts).",
+            )
+        try:
+            parsed = json.loads(raw) if raw else {}
+            if isinstance(parsed, dict) and parsed.get("error"):
+                return False, None, str(parsed["error"])
+        except ValueError:
+            pass
+        return False, None, f"HTTP {e.code}: {raw[:220]}" if raw else f"HTTP {e.code}: {e.reason}"
+    except Exception as e:
+        return False, None, str(e)
+
+
+def provisionar_negocio_y_usuario_nube(
+    url_base,
+    key,
+    email,
+    password,
+    rol="Administrador",
+    usuario="",
+    nombre="",
+    negocio_id="",
+    negocio_nombre="",
+    tipo_negocio="Estanco / Resto-bar",
+    lic_plan="Anual",
+    lic_vence="",
+    whatsapp_dueno="",
+):
+    """Crea un negocio (opcional) + usuario Auth confirmado + perfiles_usuario vía Edge Function."""
+    payload = {
+        "action": "create_usuario" if negocio_id else "create_negocio_y_usuario",
+        "email": str(email or "").strip().lower(),
+        "password": str(password or ""),
+        "rol": str(rol or "Administrador").strip(),
+        "usuario": str(usuario or "").strip(),
+        "nombre": str(nombre or "").strip(),
+        "negocio_id": str(negocio_id or "").strip(),
+        "negocio_nombre": str(negocio_nombre or "").strip(),
+        "tipo_negocio": str(tipo_negocio or "Estanco / Resto-bar").strip(),
+        "lic_plan": str(lic_plan or "Anual").strip(),
+        "lic_vence": str(lic_vence or "").strip(),
+        "whatsapp_dueno": str(whatsapp_dueno or "").strip(),
+    }
+    return _invocar_edge_provision(url_base, key, payload)
+
+
+def listar_usuarios_nube(url_base, key, negocio_id=""):
+    """Lista los usuarios Auth vinculados en perfiles_usuario (solo Creador)."""
+    ok, data, err = _invocar_edge_provision(
+        url_base,
+        key,
+        {"action": "list_usuarios", "negocio_id": str(negocio_id or "").strip()},
+    )
+    if not ok:
+        return False, [], err
+    rows = data.get("usuarios") if isinstance(data, dict) else []
+    return True, rows if isinstance(rows, list) else [], ""
