@@ -514,10 +514,10 @@
     const row = document.getElementById('pos-cat-row');
     if (!row) return;
     const catNames = [...new Set(state.categories.map((c) => c.nombre).concat(state.catalog.map((p) => p.categoria)))].filter(Boolean);
-    const visible = catNames.slice(0, 4);
-    const overflow = catNames.slice(4);
+    const visible = catNames.slice(0, 3);
+    const overflow = catNames.slice(3);
 
-    let html =
+    let scrollHtml =
       '<button type="button" role="tab" class="cat-pill ' + (state.posCategory === '__POPULARES__' ? 'active' : '') + '" data-cat="__POPULARES__" aria-selected="' + (state.posCategory === '__POPULARES__') + '">' +
         '<span class="star-gold">' + window.rIcon('star', 'icon-sm') + '</span><span>Populares</span>' +
       '</button>' +
@@ -525,8 +525,10 @@
 
     visible.forEach((cn) => {
       const act = state.posCategory === cn;
-      html += '<button type="button" role="tab" class="cat-pill ' + (act ? 'active' : '') + '" data-cat="' + esc(cn) + '" aria-selected="' + act + '">' + esc(cn) + '</button>';
+      scrollHtml += '<button type="button" role="tab" class="cat-pill ' + (act ? 'active' : '') + '" data-cat="' + esc(cn) + '" aria-selected="' + act + '">' + esc(cn) + '</button>';
     });
+
+    let html = '<div class="cat-scroll">' + scrollHtml + '</div>';
 
     if (overflow.length > 0) {
       const inOverflow = overflow.includes(state.posCategory);
