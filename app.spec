@@ -35,6 +35,7 @@ a = Analysis(
         'utils.fiscal',
         'utils.network',
         'utils.updater',
+        'utils.ui_hotupdate',
         'utils.licensing',
     ] + collect_submodules('webview'),
     hookspath=[],

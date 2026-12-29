@@ -188,13 +188,16 @@ def _build_http_handler():
             raw_path = urllib.parse.unquote(parsed.path or "/")
 
             if raw_path in ("/", "/index.html"):
-                self._send_file(os.path.join(ui_dir, "index.html"), "no-cache")
+                from utils import ui_hotupdate
+                target = ui_hotupdate.resolver_archivo_ui("index.html", ui_dir)
+                self._send_file(target, "no-store")
                 return
 
             if raw_path.startswith("/ui/"):
+                from utils import ui_hotupdate
                 rel = raw_path[4:]
-                target = _safe_join(ui_dir, rel)
-                self._send_file(target, "no-cache")
+                target = ui_hotupdate.resolver_archivo_ui(rel, ui_dir)
+                self._send_file(target, "no-store")
                 return
 
             if raw_path.startswith("/assets/"):
@@ -229,9 +232,10 @@ def _build_http_handler():
 
             # Fallback por si el HTML pide rutas relativas en raíz (/ronda.css, /app.js, /icons.js)
             if "/" not in raw_path.lstrip("/"):
-                target = _safe_join(ui_dir, raw_path.lstrip("/"))
+                from utils import ui_hotupdate
+                target = ui_hotupdate.resolver_archivo_ui(raw_path.lstrip("/"), ui_dir)
                 if target and os.path.isfile(target):
-                    self._send_file(target, "no-cache")
+                    self._send_file(target, "no-store")
                     return
 
             self.send_error(404, "Not found")

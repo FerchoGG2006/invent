@@ -1,5 +1,6 @@
 {
-    "version": "2.0.1",
+    "version": "2.1.0",
+    "min_exe_version": "2.1.0",
     "release_url": "https://github.com/FerchoGG2006/invent/releases/latest",
     "mensaje_global": "",
     "forzar_actualizacion": false

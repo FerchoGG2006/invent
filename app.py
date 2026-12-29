@@ -284,6 +284,12 @@ def _ejecutar_app(smoke_test=False, capture_dir=None):
     else:
         _verificar_y_migrar_datos()
         database.init_db()
+        try:
+            from api_bridge import _base_resource_dir
+            from utils import ui_hotupdate
+            ui_hotupdate.actualizar_al_arrancar(os.path.join(_base_resource_dir(), "ui"), max_wait=1.8)
+        except Exception:
+            pass
 
     server = LocalAssetServer()
     base_url = server.start()

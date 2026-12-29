@@ -1,0 +1,34 @@
+{
+  "ui_version": "2.1.0",
+  "min_exe_version": "2.1.0",
+  "files": {
+    "ui/app.js": {
+      "sha256": "dd1c582fa900e29e084827be598125357d023c075138ff366cdb22d511eb9d8c",
+      "size": 13316
+    },
+    "ui/core.js": {
+      "sha256": "e70a521fe2014fce6442797530d554239ab48ed2ed739b0feee2edb9e5cc524e",
+      "size": 14241
+    },
+    "ui/icons.js": {
+      "sha256": "a1d38addb0631b77fca75f642b78851cb18ec3ad1f48d9d127a9999304dda30b",
+      "size": 8232
+    },
+    "ui/index.html": {
+      "sha256": "a0e0b501e47bc4e53d2de4a98719720caca7a1c4f62e8a6ae918d1966c3831e6",
+      "size": 5262
+    },
+    "ui/modules.js": {
+      "sha256": "517bb337581f8f10579e52465e95fca5aba195210daf08a90fc780899629886a",
+      "size": 97356
+    },
+    "ui/pos_and_login.js": {
+      "sha256": "89959620a141f5d707f24e4ef119951168dadd77323aadefd00596006d04d507",
+      "size": 70026
+    },
+    "ui/ronda.css": {
+      "sha256": "d6187de9e8dd78f3ce08c8277741e18b479e0db9c7844a4ad0a91dba20d5188a",
+      "size": 50305
+    }
+  }
+}
