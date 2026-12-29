@@ -4,6 +4,7 @@ import sys
 import hashlib
 import csv
 import uuid
+import re
 
 METODOS_PAGO = [
     "Efectivo",
@@ -871,15 +872,37 @@ def importar_productos_csv(ruta_csv, usuario_id=1):
         return default
 
     def _num(val, default=0.0):
+        cleaned = str(val or "").replace("$", "").replace("COP", "").replace("\xa0", "").replace(" ", "").strip()
+        if not cleaned:
+            return default
+        neg = cleaned.startswith("-")
+        if neg or cleaned.startswith("+"):
+            cleaned = cleaned[1:]
+        if not cleaned:
+            return default
+        if "," in cleaned and "." in cleaned:
+            if cleaned.rfind(",") > cleaned.rfind("."):
+                cleaned = cleaned.replace(".", "").replace(",", ".")
+            else:
+                cleaned = cleaned.replace(",", "")
+        elif "," in cleaned:
+            if cleaned.count(",") > 1 or re.fullmatch(r"[1-9]\d{0,2},\d{3}", cleaned):
+                cleaned = cleaned.replace(",", "")
+            else:
+                cleaned = cleaned.replace(",", ".")
+        elif "." in cleaned:
+            if cleaned.count(".") > 1 or re.fullmatch(r"[1-9]\d{0,2}\.\d{3}", cleaned):
+                cleaned = cleaned.replace(".", "")
         try:
-            cleaned = str(val).replace("$", "").replace(" ", "").replace(",", "")
-            return float(cleaned) if cleaned else default
+            num = float(cleaned)
+            return -num if neg else num
         except ValueError:
             return default
 
     creados = 0
     actualizados = 0
     omitidos = 0
+    sin_precio = 0
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         for row in reader:
@@ -891,10 +914,12 @@ def importar_productos_csv(ruta_csv, usuario_id=1):
             if not codigo:
                 codigo = f"IMP-{uuid.uuid4().hex[:6].upper()}"
             categoria = _get(row, {"categoria", "categoría", "linea", "línea"}, "")
-            costo = _num(_get(row, {"costo", "precio_costo", "precio costo"}, "0"), 0.0)
-            venta = _num(_get(row, {"venta", "precio", "precio_venta", "precio venta"}, "0"), 0.0)
-            stock = int(_num(_get(row, {"stock", "cantidad", "existencia"}, "0"), 0))
-            min_stock = int(_num(_get(row, {"stock_minimo", "minimo", "mínimo", "stock minimo"}, "3"), 3))
+            costo = max(0.0, _num(_get(row, {"costo", "precio_costo", "precio costo"}, "0"), 0.0))
+            venta = max(0.0, _num(_get(row, {"venta", "precio", "precio_venta", "precio venta"}, "0"), 0.0))
+            if venta <= 0:
+                sin_precio += 1
+            stock = max(0, int(_num(_get(row, {"stock", "cantidad", "existencia"}, "0"), 0)))
+            min_stock = max(0, int(_num(_get(row, {"stock_minimo", "minimo", "mínimo", "stock minimo"}, "3"), 3)))
             unidad = _get(row, {"unidad", "unidad_medida", "medida"}, "Unidad") or "Unidad"
 
             if categoria:
@@ -925,7 +950,8 @@ def importar_productos_csv(ruta_csv, usuario_id=1):
                 creados += 1
         conn.commit()
 
-    return True, f"Importación completada: {creados} creados, {actualizados} actualizados, {omitidos} omitidos."
+    aviso_precio = f" ({sin_precio} sin precio de venta: ocultos en Venta Rápida hasta asignar precio)." if sin_precio > 0 else ""
+    return True, f"Importación completada: {creados} creados, {actualizados} actualizados, {omitidos} omitidos.{aviso_precio}"
 
 
 # ==========================================
@@ -967,10 +993,17 @@ def procesar_venta_carrito(
     ticket_grupo = uuid.uuid4().hex[:10].upper()
 
     subtotal_bruto = sum(float(it["precio"]) * int(it["cantidad"]) for it in carrito)
-    descuento = max(0.0, float(descuento or 0.0))
-    propina = max(0.0, float(propina or 0.0))
-    valor_domicilio = max(0.0, float(valor_domicilio or 0.0))
-    total_cobrado = max(0.0, subtotal_bruto - descuento) + propina + valor_domicilio
+    es_cortesia = 1 if es_cortesia else 0
+    if es_cortesia:
+        descuento = 0.0
+        propina = 0.0
+        valor_domicilio = 0.0
+        total_cobrado = 0.0
+    else:
+        descuento = max(0.0, float(descuento or 0.0))
+        propina = max(0.0, float(propina or 0.0))
+        valor_domicilio = max(0.0, float(valor_domicilio or 0.0))
+        total_cobrado = max(0.0, subtotal_bruto - descuento) + propina + valor_domicilio
 
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
@@ -1035,9 +1068,9 @@ def procesar_venta_carrito(
 
                 desc_item = descuento * proporcion
                 prop_item = propina * proporcion
-                dom_item = valor_domicilio if idx == 0 else 0.0
-                imp_item = float(impuestos_total or 0.0) * proporcion
-                total_linea = max(0.0, linea_bruta - desc_item) + prop_item + dom_item
+                dom_item = 0.0 if es_cortesia else (valor_domicilio if idx == 0 else 0.0)
+                imp_item = 0.0 if es_cortesia else float(impuestos_total or 0.0) * proporcion
+                total_linea = 0.0 if es_cortesia else (max(0.0, linea_bruta - desc_item) + prop_item + dom_item)
 
                 cursor.execute("""
                     INSERT INTO ventas (
@@ -1126,7 +1159,7 @@ def procesar_venta_carrito(
                     )
 
             # 4. Si es Fiado, crear cuenta por cobrar
-            if metodo_pago == "Fiado":
+            if metodo_pago == "Fiado" and not es_cortesia:
                 nota_fiado = f"Mesa: {mesa_nombre}" if mesa_nombre else "Venta mostrador"
                 cursor.execute("""
                     INSERT INTO cuentas_cobrar (cliente_nombre, venta_id, monto_total, saldo_pendiente, estado, cliente_telefono, notas)
@@ -1221,11 +1254,12 @@ def _calcular_desglose_pagos_cursor(cursor, where_clause_v, params):
         "Otros": 0.0,
     }
 
-    # Ventas con método directo (no Mixto)
+    # Ventas con método directo (no Mixto, excluyendo cortesías)
+    where_no_cort = f"{where_clause_v} AND COALESCE(v.es_cortesia, 0) = 0" if where_clause_v else "WHERE COALESCE(v.es_cortesia, 0) = 0"
     cursor.execute(f"""
         SELECT v.metodo_pago, COALESCE(SUM(v.total), 0)
         FROM ventas v
-        {where_clause_v}
+        {where_no_cort}
         GROUP BY v.metodo_pago
     """, params)
     for mp, monto in cursor.fetchall():
@@ -1242,9 +1276,9 @@ def _calcular_desglose_pagos_cursor(cursor, where_clause_v, params):
 
     # Ventas Mixto (leer de ventas_pagos)
     if where_clause_v:
-        where_vp = f"{where_clause_v} AND v.metodo_pago = 'Mixto'"
+        where_vp = f"{where_clause_v} AND v.metodo_pago = 'Mixto' AND COALESCE(v.es_cortesia, 0) = 0"
     else:
-        where_vp = "WHERE v.metodo_pago = 'Mixto'"
+        where_vp = "WHERE v.metodo_pago = 'Mixto' AND COALESCE(v.es_cortesia, 0) = 0"
 
     cursor.execute(f"""
         SELECT vp.metodo_pago, COALESCE(SUM(vp.monto), 0)
@@ -1273,11 +1307,11 @@ def obtener_resumen_ventas(filtro_fecha="Todo", fecha_especifica=None):
 
         cursor.execute(f"""
             SELECT
-                COALESCE(SUM(v.total), 0),
+                COALESCE(SUM(CASE WHEN COALESCE(v.es_cortesia, 0) = 1 THEN 0 ELSE v.total END), 0),
                 COUNT(v.id),
-                COALESCE(SUM(COALESCE(v.descuento, 0)), 0),
-                COALESCE(SUM(COALESCE(v.propina, 0)), 0),
-                COALESCE(SUM((v.cantidad * v.precio_unitario - COALESCE(v.descuento, 0)) - (v.cantidad * v.precio_costo_unitario)), 0)
+                COALESCE(SUM(CASE WHEN COALESCE(v.es_cortesia, 0) = 1 THEN 0 ELSE COALESCE(v.descuento, 0) END), 0),
+                COALESCE(SUM(CASE WHEN COALESCE(v.es_cortesia, 0) = 1 THEN 0 ELSE COALESCE(v.propina, 0) END), 0),
+                COALESCE(SUM((CASE WHEN COALESCE(v.es_cortesia, 0) = 1 THEN 0 ELSE (v.cantidad * v.precio_unitario - COALESCE(v.descuento, 0)) END) - (v.cantidad * v.precio_costo_unitario)), 0)
             FROM ventas v
             {condicion_v}
         """, params)
@@ -1890,11 +1924,11 @@ def obtener_resumen_turno(turno_id):
             SELECT
                 COUNT(id),
                 COUNT(DISTINCT CASE WHEN COALESCE(ticket_grupo, '') != '' THEN ticket_grupo ELSE CAST(id AS TEXT) END),
-                COALESCE(SUM(total), 0),
-                COALESCE(SUM(COALESCE(descuento, 0)), 0),
-                COALESCE(SUM(COALESCE(propina, 0)), 0),
+                COALESCE(SUM(CASE WHEN COALESCE(es_cortesia, 0) = 1 THEN 0 ELSE total END), 0),
+                COALESCE(SUM(CASE WHEN COALESCE(es_cortesia, 0) = 1 THEN 0 ELSE COALESCE(descuento, 0) END), 0),
+                COALESCE(SUM(CASE WHEN COALESCE(es_cortesia, 0) = 1 THEN 0 ELSE COALESCE(propina, 0) END), 0),
                 COALESCE(SUM(CASE WHEN COALESCE(es_cortesia, 0) = 1 THEN 1 ELSE 0 END), 0),
-                COALESCE(SUM((cantidad * precio_unitario - COALESCE(descuento, 0)) - (cantidad * precio_costo_unitario)), 0)
+                COALESCE(SUM((CASE WHEN COALESCE(es_cortesia, 0) = 1 THEN 0 ELSE (cantidad * precio_unitario - COALESCE(descuento, 0)) END) - (cantidad * precio_costo_unitario)), 0)
             FROM ventas
             WHERE turno_id = ?
         """, (turno_id,))
@@ -1921,7 +1955,7 @@ def obtener_resumen_turno(turno_id):
 
         # Top 5 productos del turno
         cursor.execute("""
-            SELECT p.nombre, SUM(v.cantidad) as qty, SUM(v.total) as tot
+            SELECT p.nombre, SUM(v.cantidad) as qty, SUM(CASE WHEN COALESCE(v.es_cortesia, 0) = 1 THEN 0 ELSE v.total END) as tot
             FROM ventas v
             JOIN productos p ON v.producto_id = p.id
             WHERE v.turno_id = ?

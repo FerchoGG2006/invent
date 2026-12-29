@@ -8,7 +8,7 @@ import urllib.request
 
 VERSION_URL = "https://raw.githubusercontent.com/FerchoGG2006/invent/main/version.json"
 RELEASES_URL = "https://github.com/FerchoGG2006/invent/releases/latest"
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.1.1"
 
 
 def _parse_version(ver_str):

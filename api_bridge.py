@@ -701,11 +701,14 @@ class RondaAPI:
         if not ok:
             return {"ok": False, "error": msg}
         cats = [{"id": c[0], "nombre": c[1], "descripcion": c[2] or "", "color": c[3] or "#FFAD00", "orden": c[4] or 0} for c in database.obtener_categorias()]
-        # Todos los productos (para búsqueda instantánea y escáner en RAM)
-        all_prods = [_format_product_tuple(p, include_cost=False) for p in database.obtener_productos("")]
+        # Todos los productos vendibles (precio > 0; los de precio $0 se editan en Inventario antes de vender)
+        raw_prods = [_format_product_tuple(p, include_cost=False) for p in database.obtener_productos("")]
+        all_prods = [item for item in raw_prods if item["precio_venta"] > 0]
+        ocultos_sin_precio = len(raw_prods) - len(all_prods)
+        vendibles_ids = {item["id"] for item in all_prods}
         # Orden popular para la vista inicial
         fast_rows = database.obtener_productos_rapidos(None, 200)
-        populares_ids = [r[0] for r in fast_rows]
+        populares_ids = [r[0] for r in fast_rows if r[0] in vendibles_ids]
         vendidos_map = {r[0]: int(r[7] or 0) for r in fast_rows}
         for item in all_prods:
             item["vendidos"] = vendidos_map.get(item["id"], 0)
@@ -715,6 +718,7 @@ class RondaAPI:
             "categorias": cats,
             "productos": all_prods,
             "populares_ids": populares_ids,
+            "ocultos_sin_precio": ocultos_sin_precio,
             "mesas": mesas,
             "alertas_stock": int(database.obtener_alertas_stock() or 0),
         }
@@ -1618,7 +1622,8 @@ class RondaAPI:
             fecha_str = str(r[6] or "")
             dia = fecha_str[:10] if len(fecha_str) >= 10 else fecha_str
             if dia:
-                por_dia[dia] = por_dia.get(dia, 0.0) + float(r[5] or 0)
+                linea_total = 0.0 if int(r[14] or 0) == 1 else float(r[5] or 0)
+                por_dia[dia] = por_dia.get(dia, 0.0) + linea_total
         serie = [{"fecha": d, "label": d[5:], "total": por_dia[d]} for d in sorted(por_dia.keys())]
 
         metodos = [
