@@ -1,7 +1,7 @@
 /* RONDA v2.0.0 — Login, Activación, Panel del Creador, Venta rápida (POS) y Cobro */
 (function () {
   const R = window.Ronda;
-  const { state, esc, cop, numInput, toast, api, esAdmin, openModal, closeModal, confirmModal, promptModal, showTicketModal, animateFlyThumb, calcCartTotals, stockBadgeInfo } = R;
+  const { state, esc, cop, numInput, formatCopDigits, toast, api, esAdmin, openModal, closeModal, confirmModal, promptModal, showTicketModal, animateFlyThumb, calcCartTotals, stockBadgeInfo } = R;
 
   // =========================================================================
   // LOGIN, ACTIVACIÓN Y PANEL OCULTO DEL CREADOR (5 clics logo / Ctrl+Shift+R)
@@ -440,7 +440,6 @@
               window.rIcon('search', 'icon-sm') +
               '<input id="pos-search" type="search" placeholder="Buscar producto o escanear código" autocomplete="off" aria-label="Buscar producto o escanear código">' +
               '<span title="Lector de código de barras activo">' + window.rIcon('barcode', 'icon-sm') + '</span>' +
-              '<span class="kbd">F2</span>' +
             '</div>' +
             '<div class="cat-row" id="pos-cat-row" role="tablist" aria-label="Categorías"></div>' +
             '<div class="catalog-scroll" id="pos-catalog-scroll"></div>' +
@@ -916,7 +915,7 @@
     }
 
     document.getElementById('cart-disc-btn').onclick = async () => {
-      const val = await promptModal({ title: 'Descuento del pedido', label: 'Valor en pesos colombianos ($0 para quitar)', value: desc || '', placeholder: 'Ej. 5000', confirmLabel: 'Aplicar' });
+      const val = await promptModal({ title: 'Descuento del pedido', label: 'Valor en pesos colombianos ($0 para quitar)', value: desc || '', placeholder: 'Ej. 5.000', confirmLabel: 'Aplicar', money: true });
       if (val === null) return;
       state.cartDiscount = Math.max(0, numInput(val));
       renderCart();
@@ -942,7 +941,6 @@
       '</div>' +
       '<button type="button" class="r-btn r-primary r-checkout" id="cart-checkout-btn" ' + (state.cart.length === 0 || state.cartSubmitting ? 'disabled' : '') + '>' +
         '<span class="r-checkout-label">Cobrar ' + window.rIcon('arrowRight', 'icon-sm') + '</span>' +
-        '<span class="kbd">F12</span>' +
       '</button>';
 
     const coBtn = document.getElementById('cart-checkout-btn');
@@ -1003,7 +1001,7 @@
           '<button type="button" class="r-btn r-btn-sm" id="tp-zero">$0 (Quitar)</button>' +
           '<button type="button" class="r-btn r-btn-sm r-primary" id="tp-sug">+' + pct + '% (' + cop(sug) + ')</button>' +
         '</div>' +
-        '<div class="field-group"><label class="field-label" for="tp-val">Valor personalizado</label><input id="tp-val" class="r-input" value="' + (state.cartTip || '') + '" placeholder="Ej. 3000"></div>',
+        '<div class="field-group"><label class="field-label" for="tp-val">Valor personalizado</label><input id="tp-val" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" value="' + formatCopDigits(state.cartTip || '') + '" placeholder="Ej. 3.000"></div>',
       footHtml: '<button type="button" class="r-btn" id="tp-cancel">Cancelar</button><button type="button" class="r-btn r-primary" id="tp-apply">Aplicar</button>',
       onMount: () => {
         document.getElementById('tp-zero').onclick = () => { state.cartTip = 0; closeModal(); renderCart(); };
@@ -1150,8 +1148,8 @@
           '</div>' +
           '<div id="co-dynamic-section"></div>' +
           '<div class="form-grid-3">' +
-            '<div class="field-group"><label class="field-label" for="co-desc">Descuento ($)</label><input id="co-desc" class="r-input" value="' + (descuento || '') + '" placeholder="0"></div>' +
-            '<div class="field-group"><label class="field-label" for="co-prop">Propina ($)</label><input id="co-prop" class="r-input" value="' + (propina || '') + '" placeholder="0"></div>' +
+            '<div class="field-group"><label class="field-label" for="co-desc">Descuento ($)</label><input id="co-desc" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" value="' + formatCopDigits(descuento || '') + '" placeholder="0"></div>' +
+            '<div class="field-group"><label class="field-label" for="co-prop">Propina ($)</label><input id="co-prop" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" value="' + formatCopDigits(propina || '') + '" placeholder="0"></div>' +
             '<div class="field-group"><label class="field-label" for="co-cli">Cliente (obligatorio en Fiado)</label><input id="co-cli" class="r-input" value="' + esc(isMesa ? (customOpts.clienteNombre || '') : (state.cartClient.nombre || '')) + '" placeholder="Consumidor final"></div>' +
           '</div>' +
           '<label class="login-check"><input type="checkbox" id="co-print"><span>Imprimir ticket térmico automáticamente al cobrar</span></label>' +
@@ -1184,7 +1182,7 @@
             const bills = [tot, 10000, 20000, 50000, 100000].filter((v, i, arr) => v >= 0 && arr.indexOf(v) === i);
             dyn.innerHTML =
               '<div class="form-grid-2">' +
-                '<div class="field-group"><label class="field-label" for="co-rec">Efectivo recibido</label><input id="co-rec" class="r-input" value="' + (recibido || '') + '" placeholder="Exacto: ' + cop(tot) + '"></div>' +
+                '<div class="field-group"><label class="field-label" for="co-rec">Efectivo recibido</label><input id="co-rec" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" value="' + formatCopDigits(recibido || '') + '" placeholder="Exacto: ' + cop(tot) + '"></div>' +
                 '<div class="diff-box ' + (recibido >= tot || recibido === 0 ? 'ok' : 'bad') + '" id="co-change-box" style="align-self:end;"><span>Vueltas / Cambio</span><strong id="co-change">' + cop(recibido > 0 ? Math.max(0, recibido - tot) : 0) + '</strong></div>' +
               '</div>' +
               '<div class="bills-grid" style="margin-top:8px;">' +
@@ -1199,15 +1197,15 @@
             };
             recInp.oninput = () => { recibido = Math.max(0, numInput(recInp.value)); refreshCh(); };
             dyn.querySelectorAll('.co-bill').forEach((b) => {
-              b.onclick = () => { recibido = Number(b.dataset.val); recInp.value = recibido; refreshCh(); };
+              b.onclick = () => { recibido = Number(b.dataset.val); recInp.value = formatCopDigits(recibido); refreshCh(); };
             });
           } else if (metodo === 'Mixto') {
             dyn.innerHTML =
               '<div class="form-grid-2">' +
-                '<div class="field-group"><label class="field-label" for="mx-efe">Efectivo ($)</label><input id="mx-efe" class="r-input mx-inp" placeholder="0"></div>' +
-                '<div class="field-group"><label class="field-label" for="mx-neq">Nequi ($)</label><input id="mx-neq" class="r-input mx-inp" placeholder="0"></div>' +
-                '<div class="field-group"><label class="field-label" for="mx-dav">Daviplata ($)</label><input id="mx-dav" class="r-input mx-inp" placeholder="0"></div>' +
-                '<div class="field-group"><label class="field-label" for="mx-dat">Datáfono / Transf. ($)</label><input id="mx-dat" class="r-input mx-inp" placeholder="0"></div>' +
+                '<div class="field-group"><label class="field-label" for="mx-efe">Efectivo ($)</label><input id="mx-efe" class="r-input mx-inp" type="text" inputmode="numeric" autocomplete="off" data-money="1" placeholder="0"></div>' +
+                '<div class="field-group"><label class="field-label" for="mx-neq">Nequi ($)</label><input id="mx-neq" class="r-input mx-inp" type="text" inputmode="numeric" autocomplete="off" data-money="1" placeholder="0"></div>' +
+                '<div class="field-group"><label class="field-label" for="mx-dav">Daviplata ($)</label><input id="mx-dav" class="r-input mx-inp" type="text" inputmode="numeric" autocomplete="off" data-money="1" placeholder="0"></div>' +
+                '<div class="field-group"><label class="field-label" for="mx-dat">Datáfono / Transf. ($)</label><input id="mx-dat" class="r-input mx-inp" type="text" inputmode="numeric" autocomplete="off" data-money="1" placeholder="0"></div>' +
               '</div>' +
               '<div class="diff-box" id="mx-status" style="margin-top:8px;"><span>Suma registrada: $0</span><span>Falta: ' + cop(tot) + '</span></div>';
             const syncMx = () => {

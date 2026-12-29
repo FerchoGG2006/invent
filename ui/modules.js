@@ -1,7 +1,7 @@
 /* RONDA v2.0.0 — Mesas y barra, Caja, Créditos, Inventario, Historial, Proveedores, Analíticas y Ajustes */
 (function () {
   const R = window.Ronda;
-  const { state, esc, cop, numInput, shortDate, toast, api, esAdmin, openModal, closeModal, confirmModal, promptModal, showTicketModal, stockBadgeInfo } = R;
+  const { state, esc, cop, numInput, formatCopDigits, shortDate, toast, api, esAdmin, openModal, closeModal, confirmModal, promptModal, showTicketModal, stockBadgeInfo } = R;
 
   function elapsedText(iso) {
     if (!iso) return '';
@@ -233,7 +233,7 @@
         '<div class="field-group"><label class="field-label" for="dm-dir">Dirección</label><input id="dm-dir" class="r-input"></div>' +
         '<div class="form-grid-2">' +
           '<div class="field-group"><label class="field-label" for="dm-dom">Domiciliario</label><input id="dm-dom" class="r-input"></div>' +
-          '<div class="field-group"><label class="field-label" for="dm-fee">Valor envío ($)</label><input id="dm-fee" class="r-input" value="4000"></div>' +
+          '<div class="field-group"><label class="field-label" for="dm-fee">Valor envío ($)</label><input id="dm-fee" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" value="4.000"></div>' +
         '</div>',
       footHtml: '<button type="button" class="r-btn" id="dm-c">Cancelar</button><button type="button" class="r-btn r-primary" id="dm-ok">Crear domicilio</button>',
       onMount: () => {
@@ -456,7 +456,7 @@
     host.querySelectorAll('[data-cs]').forEach((b) => { b.onclick = () => { state.cajaSubtab = b.dataset.cs; renderCajaView(data); }; });
     const oBtn = document.getElementById('cj-open');
     if (oBtn) oBtn.onclick = async () => {
-      const val = await promptModal({ title: 'Abrir turno de caja', label: 'Base inicial en efectivo ($ COP)', value: '100000', confirmLabel: 'Abrir turno' });
+      const val = await promptModal({ title: 'Abrir turno de caja', label: 'Base inicial en efectivo ($ COP)', value: '100000', confirmLabel: 'Abrir turno', money: true });
       if (val === null) return;
       const res = await api('open_turno', numInput(val));
       toast(res.mensaje || res.error, res.ok ? 'success' : 'error');
@@ -467,7 +467,7 @@
         title: tipo === 'Ingreso' ? 'Registrar ingreso extra' : 'Registrar gasto / salida',
         size: 'narrow',
         bodyHtml:
-          '<div class="field-group"><label class="field-label" for="mv-m">Monto ($)</label><input id="mv-m" class="r-input" placeholder="Ej. 25000"></div>' +
+          '<div class="field-group"><label class="field-label" for="mv-m">Monto ($)</label><input id="mv-m" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" placeholder="Ej. 25.000"></div>' +
           '<div class="field-group"><label class="field-label" for="mv-met">Método</label><select id="mv-met" class="r-select"><option>Efectivo</option><option>Nequi</option><option>Daviplata</option><option>Transferencia</option></select></div>' +
           '<div class="field-group"><label class="field-label" for="mv-d">Motivo / Descripción</label><input id="mv-d" class="r-input" placeholder="Ej. Pago hielo, domicilios, propina"></div>',
         footHtml: '<button type="button" class="r-btn" id="mv-c">Cancelar</button><button type="button" class="r-btn r-primary" id="mv-ok">Registrar</button>',
@@ -508,7 +508,7 @@
             '<input type="number" min="0" class="r-input cj-den" style="min-height:36px;" data-d="' + d + '" placeholder="0"></div>'
           ).join('') +
         '</div>' +
-        '<div class="field-group"><label class="field-label" for="cj-real-total">Total efectivo contado real ($)</label><input id="cj-real-total" class="r-input" value="0"></div>' +
+        '<div class="field-group"><label class="field-label" for="cj-real-total">Total efectivo contado real ($)</label><input id="cj-real-total" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" value="0"></div>' +
         (esAdminFlag ? (
           '<div class="diff-box ok" id="cj-diff-box">' +
             '<span>Esperado: ' + cop(esperado) + '</span>' +
@@ -530,7 +530,7 @@
           inp.oninput = () => {
             let sum = 0;
             root.querySelectorAll('.cj-den').forEach((x) => { sum += (parseInt(x.value, 10) || 0) * Number(x.dataset.d); });
-            totalInp.value = sum;
+            totalInp.value = formatCopDigits(sum);
             refreshDiff(sum);
           };
         });
@@ -600,7 +600,7 @@
           size: 'narrow',
           bodyHtml:
             '<div class="diff-box"><span>Saldo actual</span><strong>' + cop(c.saldo_pendiente) + '</strong></div>' +
-            '<div class="field-group"><label class="field-label" for="ab-monto">Importe del abono ($)</label><input id="ab-monto" class="r-input" value="' + Math.round(c.saldo_pendiente) + '"></div>' +
+            '<div class="field-group"><label class="field-label" for="ab-monto">Importe del abono ($)</label><input id="ab-monto" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" value="' + formatCopDigits(Math.round(c.saldo_pendiente)) + '"></div>' +
             '<div class="field-group"><label class="field-label" for="ab-met">Método de pago</label><select id="ab-met" class="r-select"><option>Efectivo</option><option>Nequi</option><option>Daviplata</option><option>Transferencia</option></select></div>' +
             '<div class="diff-box ok" id="ab-res-box"><span>Saldo resultante</span><strong id="ab-res-val">$0</strong></div>',
           footHtml: '<button type="button" class="r-btn" id="ab-c">Cancelar</button><button type="button" class="r-btn r-primary" id="ab-ok">Registrar abono</button>',
@@ -815,8 +815,8 @@
           '<div class="field-group"><label class="field-label" for="pr-prov">Proveedor</label><select id="pr-prov" class="r-select"><option value="">Sin asignar</option>' + provs.map((pr) => '<option value="' + pr.id + '">' + esc(pr.nombre) + '</option>').join('') + '</select></div>' +
         '</div>' +
         '<div class="form-grid-2">' +
-          '<div class="field-group"><label class="field-label" for="pr-cost">Precio costo ($)</label><input id="pr-cost" class="r-input" value="' + (prod ? prod.precio_costo : 0) + '"></div>' +
-          '<div class="field-group"><label class="field-label" for="pr-sell">Precio venta ($)</label><input id="pr-sell" class="r-input" value="' + (prod ? prod.precio_venta : '') + '"></div>' +
+          '<div class="field-group"><label class="field-label" for="pr-cost">Precio costo ($)</label><input id="pr-cost" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" value="' + formatCopDigits(prod ? Math.round(prod.precio_costo) : 0) + '"></div>' +
+          '<div class="field-group"><label class="field-label" for="pr-sell">Precio venta ($)</label><input id="pr-sell" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" value="' + formatCopDigits(prod ? Math.round(prod.precio_venta) : '') + '"></div>' +
         '</div>' +
         '<div class="form-grid-2">' +
           '<div class="field-group"><label class="field-label" for="pr-st">Stock actual</label><input id="pr-st" class="r-input" type="number" value="' + (prod ? prod.stock : 0) + '"></div>' +
@@ -890,7 +890,7 @@
       bodyHtml:
         '<div class="form-grid-2">' +
           '<div class="field-group"><label class="field-label" for="cb-nom">Nombre del combo</label><input id="cb-nom" class="r-input" placeholder="Ej. Cubeta 6 Club Colombia"></div>' +
-          '<div class="field-group"><label class="field-label" for="cb-pre">Precio de venta ($)</label><input id="cb-pre" class="r-input" placeholder="32000"></div>' +
+          '<div class="field-group"><label class="field-label" for="cb-pre">Precio de venta ($)</label><input id="cb-pre" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" placeholder="32.000"></div>' +
         '</div>' +
         '<div style="display:flex;gap:8px;"><select id="cb-prod" class="r-select">' + simpleProds.map((p) => '<option value="' + p.id + '">' + esc(p.nombre) + '</option>').join('') + '</select>' +
         '<input id="cb-qty" type="number" min="1" value="6" class="r-input" style="max-width:90px;"><button type="button" class="r-btn" id="cb-add">Agregar</button></div>' +
@@ -1144,7 +1144,7 @@
         '<div class="form-grid-3" style="align-items:end;">' +
           '<div class="field-group"><label class="field-label" for="cp-prod">Producto</label><select id="cp-prod" class="r-select">' + data.productos.filter((p) => !p.es_combo).map((p) => '<option value="' + p.id + '">' + esc(p.nombre) + '</option>').join('') + '</select></div>' +
           '<div class="form-grid-2"><div class="field-group"><label class="field-label" for="cp-cnt">Cant. cajas/und</label><input id="cp-cnt" type="number" min="1" value="1" class="r-input"></div><div class="field-group"><label class="field-label" for="cp-mul">Und × caja</label><input id="cp-mul" type="number" min="1" value="1" class="r-input"></div></div>' +
-          '<div style="display:flex;gap:6px;"><input id="cp-cos" class="r-input" placeholder="Costo total línea"><button type="button" class="r-btn" id="cp-add">Añadir</button></div>' +
+          '<div style="display:flex;gap:6px;"><input id="cp-cos" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" placeholder="Costo total línea"><button type="button" class="r-btn" id="cp-add">Añadir</button></div>' +
         '</div>' +
         '<div id="cp-items" style="display:grid;gap:6px;"></div>' +
         '<div class="diff-box ok"><span>Total compra</span><strong id="cp-total">$0</strong></div>',

@@ -205,6 +205,10 @@
   padding: 0 22px;
 }
 
+#cart-checkout-btn {
+  justify-content: center;
+}
+
 .r-checkout-label {
   display: inline-flex;
   align-items: center;
@@ -405,29 +409,6 @@ html, body {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
   gap: 12px;
-}
-
-/* Keycap badges */
-.kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 30px;
-  height: 26px;
-  padding: 0 7px;
-  border-radius: 7px;
-  background: var(--r-soft);
-  border: 1px solid var(--r-line);
-  color: var(--r-ink);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
-.r-primary .kbd {
-  background: rgba(16, 17, 20, 0.12);
-  border-color: rgba(16, 17, 20, 0.28);
-  color: var(--r-onGold);
 }
 
 /* Status pills */
@@ -1402,10 +1383,10 @@ html, body {
 
 .product-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(214px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-auto-rows: 1fr;
   align-items: stretch;
-  gap: 13px;
+  gap: 12px;
 }
 
 .product-card {
@@ -2545,15 +2526,49 @@ html, body {
 /* =====================================================================
  * ADAPTACIÓN RESPONSIVA (1440+, 1280-1439, 900-1279, <900)
  * ===================================================================== */
+@media (min-width: 1680px) {
+  .product-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1439px) {
+  .app-shell {
+    grid-template-columns: 224px 1fr;
+  }
   .pos-layout {
-    grid-template-columns: 1fr 354px;
+    grid-template-columns: 1fr 346px;
+  }
+  .pos-catalog {
+    padding: 14px 14px 10px 16px;
   }
   .product-grid {
-    grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .product-card {
+    grid-template-columns: 50px minmax(0, 1fr);
+    gap: 8px;
+    padding: 10px 10px 10px 8px;
+    min-height: 136px;
+  }
+  .product-thumb {
+    width: 50px;
+    height: 84px;
+  }
+  .product-name {
+    font-size: 13px;
+    line-height: 1.22;
+  }
+  .product-price {
+    font-size: 15.5px;
+  }
+  .add-circle {
+    width: 32px;
+    height: 32px;
   }
   .split-panel {
-    grid-template-columns: 1fr 346px;
+    grid-template-columns: 1fr 342px;
   }
 }
 
@@ -2575,8 +2590,8 @@ html, body {
     gap: 10px;
   }
   .product-grid {
-    grid-template-columns: repeat(auto-fill, minmax(202px, 1fr));
-    gap: 11px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px;
   }
   .product-card {
     grid-template-columns: 52px minmax(0, 1fr);
@@ -2615,6 +2630,12 @@ html, body {
   .charts-grid {
     grid-template-columns: 1fr 1fr;
     gap: 12px;
+  }
+}
+
+@media (max-width: 1099px) {
+  .product-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -2740,4 +2761,9 @@ html, body {
     animation: none;
     transform: none;
   }
+}
+
+[data-money] {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
 }

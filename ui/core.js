@@ -73,6 +73,35 @@
     return isNaN(n) ? 0 : n;
   }
 
+  function formatCopDigits(val) {
+    if (val == null || val === '') return '';
+    const digits = String(val).replace(/\D/g, '');
+    if (!digits) return '';
+    const normalized = digits.replace(/^0+(?=\d)/, '');
+    return normalized.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  // Formateo en vivo con punto de mil para todos los campos [data-money] (conservando el cursor)
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (!el || !el.matches || !el.matches('[data-money]')) return;
+    const raw = el.value;
+    const selStart = typeof el.selectionStart === 'number' ? el.selectionStart : raw.length;
+    const digitsBefore = raw.slice(0, selStart).replace(/\D/g, '').length;
+    const formatted = formatCopDigits(raw);
+    if (raw === formatted) return;
+    el.value = formatted;
+    if (typeof el.setSelectionRange === 'function') {
+      let seen = 0;
+      let pos = 0;
+      while (pos < formatted.length && seen < digitsBefore) {
+        if (/\d/.test(formatted[pos])) seen += 1;
+        pos += 1;
+      }
+      try { el.setSelectionRange(pos, pos); } catch (_err) {}
+    }
+  }, true);
+
   function shortDate(str) {
     if (!str) return '—';
     return String(str).replace('T', ' ').slice(0, 16);
@@ -224,7 +253,7 @@
     });
   }
 
-  function promptModal({ title, label, placeholder = '', value = '', type = 'text', confirmLabel = 'Guardar' }) {
+  function promptModal({ title, label, placeholder = '', value = '', type = 'text', confirmLabel = 'Guardar', money = false }) {
     return new Promise((resolve) => {
       let resolved = false;
       const done = (val) => {
@@ -239,7 +268,7 @@
         bodyHtml:
           '<div class="field-group">' +
             '<label class="field-label" for="prm-input">' + esc(label) + '</label>' +
-            '<input id="prm-input" class="r-input" type="' + esc(type) + '" placeholder="' + esc(placeholder) + '" value="' + esc(value) + '" data-autofocus>' +
+            '<input id="prm-input" class="r-input" type="' + esc(money ? 'text' : type) + '"' + (money ? ' inputmode="numeric" autocomplete="off" data-money="1"' : '') + ' placeholder="' + esc(placeholder) + '" value="' + esc(money ? formatCopDigits(value) : value) + '" data-autofocus>' +
           '</div>',
         footHtml:
           '<button type="button" class="r-btn" id="prm-cancel">Cancelar</button>' +
@@ -345,6 +374,7 @@
     esc,
     cop,
     numInput,
+    formatCopDigits,
     shortDate,
     announce,
     toast,

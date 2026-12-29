@@ -165,32 +165,6 @@
       }
 
       if (!state.user || modalOpen) return;
-
-      if (e.key === 'F2') {
-        e.preventDefault();
-        if (state.activeView !== 'pos') switchView('pos');
-        setTimeout(() => {
-          const inp = document.getElementById('pos-search');
-          if (inp) { inp.focus(); inp.select(); }
-        }, 40);
-        return;
-      }
-
-      if (e.key === 'F12') {
-        e.preventDefault();
-        if (state.activeView === 'pos' && state.cart.length > 0) {
-          window.RondaPOS.openCheckoutModal();
-        }
-        return;
-      }
-
-      if (e.ctrlKey && !e.shiftKey && !e.altKey) {
-        const idx = parseInt(e.key, 10);
-        if (idx >= 1 && idx <= NAV_ITEMS.length) {
-          e.preventDefault();
-          switchView(NAV_ITEMS[idx - 1].key);
-        }
-      }
     });
   }
 
