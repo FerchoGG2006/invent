@@ -622,11 +622,7 @@ class RondaAPI:
         return _inapp_install_update(close_window_cb=self._close_window_safe)
 
     def get_sync_status(self):
-        return {
-            "estado": sync.estado_sincronizacion,
-            "ultimo_intento": sync.ultimo_intento,
-            "ultimo_error": sync.ultimo_error,
-        }
+        return sync.obtener_estado_sesion_supabase()
 
     def set_theme(self, tema):
         norm = self._normalize_theme(tema)
@@ -2250,6 +2246,44 @@ class RondaAPI:
             str(p.get("tipo_negocio") if "tipo_negocio" in p else (cfg.get("tipo_negocio") or "Estanco / Resto-bar")).strip(),
         )
         return {"ok": True, "mensaje": "Configuración guardada.", "config": self._public_config()}
+
+    def supabase_test(self, url, key):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        ok_t, msg_t = sync.probar_conexion_supabase(str(url or "").strip(), str(key or "").strip())
+        return {"ok": bool(ok_t), "mensaje": msg_t, "error": "" if ok_t else msg_t}
+
+    def supabase_sign_in(self, email, password):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        cfg = self._cfg()
+        ok_s, msg_s = sync.iniciar_sesion_supabase(
+            cfg.get("supabase_url") or "",
+            cfg.get("supabase_key") or "",
+            email,
+            password,
+        )
+        return {
+            "ok": bool(ok_s),
+            "mensaje": msg_s,
+            "error": "" if ok_s else msg_s,
+            "config_panel": self.get_config_panel() if ok_s else None,
+        }
+
+    def supabase_sign_out(self):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        sync.cerrar_sesion_supabase()
+        sync.estado_sincronizacion = "Sesión nube requerida"
+        sync.ultimo_error = ""
+        return {
+            "ok": True,
+            "mensaje": "Sesión en Supabase cerrada.",
+            "config_panel": self.get_config_panel(),
+        }
 
     def test_printer(self, nombre):
         ok, msg = self._require_admin()

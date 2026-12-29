@@ -1340,16 +1340,36 @@
             users.map((u) => '<tr><td><code>' + esc(u.usuario) + '</code></td><td>' + esc(u.nombre) + '</td><td><select class="r-select us-role" data-uid="' + u.id + '" style="min-height:34px;width:150px;"><option ' + (u.rol === 'Administrador' ? 'selected' : '') + '>Administrador</option><option ' + (u.rol === 'Cajero' ? 'selected' : '') + '>Cajero</option><option ' + (u.rol === 'Mesero' ? 'selected' : '') + '>Mesero</option></select></td><td class="num"><div class="table-actions"><button type="button" class="r-btn r-btn-sm us-pw" data-uid="' + u.id + '">Clave</button><button type="button" class="icon-btn danger us-del" data-uid="' + u.id + '">' + window.rIcon('trash', 'icon-sm') + '</button></div></td></tr>').join('') +
             '</tbody></table></div>'
         ) : (
-          '<div class="r-panel" style="max-width:720px;display:flex;flex-direction:column;gap:14px;">' +
-            '<div id="aj-update-card" class="update-card"></div>' +
-            '<div class="diff-box ' + (lic.acceso_permitido ? 'ok' : 'bad') + '"><span>Licencia: <strong>' + esc(lic.estado) + '</strong> · Plan ' + esc(lic.plan) + '</span><span>' + esc(lic.fecha_vence || 'Sin vencimiento') + '</span></div>' +
-            '<div class="diff-box"><span>Estado sincronización en la nube</span><strong>' + esc((data.sync && data.sync.estado) || 'Local') + '</strong></div>' +
-            '<div class="field-group"><label class="field-label" for="cf-sb-url">Supabase URL (opcional)</label><input id="cf-sb-url" class="r-input" value="' + esc(data.supabase_url || '') + '"></div>' +
-            '<div class="field-group"><label class="field-label" for="cf-sb-key">Supabase Anon Key (opcional)</label><input id="cf-sb-key" type="password" class="r-input" value="' + esc(data.supabase_key || '') + '"></div>' +
-            '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
-              '<button type="button" class="r-btn r-primary" id="cf-save-sb">Guardar nube</button>' +
-            '</div>' +
-          '</div>'
+          (() => {
+            const sb = data.sync || {};
+            const sbOk = sb.estado === 'Sincronizado' || (sb.autenticado && sb.negocio_id);
+            return '<div class="r-panel" style="max-width:720px;display:flex;flex-direction:column;gap:14px;">' +
+              '<div id="aj-update-card" class="update-card"></div>' +
+              '<div class="diff-box ' + (lic.acceso_permitido ? 'ok' : 'bad') + '"><span>Licencia: <strong>' + esc(lic.estado) + '</strong> · Plan ' + esc(lic.plan) + '</span><span>' + esc(lic.fecha_vence || 'Sin vencimiento') + '</span></div>' +
+              '<div class="diff-box ' + (sbOk ? 'ok' : '') + '"><span>Sincronización nube (RLS): <strong>' + esc(sb.estado || 'No configurado') + '</strong>' + (sb.ultimo_intento ? ' · ' + esc(sb.ultimo_intento) : '') + '</span><span>' + esc(sb.negocio_id ? ('ID ' + String(sb.negocio_id).slice(0, 8)) : (sb.autenticado ? 'Sin negocio' : 'Local')) + '</span></div>' +
+              (sb.ultimo_error ? '<div class="diff-box bad" style="font-size:12px;"><span>' + esc(sb.ultimo_error) + '</span></div>' : '') +
+              '<div class="field-group"><label class="field-label" for="cf-sb-url">Supabase URL (opcional)</label><input id="cf-sb-url" class="r-input" placeholder="https://msfiyykybzxpurdwvlwv.supabase.co" value="' + esc(data.supabase_url || '') + '"></div>' +
+              '<div class="field-group"><label class="field-label" for="cf-sb-key">Supabase Publishable Key (opcional)</label><input id="cf-sb-key" type="password" class="r-input" placeholder="sb_publishable_..." value="' + esc(data.supabase_key || '') + '"></div>' +
+              '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+                '<button type="button" class="r-btn" id="cf-test-sb">Probar conexión</button>' +
+                '<button type="button" class="r-btn r-primary" id="cf-save-sb">Guardar nube</button>' +
+              '</div>' +
+              '<div style="border-top:1px solid var(--r-line);padding-top:14px;display:flex;flex-direction:column;gap:10px;">' +
+                '<strong style="font-size:13px;">Sesión Supabase Auth (requerida con RLS activo)</strong>' +
+                (sb.autenticado ? (
+                  '<div class="diff-box ok"><span>Cuenta: <strong>' + esc(sb.email || 'Conectada') + '</strong>' + (sb.rol ? ' · ' + esc(sb.rol) : '') + '</span><button type="button" class="r-btn r-btn-sm" id="cf-sb-logout">Cerrar sesión nube</button></div>'
+                ) : (
+                  '<div class="form-grid-2">' +
+                    '<div class="field-group"><label class="field-label" for="cf-sb-email">Correo Auth</label><input id="cf-sb-email" type="email" class="r-input" placeholder="admin@tunegocio.com" value="' + esc(sb.email || '') + '"></div>' +
+                    '<div class="field-group"><label class="field-label" for="cf-sb-pass">Contraseña Auth</label><input id="cf-sb-pass" type="password" class="r-input" placeholder="Tu contraseña de Supabase Auth"></div>' +
+                  '</div>' +
+                  '<div style="display:flex;justify-content:flex-end;">' +
+                    '<button type="button" class="r-btn r-primary" id="cf-sb-login">Conectar cuenta nube</button>' +
+                  '</div>'
+                )) +
+              '</div>' +
+            '</div>';
+          })()
         )) +
       '</div>';
 
@@ -1382,6 +1402,30 @@
     if (sbBtn) sbBtn.onclick = async () => {
       const r = await api('save_config', { supabase_url: document.getElementById('cf-sb-url').value.trim(), supabase_key: document.getElementById('cf-sb-key').value.trim() });
       toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+    };
+    const sbTestBtn = document.getElementById('cf-test-sb');
+    if (sbTestBtn) sbTestBtn.onclick = async () => {
+      const r = await api('supabase_test', document.getElementById('cf-sb-url').value.trim(), document.getElementById('cf-sb-key').value.trim());
+      toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+    };
+    const sbLoginBtn = document.getElementById('cf-sb-login');
+    if (sbLoginBtn) sbLoginBtn.onclick = async () => {
+      const urlVal = document.getElementById('cf-sb-url').value.trim();
+      const keyVal = document.getElementById('cf-sb-key').value.trim();
+      const emailVal = document.getElementById('cf-sb-email').value.trim();
+      const passVal = document.getElementById('cf-sb-pass').value;
+      if (urlVal && keyVal) {
+        await api('save_config', { supabase_url: urlVal, supabase_key: keyVal });
+      }
+      const r = await api('supabase_sign_in', emailVal, passVal);
+      toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+      if (r.ok && r.config_panel) renderAjustesView(r.config_panel);
+    };
+    const sbLogoutBtn = document.getElementById('cf-sb-logout');
+    if (sbLogoutBtn) sbLogoutBtn.onclick = async () => {
+      const r = await api('supabase_sign_out');
+      toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+      if (r.ok && r.config_panel) renderAjustesView(r.config_panel);
     };
     const usNew = document.getElementById('us-new');
     if (usNew) usNew.onclick = () => {

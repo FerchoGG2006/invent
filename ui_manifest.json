@@ -1,5 +1,5 @@
 {
-  "ui_version": "2.3.3",
+  "ui_version": "2.3.4",
   "min_exe_version": "2.1.0",
   "files": {
     "ui/app.js": {
@@ -19,8 +19,8 @@
       "size": 5255
     },
     "ui/modules.js": {
-      "sha256": "3cb3e2fb69953b58b49b7814502eab46628fbc939b190856ee664047ea4f1dc1",
-      "size": 97586
+      "sha256": "ce97d5df3f3b681cf2be949405cd1ef50a3aaa0a957f3c8ab754f03d0fd3128d",
+      "size": 101056
     },
     "ui/pos_and_login.js": {
       "sha256": "de70edb1de33934d9d2dc50b78852d0f652567ce5f2ca7fe69969f14f53b9476",

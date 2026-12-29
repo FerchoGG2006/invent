@@ -1,10 +1,10 @@
 {
-  "py_version": "2.3.3",
+  "py_version": "2.3.4",
   "min_exe_version": "2.2.0",
   "files": {
     "api_bridge.py": {
-      "sha256": "9d5165187998cfa9e4a85eaa995f8aefe240ed296ff77aa1d8ccb8b1ee87324e",
-      "size": 103844
+      "sha256": "ef6ee7741a6b4607c0ff28fdb3473b5738bf98a4de9260edf543a5ee6f33e155",
+      "size": 105055
     },
     "database.py": {
       "sha256": "54432af96dae1c0bd9037a59d6a3ff043fa9a468f50ac475c8621c361ca63fd7",
@@ -39,8 +39,8 @@
       "size": 3803
     },
     "utils/sync.py": {
-      "sha256": "63595dbe459e6d2e76ac4106f6849d0cf967961014eb2d926ac0f9139417d1ef",
-      "size": 7496
+      "sha256": "66f0e41f0829fb9399b5db2cdf915478676eacf5ccbaf8f919b8fdcd7d803ed8",
+      "size": 17204
     },
     "utils/tickets.py": {
       "sha256": "a44b3c72b0cb39e2a668ca3d3344257323592c350f7c5944271d622b37168a4f",
