@@ -1357,7 +1357,11 @@
               '<div style="border-top:1px solid var(--r-line);padding-top:14px;display:flex;flex-direction:column;gap:10px;">' +
                 '<strong style="font-size:13px;">Sesión Supabase Auth (requerida con RLS activo)</strong>' +
                 (sb.autenticado ? (
-                  '<div class="diff-box ok"><span>Cuenta: <strong>' + esc(sb.email || 'Conectada') + '</strong>' + (sb.rol ? ' · ' + esc(sb.rol) : '') + '</span><button type="button" class="r-btn r-btn-sm" id="cf-sb-logout">Cerrar sesión nube</button></div>'
+                  '<div class="diff-box ok"><span>Cuenta: <strong>' + esc(sb.email || 'Conectada') + '</strong>' + (sb.rol ? ' · ' + esc(sb.rol) : '') + '</span><button type="button" class="r-btn r-btn-sm" id="cf-sb-logout">Cerrar sesión nube</button></div>' +
+                  '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">' +
+                    '<button type="button" class="r-btn r-btn-sm" id="cf-sb-pull">Descargar de la nube</button>' +
+                    '<button type="button" class="r-btn r-btn-sm r-primary" id="cf-sb-push">Sincronizar ahora</button>' +
+                  '</div>'
                 ) : (
                   '<div class="form-grid-2">' +
                     '<div class="field-group"><label class="field-label" for="cf-sb-email">Correo Auth</label><input id="cf-sb-email" type="email" class="r-input" placeholder="admin@tunegocio.com" value="' + esc(sb.email || '') + '"></div>' +
@@ -1426,6 +1430,22 @@
       const r = await api('supabase_sign_out');
       toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
       if (r.ok && r.config_panel) renderAjustesView(r.config_panel);
+    };
+    const sbPushBtn = document.getElementById('cf-sb-push');
+    if (sbPushBtn) sbPushBtn.onclick = async () => {
+      sbPushBtn.disabled = true;
+      const r = await api('sync_push_now');
+      sbPushBtn.disabled = false;
+      toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+      if (r.config_panel) renderAjustesView(r.config_panel);
+    };
+    const sbPullBtn = document.getElementById('cf-sb-pull');
+    if (sbPullBtn) sbPullBtn.onclick = async () => {
+      sbPullBtn.disabled = true;
+      const r = await api('sync_pull_now');
+      sbPullBtn.disabled = false;
+      toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+      if (r.config_panel) renderAjustesView(r.config_panel);
     };
     const usNew = document.getElementById('us-new');
     if (usNew) usNew.onclick = () => {

@@ -3191,3 +3191,327 @@ def eliminar_negocio_local(negocio_id):
     if os.path.realpath(target_dir).startswith(os.path.join(root, "negocios") + os.sep):
         shutil.rmtree(target_dir, ignore_errors=True)
     return True, f"Negocio '{entry.get('nombre') or negocio_id}' eliminado."
+
+
+def obtener_clientes_sync():
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, nombre, telefono, email FROM clientes ORDER BY id")
+        return cursor.fetchall()
+
+
+def obtener_turnos_caja_sync():
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, caja_id, usuario_id, fecha_apertura, fecha_cierre,
+                   monto_apertura, monto_cierre_esperado, monto_cierre_real, diferencia, estado
+            FROM turnos_caja
+            ORDER BY id
+        """)
+        return cursor.fetchall()
+
+
+def contar_registros_operativos():
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        p = cursor.execute("SELECT COUNT(*) FROM productos").fetchone()[0]
+        v = cursor.execute("SELECT COUNT(*) FROM ventas").fetchone()[0]
+        return int(p or 0), int(v or 0)
+
+
+def upsert_usuario_nube(email, clave, rol="Administrador", nombre=""):
+    """Crea o actualiza el usuario autenticado por Supabase Auth en SQLite local (modo offline)."""
+    em = str(email or "").strip().lower()
+    if not em:
+        return None
+    rol_val = rol if rol in ("Administrador", "Cajero", "Mesero") else "Administrador"
+    nom_val = str(nombre or "").strip() or em.split("@")[0]
+    clave_hash = hash_clave(clave)
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        row = cursor.execute("SELECT id FROM usuarios WHERE lower(usuario) = ?", (em,)).fetchone()
+        if row:
+            uid = int(row[0])
+            cursor.execute(
+                "UPDATE usuarios SET usuario = ?, nombre = ?, clave = ?, rol = ? WHERE id = ?",
+                (em, nom_val, clave_hash, rol_val, uid),
+            )
+        else:
+            cursor.execute(
+                "INSERT INTO usuarios (nombre, usuario, clave, rol) VALUES (?, ?, ?, ?)",
+                (nom_val, em, clave_hash, rol_val),
+            )
+            uid = int(cursor.lastrowid)
+        conn.commit()
+    return {"id": uid, "usuario": em, "rol": rol_val, "nombre": nom_val}
+
+
+def asegurar_negocio_nube_local(slug, nombre, tipo_negocio="Estanco / Resto-bar", whatsapp_dueno=""):
+    """Selecciona o crea una BD local aislada para un negocio de Supabase sin mezclar locales."""
+    global DB_NAME
+    slug_norm = _slug_negocio(slug or nombre or "negocio-nube")
+    nom = str(nombre or slug_norm).strip()
+    reg = _leer_registro_negocios()
+    existing = next((n for n in reg["negocios"] if n.get("id") == slug_norm), None)
+
+    if existing:
+        target_path = _resolver_ruta_negocio(existing)
+        os.makedirs(os.path.dirname(target_path), exist_ok=True)
+        changed = os.path.abspath(DB_NAME) != os.path.abspath(target_path)
+        DB_NAME = target_path
+        init_db()
+        reg["active_id"] = str(existing["id"])
+        existing["nombre"] = nom
+        _guardar_registro_negocios(reg)
+        return True, {"id": slug_norm, "nombre": nom, "db_path": target_path, "switched": changed}
+
+    # Si es el negocio principal vacío (sin usuarios ni productos), reutilizarlo en lugar de duplicar
+    try:
+        if (
+            reg.get("active_id") == "principal"
+            and obtener_cantidad_usuarios() == 0
+            and contar_registros_operativos() == (0, 0)
+        ):
+            for n in reg["negocios"]:
+                if n.get("id") == "principal":
+                    n["nombre"] = nom
+                    break
+            _guardar_registro_negocios(reg)
+            return True, {"id": "principal", "nombre": nom, "db_path": DB_NAME, "switched": False}
+    except Exception:
+        pass
+
+    prev_db = DB_NAME
+    meta_copiar = {}
+    if os.path.isfile(prev_db):
+        try:
+            with sqlite3.connect(prev_db) as c_prev:
+                rows = c_prev.execute(
+                    "SELECT clave, valor FROM sistema_meta WHERE clave IN ('creator.master_pin_hash', 'creator.vendor_whatsapp')"
+                ).fetchall()
+                meta_copiar = dict(rows)
+        except Exception:
+            pass
+
+    root = _negocios_root_dir()
+    db_rel = os.path.join("negocios", slug_norm, "ronda.db").replace("\\", "/")
+    target_path = os.path.join(root, "negocios", slug_norm, "ronda.db")
+    os.makedirs(os.path.dirname(target_path), exist_ok=True)
+
+    DB_NAME = target_path
+    init_db()
+    propina = 0.0 if "Licorera" in (tipo_negocio or "") else 10.0
+    guardar_configuracion(
+        nombre_empresa=nom,
+        propietario="",
+        telefono="",
+        direccion="",
+        mensaje_ticket=f"¡Gracias por visitar {nom}!",
+        impresora_ticket="",
+        pais_operacion="Colombia",
+        supabase_url="",
+        supabase_key="",
+        tema="Light",
+        whatsapp_dueno=str(whatsapp_dueno or "").strip(),
+        propina_porcentaje=propina,
+        tipo_negocio=str(tipo_negocio or "Estanco / Resto-bar").strip(),
+    )
+    for mk, mv in meta_copiar.items():
+        guardar_meta(mk, mv)
+
+    reg["negocios"].append({
+        "id": slug_norm,
+        "nombre": nom,
+        "db_rel": db_rel,
+        "principal": False,
+    })
+    reg["active_id"] = slug_norm
+    _guardar_registro_negocios(reg)
+    return True, {"id": slug_norm, "nombre": nom, "db_path": target_path, "switched": True}
+
+
+def _iso_a_sqlite_local(valor):
+    if not valor:
+        return None
+    txt = str(valor).strip()
+    if not txt:
+        return None
+    txt = txt.replace("T", " ").replace("Z", "")
+    if "+" in txt[10:]:
+        txt = txt[: txt.rfind("+")]
+    return txt[:19]
+
+
+def aplicar_pull_nube(productos_rows=None, ventas_rows=None, clientes_rows=None, turnos_rows=None):
+    """Aplica registros descargados de Supabase sin borrar ventas locales pendientes (sincronizado=0)."""
+    res = {"productos": 0, "ventas": 0, "clientes": 0, "turnos_caja": 0}
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("PRAGMA foreign_keys = ON;")
+
+        # 1. Productos
+        for p in (productos_rows or []):
+            pid = int(p.get("id") or 0)
+            if pid <= 0:
+                continue
+            raw_cod = str(p.get("codigo") or "").strip()
+            cod = raw_cod if raw_cod else None
+            nom = str(p.get("nombre") or f"Producto #{pid}").strip()
+            cat = str(p.get("categoria") or "").strip()
+            pv = float(p.get("precio_venta") or 0.0)
+            st = int(p.get("stock") or 0)
+            st_min = int(p.get("stock_minimo") if p.get("stock_minimo") is not None else 3)
+
+            # Evitar choque UNIQUE(codigo) con otro ID
+            if cod:
+                other = cursor.execute("SELECT id FROM productos WHERE codigo = ? AND id != ?", (cod, pid)).fetchone()
+                if other:
+                    cod = f"{cod}-{pid}"
+
+            existing = cursor.execute("SELECT id FROM productos WHERE id = ?", (pid,)).fetchone()
+            if existing:
+                cursor.execute(
+                    """
+                    UPDATE productos
+                    SET codigo = ?, nombre = ?, categoria = ?, precio_venta = ?, stock = ?, stock_minimo = ?
+                    WHERE id = ?
+                    """,
+                    (cod, nom, cat, pv, st, st_min, pid),
+                )
+            else:
+                cursor.execute(
+                    """
+                    INSERT INTO productos (id, codigo, nombre, categoria, precio_costo, precio_venta, stock, stock_minimo)
+                    VALUES (?, ?, ?, ?, 0.0, ?, ?, ?)
+                    """,
+                    (pid, cod, nom, cat, pv, st, st_min),
+                )
+            res["productos"] += 1
+
+        # 2. Clientes
+        for c in (clientes_rows or []):
+            cid = int(c.get("id") or 0)
+            if cid <= 0:
+                continue
+            nom = str(c.get("nombre") or "").strip()
+            if not nom:
+                continue
+            tel = str(c.get("telefono") or "").strip()
+            em = str(c.get("email") or "").strip()
+            existing = cursor.execute("SELECT id FROM clientes WHERE id = ?", (cid,)).fetchone()
+            if existing:
+                cursor.execute(
+                    "UPDATE clientes SET nombre = ?, telefono = ?, email = ? WHERE id = ?",
+                    (nom, tel, em, cid),
+                )
+            else:
+                cursor.execute(
+                    "INSERT INTO clientes (id, nombre, telefono, email) VALUES (?, ?, ?, ?)",
+                    (cid, nom, tel, em),
+                )
+            res["clientes"] += 1
+
+        # 3. Ventas (no pisar ventas locales aún pendientes de subir)
+        pending_ids = {
+            int(r[0]) for r in cursor.execute("SELECT id FROM ventas WHERE sincronizado = 0").fetchall()
+        }
+        for v in (ventas_rows or []):
+            vid = int(v.get("id") or 0)
+            if vid <= 0 or vid in pending_ids:
+                continue
+            if cursor.execute("SELECT id FROM ventas WHERE id = ?", (vid,)).fetchone():
+                continue
+
+            cod = str(v.get("codigo") or "").strip()
+            nom = str(v.get("nombre") or "").strip()
+            prod_row = None
+            if cod:
+                prod_row = cursor.execute("SELECT id, precio_costo FROM productos WHERE codigo = ?", (cod,)).fetchone()
+            if not prod_row and nom:
+                prod_row = cursor.execute("SELECT id, precio_costo FROM productos WHERE nombre = ?", (nom,)).fetchone()
+            if not prod_row:
+                prod_row = cursor.execute("SELECT id, precio_costo FROM productos ORDER BY id LIMIT 1").fetchone()
+            if not prod_row:
+                cursor.execute(
+                    "INSERT INTO productos (codigo, nombre, categoria, precio_costo, precio_venta, stock, stock_minimo) VALUES (?, ?, '', 0.0, ?, 0, 0)",
+                    (cod or f"IMP-{vid}", nom or f"Producto #{vid}", float(v.get("precio_unitario") or 0.0)),
+                )
+                prod_id, prod_costo = int(cursor.lastrowid), 0.0
+            else:
+                prod_id, prod_costo = int(prod_row[0]), float(prod_row[1] or 0.0)
+
+            fecha_sql = _iso_a_sqlite_local(v.get("fecha"))
+            cursor.execute(
+                """
+                INSERT INTO ventas (
+                    id, producto_id, cantidad, precio_unitario, precio_costo_unitario, total,
+                    metodo_pago, fecha, cliente_nombre, impuestos, descuento, sincronizado
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now', 'localtime')), ?, ?, ?, 1)
+                """,
+                (
+                    vid,
+                    prod_id,
+                    int(v.get("cantidad") or 1),
+                    float(v.get("precio_unitario") or 0.0),
+                    prod_costo,
+                    float(v.get("total") or 0.0),
+                    str(v.get("metodo_pago") or "Efectivo"),
+                    fecha_sql,
+                    str(v.get("cliente_nombre") or ""),
+                    float(v.get("impuestos") or 0.0),
+                    float(v.get("descuento") or 0.0),
+                ),
+            )
+            res["ventas"] += 1
+
+        # 4. Turnos de caja
+        caja_row = cursor.execute("SELECT id FROM cajas ORDER BY id LIMIT 1").fetchone()
+        if caja_row:
+            default_caja_id = int(caja_row[0])
+        else:
+            cursor.execute("INSERT INTO cajas (nombre, ubicacion, activa) VALUES ('Caja Principal', 'Mostrador', 1)")
+            default_caja_id = int(cursor.lastrowid)
+        user_row = cursor.execute("SELECT id FROM usuarios ORDER BY id LIMIT 1").fetchone()
+        default_user_id = int(user_row[0]) if user_row else None
+
+        if default_user_id is not None:
+            for t in (turnos_rows or []):
+                tid = int(t.get("id") or 0)
+                if tid <= 0:
+                    continue
+                if cursor.execute("SELECT id FROM turnos_caja WHERE id = ?", (tid,)).fetchone():
+                    continue
+                cid = int(t.get("caja_id") or default_caja_id)
+                if not cursor.execute("SELECT id FROM cajas WHERE id = ?", (cid,)).fetchone():
+                    cid = default_caja_id
+                uid = int(t.get("usuario_id") or default_user_id)
+                if not cursor.execute("SELECT id FROM usuarios WHERE id = ?", (uid,)).fetchone():
+                    uid = default_user_id
+                cursor.execute(
+                    """
+                    INSERT INTO turnos_caja (
+                        id, caja_id, usuario_id, fecha_apertura, fecha_cierre,
+                        monto_apertura, monto_cierre_esperado, monto_cierre_real, diferencia, estado
+                    )
+                    VALUES (?, ?, ?, COALESCE(?, datetime('now', 'localtime')), ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        tid,
+                        cid,
+                        uid,
+                        _iso_a_sqlite_local(t.get("fecha_apertura")),
+                        _iso_a_sqlite_local(t.get("fecha_cierre")),
+                        float(t.get("monto_apertura") or 0.0),
+                        t.get("monto_cierre_esperado"),
+                        t.get("monto_cierre_real"),
+                        t.get("diferencia"),
+                        str(t.get("estado") or "Abierto"),
+                    ),
+                )
+                res["turnos_caja"] += 1
+
+        conn.commit()
+    return res
+

@@ -1,11 +1,17 @@
 import json
+import re
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 
 import database
+
+# Configuración pública por defecto de Ronda (Publishable Key — sin secretos)
+DEFAULT_SUPABASE_URL = "https://msfiyykybzxpurdwvlwv.supabase.co"
+DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_b-4AotJYxuqfOOFlrFb3mA_FDKN4eVy"
 
 # Variables globales para indicar el estado de la sincronización en la UI
 estado_sincronizacion = "No configurado"
@@ -20,6 +26,15 @@ META_EMAIL = "supabase.email"
 META_USER_ID = "supabase.user_id"
 META_NEGOCIO_ID = "supabase.negocio_id"
 META_ROL = "supabase.rol"
+
+
+def obtener_credenciales_supabase(cfg=None):
+    """Devuelve (url, key) desde la configuración local o los valores públicos por defecto de Ronda."""
+    if cfg is None:
+        cfg = database.obtener_configuracion() or {}
+    url = str(cfg.get("supabase_url") or "").strip().rstrip("/") or DEFAULT_SUPABASE_URL
+    key = str(cfg.get("supabase_key") or "").strip() or DEFAULT_SUPABASE_PUBLISHABLE_KEY
+    return url, key
 
 
 def _es_jwt_legado(key):
@@ -99,9 +114,9 @@ def obtener_estado_sesion_supabase():
 
 def _consultar_perfil_negocio(url_base, key, access_token, user_id):
     if not user_id:
-        return "", ""
+        return None
     q = urllib.parse.urlencode({
-        "select": "negocio_id,rol,activo",
+        "select": "user_id,negocio_id,usuario,nombre,rol,activo",
         "user_id": f"eq.{user_id}",
         "limit": "1",
     })
@@ -114,22 +129,37 @@ def _consultar_perfil_negocio(url_base, key, access_token, user_id):
     if isinstance(rows, list) and rows:
         row = rows[0]
         if row.get("activo") is False:
-            return "", ""
-        return str(row.get("negocio_id") or ""), str(row.get("rol") or "")
-    return "", ""
+            return None
+        return row
+    return None
 
 
-def iniciar_sesion_supabase(url, key, email, password):
-    """Inicia sesión en Supabase Auth con email/clave y vincula el negocio del perfil."""
-    url_base = str(url or "").strip().rstrip("/")
-    key = str(key or "").strip()
-    email = str(email or "").strip()
+def obtener_negocio_nube(url_base, key, access_token, negocio_id):
+    if not negocio_id:
+        return None
+    q = urllib.parse.urlencode({
+        "select": "id,slug,nombre,tipo_negocio,whatsapp_dueno,lic_estado,lic_plan,lic_vence,activo",
+        "id": f"eq.{negocio_id}",
+        "limit": "1",
+    })
+    headers = {
+        "apikey": key,
+        "Authorization": f"Bearer {access_token}",
+        "Accept": "application/json",
+    }
+    _, rows = _http_json(f"{url_base.rstrip('/')}/rest/v1/negocios?{q}", headers=headers, timeout=10)
+    if isinstance(rows, list) and rows:
+        return rows[0]
+    return None
+
+
+def autenticar_login_nube(email, password, cfg=None):
+    """Autentica correo/clave en Supabase Auth y obtiene perfil + negocio sin alterar la BD aún."""
+    url_base, key = obtener_credenciales_supabase(cfg)
+    email = str(email or "").strip().lower()
     password = str(password or "")
-
-    if not url_base or not key:
-        return False, "Configura primero la URL y la Publishable Key de Supabase."
     if not email or not password:
-        return False, "Ingresa correo y contraseña de tu cuenta en Supabase Auth."
+        return {"ok": False, "offline": False, "auth_failed": True, "error": "Ingresa correo y contraseña."}
 
     try:
         headers = {
@@ -144,37 +174,85 @@ def iniciar_sesion_supabase(url, key, email, password):
             method="POST",
             headers=headers,
             payload={"email": email, "password": password},
-            timeout=12,
+            timeout=10,
         )
         if not isinstance(data, dict) or not data.get("access_token"):
-            return False, "Supabase no devolvió un token de sesión válido."
+            return {"ok": False, "offline": False, "auth_failed": True, "error": "Respuesta inválida de Supabase Auth."}
 
-        access_token, user_id = _guardar_sesion(data)
+        access_token = str(data.get("access_token") or "")
+        user = data.get("user") or {}
+        user_id = str(user.get("id") or "")
+        is_creator_meta = str((user.get("app_metadata") or {}).get("is_creator") or "").lower() == "true"
+
+        perfil = None
+        negocio = None
         try:
-            negocio_id, rol = _consultar_perfil_negocio(url_base, key, access_token, user_id)
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                return (
-                    True,
-                    "Sesión iniciada, pero falta aplicar supabase_ronda_multinegocio.sql en Supabase.",
-                )
-            return True, f"Sesión iniciada, pero no se pudo leer tu perfil ({_extraer_error_http(e)})."
+            perfil = _consultar_perfil_negocio(url_base, key, access_token, user_id)
+            if perfil and perfil.get("negocio_id"):
+                negocio = obtener_negocio_nube(url_base, key, access_token, str(perfil["negocio_id"]))
+        except Exception:
+            pass
 
-        if negocio_id:
-            database.guardar_meta(META_NEGOCIO_ID, negocio_id)
-            database.guardar_meta(META_ROL, rol)
-            return True, f"Sesión nube activa ({rol or 'Usuario'}) · negocio vinculado."
-        database.eliminar_meta(META_NEGOCIO_ID)
-        return (
-            True,
-            "Sesión iniciada, pero este correo aún no está asignado a un negocio en perfiles_usuario.",
-        )
+        return {
+            "ok": True,
+            "offline": False,
+            "auth_failed": False,
+            "url_base": url_base,
+            "key": key,
+            "auth_data": data,
+            "user_id": user_id,
+            "email": str(user.get("email") or email).lower(),
+            "is_creator": is_creator_meta or bool(perfil and perfil.get("rol") == "Creador"),
+            "perfil": perfil,
+            "negocio": negocio,
+            "negocio_id": str((perfil or {}).get("negocio_id") or ""),
+            "rol": str((perfil or {}).get("rol") or ("Creador" if is_creator_meta else "Administrador")),
+        }
     except urllib.error.HTTPError as e:
         if e.code in (400, 401):
-            return False, "Correo o contraseña incorrectos en Supabase Auth."
-        return False, _extraer_error_http(e)
+            return {"ok": False, "offline": False, "auth_failed": True, "error": "Correo o contraseña incorrectos."}
+        return {"ok": False, "offline": True, "auth_failed": False, "error": _extraer_error_http(e)}
     except Exception as e:
-        return False, f"Error al iniciar sesión en Supabase: {e}"
+        return {"ok": False, "offline": True, "auth_failed": False, "error": str(e)}
+
+
+def guardar_sesion_nube_autenticada(res_auth):
+    """Persiste la sesión retornada por autenticar_login_nube() en el sistema_meta del negocio activo."""
+    data = res_auth.get("auth_data") or {}
+    _guardar_sesion(data)
+    if res_auth.get("negocio_id"):
+        database.guardar_meta(META_NEGOCIO_ID, str(res_auth["negocio_id"]))
+    else:
+        database.eliminar_meta(META_NEGOCIO_ID)
+    if res_auth.get("rol"):
+        database.guardar_meta(META_ROL, str(res_auth["rol"]))
+
+
+def iniciar_sesion_supabase(url, key, email, password):
+    """Inicia sesión en Supabase Auth con email/clave y vincula el negocio del perfil."""
+    url_base = str(url or "").strip().rstrip("/") or DEFAULT_SUPABASE_URL
+    key = str(key or "").strip() or DEFAULT_SUPABASE_PUBLISHABLE_KEY
+    email = str(email or "").strip()
+    password = str(password or "")
+
+    if not email or not password:
+        return False, "Ingresa correo y contraseña de tu cuenta en Supabase Auth."
+
+    res = autenticar_login_nube(email, password, {"supabase_url": url_base, "supabase_key": key})
+    if not res.get("ok"):
+        if res.get("auth_failed"):
+            return False, "Correo o contraseña incorrectos en Supabase Auth."
+        return False, f"Error al iniciar sesión en Supabase: {res.get('error')}"
+
+    guardar_sesion_nube_autenticada(res)
+    if res.get("negocio_id"):
+        return True, f"Sesión nube activa ({res.get('rol') or 'Usuario'}) · negocio vinculado."
+    if res.get("is_creator"):
+        return True, "Sesión Creador activa · listo para crear negocios y accesos."
+    return (
+        True,
+        "Sesión iniciada, pero este correo aún no está asignado a un negocio en perfiles_usuario.",
+    )
 
 
 def _obtener_token_valido(url_base, key):
@@ -210,10 +288,10 @@ def _obtener_token_valido(url_base, key):
             new_token, user_id = _guardar_sesion(data)
             if not database.obtener_meta(META_NEGOCIO_ID, "") and user_id:
                 try:
-                    negocio_id, rol = _consultar_perfil_negocio(url_base, key, new_token, user_id)
-                    if negocio_id:
-                        database.guardar_meta(META_NEGOCIO_ID, negocio_id)
-                        database.guardar_meta(META_ROL, rol)
+                    perfil = _consultar_perfil_negocio(url_base, key, new_token, user_id)
+                    if perfil and perfil.get("negocio_id"):
+                        database.guardar_meta(META_NEGOCIO_ID, str(perfil["negocio_id"]))
+                        database.guardar_meta(META_ROL, str(perfil.get("rol") or ""))
                 except Exception:
                     pass
             return new_token, ""
@@ -236,10 +314,67 @@ def _headers_rest(key, access_token):
     }
 
 
+def _iso_local(valor):
+    s = str(valor or "").strip()
+    if s and "T" not in s:
+        s = s.replace(" ", "T")
+    return s if s else None
+
+
 def iniciar_hilo_sincronizacion(app):
     """Inicia el proceso de sincronización en segundo plano."""
     thread = threading.Thread(target=bucle_sincronizacion, args=(app,), daemon=True)
     thread.start()
+
+
+def sincronizar_todo_ahora(cfg=None):
+    """Ejecuta un ciclo completo de subida (productos, ventas, clientes, turnos_caja)."""
+    global estado_sincronizacion, ultimo_intento, ultimo_error
+    url_base, key = obtener_credenciales_supabase(cfg)
+    access_token, err_auth = _obtener_token_valido(url_base, key)
+    if not access_token:
+        estado_sincronizacion = "Sesión nube requerida"
+        ultimo_error = err_auth
+        ultimo_intento = time.strftime("%H:%M:%S")
+        return False, err_auth
+
+    negocio_id = database.obtener_meta(META_NEGOCIO_ID, "").strip()
+    if not negocio_id:
+        user_id = database.obtener_meta(META_USER_ID, "").strip()
+        try:
+            perfil = _consultar_perfil_negocio(url_base, key, access_token, user_id)
+            if perfil and perfil.get("negocio_id"):
+                negocio_id = str(perfil["negocio_id"])
+                database.guardar_meta(META_NEGOCIO_ID, negocio_id)
+                database.guardar_meta(META_ROL, str(perfil.get("rol") or ""))
+        except Exception as e:
+            estado_sincronizacion = "Perfil pendiente"
+            ultimo_error = f"Sin vínculo en perfiles_usuario: {e}"
+            ultimo_intento = time.strftime("%H:%M:%S")
+            return False, ultimo_error
+
+    if not negocio_id:
+        estado_sincronizacion = "Negocio no asignado"
+        ultimo_error = "Vincula este usuario a un negocio en Supabase."
+        ultimo_intento = time.strftime("%H:%M:%S")
+        return False, ultimo_error
+
+    estado_sincronizacion = "Sincronizando..."
+    resultados = [
+        ("Productos", *sincronizar_productos(url_base, key, access_token, negocio_id)),
+        ("Ventas", *sincronizar_ventas(url_base, key, access_token, negocio_id)),
+        ("Clientes", *sincronizar_clientes(url_base, key, access_token, negocio_id)),
+        ("Turnos", *sincronizar_turnos_caja(url_base, key, access_token, negocio_id)),
+    ]
+    errores = [f"{lbl}: {err}" for lbl, ok, err in resultados if not ok and err]
+    ultimo_intento = time.strftime("%H:%M:%S")
+    if errores:
+        estado_sincronizacion = "Error de conexión"
+        ultimo_error = " | ".join(errores)
+        return False, ultimo_error
+    estado_sincronizacion = "Sincronizado"
+    ultimo_error = ""
+    return True, "Sincronización completa con Supabase."
 
 
 def bucle_sincronizacion(app):
@@ -247,69 +382,19 @@ def bucle_sincronizacion(app):
 
     while True:
         try:
-            config = database.obtener_configuracion()
-            if not config or not config.get("supabase_url") or not config.get("supabase_key"):
-                estado_sincronizacion = "No configurado"
-                ultimo_error = ""
-                time.sleep(30)
-                continue
-
-            url_base = config["supabase_url"].rstrip("/")
-            key = config["supabase_key"].strip()
-
-            access_token, err_auth = _obtener_token_valido(url_base, key)
-            if not access_token:
+            has_session = bool(
+                database.obtener_meta(META_ACCESS_TOKEN, "")
+                or database.obtener_meta(META_REFRESH_TOKEN, "")
+            )
+            if not has_session:
                 estado_sincronizacion = "Sesión nube requerida"
-                ultimo_error = err_auth
-                ultimo_intento = time.strftime("%H:%M:%S")
-                time.sleep(30)
-                continue
-
-            negocio_id = database.obtener_meta(META_NEGOCIO_ID, "").strip()
-            if not negocio_id:
-                user_id = database.obtener_meta(META_USER_ID, "").strip()
-                try:
-                    negocio_id, rol = _consultar_perfil_negocio(url_base, key, access_token, user_id)
-                    if negocio_id:
-                        database.guardar_meta(META_NEGOCIO_ID, negocio_id)
-                        database.guardar_meta(META_ROL, rol)
-                except Exception as e:
-                    estado_sincronizacion = "Perfil pendiente"
-                    ultimo_error = f"Sin vínculo en perfiles_usuario: {e}"
-                    ultimo_intento = time.strftime("%H:%M:%S")
-                    time.sleep(30)
-                    continue
-
-            if not negocio_id:
-                estado_sincronizacion = "Negocio no asignado"
-                ultimo_error = "Vincula este usuario en public.perfiles_usuario."
-                ultimo_intento = time.strftime("%H:%M:%S")
-                time.sleep(30)
-                continue
-
-            estado_sincronizacion = "Sincronizando..."
-
-            # 1. Sincronizar Productos (Upsert aislado por negocio_id + id)
-            exito_prod, err_prod = sincronizar_productos(url_base, key, access_token, negocio_id)
-
-            # 2. Sincronizar Ventas (Subir las que tengan sincronizado = 0)
-            exito_ventas, err_ventas = sincronizar_ventas(url_base, key, access_token, negocio_id)
-
-            if exito_prod and exito_ventas:
-                estado_sincronizacion = "Sincronizado"
                 ultimo_error = ""
-            else:
-                errores = []
-                if not exito_prod and err_prod:
-                    errores.append(f"Productos: {err_prod}")
-                if not exito_ventas and err_ventas:
-                    errores.append(f"Ventas: {err_ventas}")
-                estado_sincronizacion = "Error de conexión"
-                ultimo_error = " | ".join(errores)
-                print(f"Error en sincronización: {ultimo_error}")
+                time.sleep(30)
+                continue
 
-            ultimo_intento = time.strftime("%H:%M:%S")
-
+            ok, err = sincronizar_todo_ahora()
+            if not ok and err:
+                print(f"Error en sincronización: {err}")
         except Exception as e:
             estado_sincronizacion = "Error de conexión"
             ultimo_error = str(e)
@@ -378,10 +463,6 @@ def sincronizar_ventas(url_base, key, access_token=None, negocio_id=None):
 
         for v in ventas:
             try:
-                fecha_str = v[6] or ""
-                if fecha_str and "T" not in fecha_str:
-                    fecha_str = fecha_str.replace(" ", "T")
-
                 payload = {
                     "negocio_id": negocio_id,
                     "id": v[0],
@@ -390,7 +471,7 @@ def sincronizar_ventas(url_base, key, access_token=None, negocio_id=None):
                     "cantidad": v[3],
                     "precio_unitario": v[4],
                     "total": v[5],
-                    "fecha": fecha_str if fecha_str else None,
+                    "fecha": _iso_local(v[6]),
                     "metodo_pago": v[7] or "Efectivo",
                     "descuento": v[8] or 0.0,
                     "cliente_nombre": v[9] or "",
@@ -405,7 +486,6 @@ def sincronizar_ventas(url_base, key, access_token=None, negocio_id=None):
                     body = e.read().decode("utf-8", errors="replace")
                 except Exception:
                     pass
-                # Solo considerar sincronizada si ya existe (409/23505), nunca en 401/403
                 if e.code == 409 or "23505" in body:
                     database.marcar_venta_sincronizada(v[0])
                 else:
@@ -420,10 +500,125 @@ def sincronizar_ventas(url_base, key, access_token=None, negocio_id=None):
         return False, str(e)
 
 
+def sincronizar_clientes(url_base, key, access_token=None, negocio_id=None):
+    """Sincroniza clientes locales a Supabase con upsert por (negocio_id, id)."""
+    try:
+        if not access_token:
+            access_token, err_auth = _obtener_token_valido(url_base.rstrip("/"), key)
+            if not access_token:
+                return False, err_auth
+        negocio_id = (negocio_id or database.obtener_meta(META_NEGOCIO_ID, "")).strip()
+        if not negocio_id:
+            return False, "Falta negocio_id vinculado en perfiles_usuario."
+
+        clientes = database.obtener_clientes_sync()
+        if not clientes:
+            return True, ""
+
+        payload = [
+            {
+                "negocio_id": negocio_id,
+                "id": c[0],
+                "nombre": c[1] or "",
+                "telefono": c[2] or "",
+                "email": c[3] or "",
+            }
+            for c in clientes
+        ]
+        url = f"{url_base.rstrip('/')}/rest/v1/clientes?on_conflict=negocio_id,id"
+        _http_json(url, method="POST", headers=_headers_rest(key, access_token), payload=payload, timeout=12)
+        return True, ""
+    except urllib.error.HTTPError as e:
+        return False, _extraer_error_http(e)
+    except Exception as e:
+        return False, str(e)
+
+
+def sincronizar_turnos_caja(url_base, key, access_token=None, negocio_id=None):
+    """Sincroniza turnos de caja locales a Supabase con upsert por (negocio_id, id)."""
+    try:
+        if not access_token:
+            access_token, err_auth = _obtener_token_valido(url_base.rstrip("/"), key)
+            if not access_token:
+                return False, err_auth
+        negocio_id = (negocio_id or database.obtener_meta(META_NEGOCIO_ID, "")).strip()
+        if not negocio_id:
+            return False, "Falta negocio_id vinculado en perfiles_usuario."
+
+        turnos = database.obtener_turnos_caja_sync()
+        if not turnos:
+            return True, ""
+
+        payload = [
+            {
+                "negocio_id": negocio_id,
+                "id": t[0],
+                "caja_id": t[1],
+                "usuario_id": t[2],
+                "fecha_apertura": _iso_local(t[3]),
+                "fecha_cierre": _iso_local(t[4]),
+                "monto_apertura": float(t[5] or 0.0),
+                "monto_cierre_esperado": float(t[6] or 0.0),
+                "monto_cierre_real": float(t[7] or 0.0),
+                "diferencia": float(t[8] or 0.0),
+                "estado": t[9] or "Abierto",
+            }
+            for t in turnos
+        ]
+        url = f"{url_base.rstrip('/')}/rest/v1/turnos_caja?on_conflict=negocio_id,id"
+        _http_json(url, method="POST", headers=_headers_rest(key, access_token), payload=payload, timeout=12)
+        return True, ""
+    except urllib.error.HTTPError as e:
+        return False, _extraer_error_http(e)
+    except Exception as e:
+        return False, str(e)
+
+
+def descargar_datos_nube(url_base=None, key=None, access_token=None, negocio_id=None):
+    """Descarga productos, ventas, clientes y turnos_caja del negocio desde Supabase hacia SQLite local."""
+    cfg_url, cfg_key = obtener_credenciales_supabase()
+    url_base = str(url_base or cfg_url).strip().rstrip("/")
+    key = str(key or cfg_key).strip()
+    if not access_token:
+        access_token, err_auth = _obtener_token_valido(url_base, key)
+        if not access_token:
+            return False, None, err_auth
+    negocio_id = str(negocio_id or database.obtener_meta(META_NEGOCIO_ID, "")).strip()
+    if not negocio_id:
+        return False, None, "No hay un negocio nube vinculado en este equipo."
+
+    headers = {
+        "apikey": key,
+        "Authorization": f"Bearer {access_token}",
+        "Accept": "application/json",
+    }
+    try:
+        def fetch(tabla, order_col):
+            q = urllib.parse.urlencode({
+                "select": "*",
+                "negocio_id": f"eq.{negocio_id}",
+                "order": f"{order_col}.asc",
+            })
+            _, rows = _http_json(f"{url_base}/rest/v1/{tabla}?{q}", headers=headers, timeout=15)
+            return rows if isinstance(rows, list) else []
+
+        prods = fetch("productos", "id")
+        clientes = fetch("clientes", "id")
+        ventas = fetch("ventas", "id")
+        turnos = fetch("turnos_caja", "id")
+
+        resumen = database.aplicar_pull_nube(prods, ventas, clientes, turnos)
+        return True, resumen, ""
+    except urllib.error.HTTPError as e:
+        return False, None, _extraer_error_http(e)
+    except Exception as e:
+        return False, None, str(e)
+
+
 def probar_conexion_supabase(url, key):
     """Prueba la URL y la Publishable Key (o Anon Key legada) contra Supabase Auth."""
-    url_base = str(url or "").strip().rstrip("/")
-    key = str(key or "").strip()
+    url_base = str(url or "").strip().rstrip("/") or DEFAULT_SUPABASE_URL
+    key = str(key or "").strip() or DEFAULT_SUPABASE_PUBLISHABLE_KEY
     if not url_base.startswith(("https://", "http://")):
         return False, "La URL de Supabase debe iniciar con https://"
     if not key:
@@ -434,7 +629,6 @@ def probar_conexion_supabase(url, key):
         if _es_jwt_legado(key):
             headers["Authorization"] = f"Bearer {key}"
 
-        # /auth/v1/settings sí valida la apikey (a diferencia de /auth/v1/health)
         req = urllib.request.Request(f"{url_base}/auth/v1/settings", headers=headers, method="GET")
         with urllib.request.urlopen(req, timeout=8) as response:
             if response.status in (200, 204):
@@ -449,9 +643,6 @@ def probar_conexion_supabase(url, key):
 
 
 def _slugify_negocio(nombre):
-    import re
-    import unicodedata
-
     norm = unicodedata.normalize("NFD", str(nombre or "")).encode("ascii", "ignore").decode("ascii")
     slug = re.sub(r"[^a-z0-9]+", "-", norm.lower()).strip("-")[:40]
     return slug or f"negocio-{int(time.time())}"
@@ -459,11 +650,8 @@ def _slugify_negocio(nombre):
 
 def listar_negocios_nube(url_base, key):
     """Lista los negocios visibles en public.negocios según la sesión RLS actual."""
-    url_base = str(url_base or "").strip().rstrip("/")
-    key = str(key or "").strip()
-    if not url_base or not key:
-        return False, [], "Configura URL y Publishable Key de Supabase."
-
+    url_base = str(url_base or "").strip().rstrip("/") or DEFAULT_SUPABASE_URL
+    key = str(key or "").strip() or DEFAULT_SUPABASE_PUBLISHABLE_KEY
     access_token, err_auth = _obtener_token_valido(url_base, key)
     if not access_token:
         return False, [], err_auth
@@ -488,11 +676,9 @@ def listar_negocios_nube(url_base, key):
 
 def crear_negocio_nube(url_base, key, nombre, tipo_negocio="Estanco / Resto-bar", whatsapp_dueno="", lic_plan="Anual", lic_vence=""):
     """Crea un registro de negocio en public.negocios (requiere sesión con rol Creador)."""
-    url_base = str(url_base or "").strip().rstrip("/")
-    key = str(key or "").strip()
+    url_base = str(url_base or "").strip().rstrip("/") or DEFAULT_SUPABASE_URL
+    key = str(key or "").strip() or DEFAULT_SUPABASE_PUBLISHABLE_KEY
     nombre = str(nombre or "").strip()
-    if not url_base or not key:
-        return False, None, "Configura URL y Publishable Key de Supabase."
     if not nombre:
         return False, None, "Ingresa el nombre del negocio."
 
@@ -529,10 +715,8 @@ def crear_negocio_nube(url_base, key, nombre, tipo_negocio="Estanco / Resto-bar"
 
 def _invocar_edge_provision(url_base, key, payload):
     """Invoca la Edge Function `ronda-provision` con el JWT del usuario Creador."""
-    url_base = str(url_base or "").strip().rstrip("/")
-    key = str(key or "").strip()
-    if not url_base or not key:
-        return False, None, "Configura URL y Publishable Key de Supabase."
+    url_base = str(url_base or "").strip().rstrip("/") or DEFAULT_SUPABASE_URL
+    key = str(key or "").strip() or DEFAULT_SUPABASE_PUBLISHABLE_KEY
 
     access_token, err_auth = _obtener_token_valido(url_base, key)
     if not access_token:
@@ -560,7 +744,7 @@ def _invocar_edge_provision(url_base, key, payload):
             return (
                 False,
                 None,
-                "Falta desplegar la Edge Function 'ronda-provision' en Supabase Dashboard → Edge Functions (supabase/functions/ronda-provision/index.ts).",
+                "Falta desplegar la Edge Function 'ronda-provision' en Supabase Dashboard → Edge Functions.",
             )
         try:
             parsed = json.loads(raw) if raw else {}

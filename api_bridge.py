@@ -645,17 +645,131 @@ class RondaAPI:
         )
         return {"ok": True, "tema": norm}
 
+    def _activar_licencia_desde_nube(self, neg):
+        estado_raw = str((neg or {}).get("lic_estado") or "Activa").strip().lower()
+        plan = str((neg or {}).get("lic_plan") or "Anual").strip()
+        vence = str((neg or {}).get("lic_vence") or "").strip()
+        if (neg or {}).get("activo") is False or estado_raw == "suspendida":
+            return False, f"Tu negocio está suspendido. Escríbenos por WhatsApp al {licensing.formatear_whatsapp_vendedor()}."
+        if estado_raw == "vencida":
+            return False, f"Tu licencia está vencida. Escríbenos por WhatsApp al {licensing.formatear_whatsapp_vendedor()}."
+        if vence:
+            try:
+                if datetime.date.fromisoformat(vence) < datetime.date.today():
+                    licensing.guardar_licencia_manual("VENCIDA", plan, vence)
+                    return False, f"Tu licencia venció el {vence}. Escríbenos por WhatsApp para renovar."
+            except ValueError:
+                pass
+        lic_estado = "PRUEBA" if estado_raw == "prueba" else "ACTIVA"
+        licensing.guardar_licencia_manual(lic_estado, plan, vence)
+        return True, ""
+
     def login(self, usuario, clave, recordar=False):
-        lic = self._lic_dict()
-        if not lic.get("acceso_permitido"):
-            return {"ok": False, "error": lic.get("mensaje") or "Licencia inactiva. Activa tu local primero."}
         u = str(usuario or "").strip()
         p = str(clave or "")
         if not u or not p:
-            return {"ok": False, "error": "Ingresa usuario y contraseña."}
+            return {"ok": False, "error": "Ingresa usuario o correo y contraseña."}
+
+        # Login nube automático para credenciales de correo (cliente en PC nuevo o con internet)
+        if "@" in u:
+            cfg_cur = self._cfg()
+            res_cloud = sync.autenticar_login_nube(u, p, cfg_cur)
+            if res_cloud.get("ok"):
+                neg = res_cloud.get("negocio")
+                perfil = res_cloud.get("perfil") or {}
+                if not neg:
+                    sync.guardar_sesion_nube_autenticada(res_cloud)
+                    if res_cloud.get("is_creator"):
+                        return {
+                            "ok": False,
+                            "error": "Sesión Creador conectada. Abre el Panel Maestro del Creador (clic en el logo 5 veces) para crear tu primer negocio y acceso.",
+                        }
+                    return {
+                        "ok": False,
+                        "error": "Tu correo aún no está asignado a ningún negocio activo.",
+                    }
+
+                ok_lic, err_lic = self._activar_licencia_desde_nube(neg)
+                if not ok_lic:
+                    return {"ok": False, "error": err_lic}
+
+                ok_neg, neg_local = database.asegurar_negocio_nube_local(
+                    slug=neg.get("slug") or neg.get("nombre") or "negocio-nube",
+                    nombre=neg.get("nombre") or "Mi Negocio",
+                    tipo_negocio=neg.get("tipo_negocio") or "Estanco / Resto-bar",
+                    whatsapp_dueno=neg.get("whatsapp_dueno") or "",
+                )
+                if not ok_neg:
+                    return {"ok": False, "error": "No se pudo preparar la base de datos local del negocio."}
+
+                # Re-aplicar licencia en la BD del negocio recién seleccionada y guardar config nube
+                self._activar_licencia_desde_nube(neg)
+                cfg_n = self._cfg()
+                sb_url, sb_key = sync.obtener_credenciales_supabase(cfg_cur)
+                database.guardar_configuracion(
+                    neg.get("nombre") or cfg_n.get("nombre_empresa") or "Mi Estanco",
+                    cfg_n.get("propietario") or "",
+                    cfg_n.get("telefono") or "",
+                    cfg_n.get("direccion") or "",
+                    cfg_n.get("mensaje_ticket") or "¡Gracias por su compra!",
+                    cfg_n.get("impresora_ticket") or "",
+                    cfg_n.get("pais_operacion") or "Colombia",
+                    sb_url,
+                    sb_key,
+                    cfg_n.get("tema") or "Light",
+                    neg.get("whatsapp_dueno") or cfg_n.get("whatsapp_dueno") or "",
+                    float(cfg_n.get("propina_porcentaje") if cfg_n.get("propina_porcentaje") is not None else 10.0),
+                    neg.get("tipo_negocio") or cfg_n.get("tipo_negocio") or "Estanco / Resto-bar",
+                )
+                sync.guardar_sesion_nube_autenticada(res_cloud)
+                rol_local = str(perfil.get("rol") or "Administrador")
+                if rol_local == "Creador":
+                    rol_local = "Administrador"
+                user_row = database.upsert_usuario_nube(
+                    res_cloud.get("email") or u,
+                    p,
+                    rol=rol_local,
+                    nombre=str(perfil.get("nombre") or ""),
+                )
+
+                # Si este PC aún no tiene datos de este negocio, descargar automáticamente de Supabase
+                n_prod, n_vent = database.contar_registros_operativos()
+                pull_info = None
+                if n_prod == 0 and n_vent == 0:
+                    ok_pull, res_pull, _ = sync.descargar_datos_nube(
+                        sb_url,
+                        sb_key,
+                        access_token=(res_cloud.get("auth_data") or {}).get("access_token"),
+                        negocio_id=res_cloud.get("negocio_id"),
+                    )
+                    if ok_pull:
+                        pull_info = res_pull
+
+                self._current_user = user_row
+                self._creator_unlocked = False
+                if recordar:
+                    licensing.guardar_credenciales_recordadas(u, p)
+                else:
+                    licensing.limpiar_credenciales_recordadas()
+                return {
+                    "ok": True,
+                    "user": self._user_dict(),
+                    "config": self._public_config(),
+                    "licencia": self._lic_dict(),
+                    "alertas_stock": int(database.obtener_alertas_stock() or 0),
+                    "pulled": pull_info,
+                    "switched_negocio": bool(neg_local.get("switched")),
+                }
+
+        # Fallback local (también cubre usuarios sin "@" o modo offline sin internet)
+        lic = self._lic_dict()
+        if not lic.get("acceso_permitido"):
+            return {"ok": False, "error": lic.get("mensaje") or "Licencia inactiva. Ingresa con tu correo nube o activa tu local."}
         user_row = database.verificar_usuario(u, p)
+        if not user_row and "@" in u:
+            user_row = database.verificar_usuario(u.lower(), p)
         if not user_row:
-            return {"ok": False, "error": "Usuario o contraseña incorrectos."}
+            return {"ok": False, "error": "Usuario, correo o contraseña incorrectos."}
         self._current_user = user_row
         self._creator_unlocked = False
         if recordar:
@@ -666,6 +780,7 @@ class RondaAPI:
             "ok": True,
             "user": self._user_dict(),
             "config": self._public_config(),
+            "licencia": self._lic_dict(),
             "alertas_stock": int(database.obtener_alertas_stock() or 0),
         }
 
@@ -766,8 +881,8 @@ class RondaAPI:
                 "direccion": cfg.get("direccion") or "",
                 "tipo_negocio": cfg.get("tipo_negocio") or "Estanco / Resto-bar",
                 "whatsapp_dueno": cfg.get("whatsapp_dueno") or "",
-                "supabase_url": cfg.get("supabase_url") or "",
-                "supabase_key": cfg.get("supabase_key") or "",
+                "supabase_url": sync.obtener_credenciales_supabase(cfg)[0],
+                "supabase_key": sync.obtener_credenciales_supabase(cfg)[1],
             },
             "db_path": database.DB_NAME,
             "negocio_activo_id": database.obtener_negocio_activo_id(),
@@ -2321,11 +2436,12 @@ class RondaAPI:
         if not ok:
             return {"ok": False, "error": msg}
         cfg = self._cfg()
+        sb_url, sb_key = sync.obtener_credenciales_supabase(cfg)
         return {
             "ok": True,
             "config": self._public_config(),
-            "supabase_url": cfg.get("supabase_url") or "",
-            "supabase_key": cfg.get("supabase_key") or "",
+            "supabase_url": sb_url,
+            "supabase_key": sb_key,
             "printers": printer.obtener_impresoras_sistema(),
             "users": [
                 {"id": u[0], "usuario": u[1], "rol": u[2], "nombre": u[3] or u[1]}
@@ -2398,6 +2514,32 @@ class RondaAPI:
             "mensaje": "Sesión en Supabase cerrada.",
             "config_panel": self.get_config_panel(),
         }
+
+    def sync_push_now(self):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        ok_s, msg_s = sync.sincronizar_todo_ahora(self._cfg())
+        return {
+            "ok": bool(ok_s),
+            "mensaje": msg_s if ok_s else "",
+            "error": "" if ok_s else msg_s,
+            "config_panel": self.get_config_panel(),
+        }
+
+    def sync_pull_now(self):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        sb_url, sb_key = sync.obtener_credenciales_supabase(self._cfg())
+        ok_p, resumen, err = sync.descargar_datos_nube(sb_url, sb_key)
+        if not ok_p:
+            return {"ok": False, "error": err, "config_panel": self.get_config_panel()}
+        txt = (
+            f"Descargado: {resumen['productos']} prod., {resumen['ventas']} ventas, "
+            f"{resumen['clientes']} clientes, {resumen['turnos_caja']} turnos."
+        )
+        return {"ok": True, "mensaje": txt, "resumen": resumen, "config_panel": self.get_config_panel()}
 
     def test_printer(self, nombre):
         ok, msg = self._require_admin()

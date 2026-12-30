@@ -78,8 +78,8 @@
       '<form class="login-form" id="login-form">' +
         '<div id="login-error" class="login-error hidden" role="alert"></div>' +
         '<div class="field-group">' +
-          '<label class="field-label" for="lg-user">Usuario</label>' +
-          '<input id="lg-user" class="r-input" type="text" autocomplete="username" placeholder="Ej. admin" value="' + esc(remU) + '">' +
+          '<label class="field-label" for="lg-user">Usuario o correo</label>' +
+          '<input id="lg-user" class="r-input" type="text" autocomplete="username" placeholder="Ej. admin o cliente@negocio.com" value="' + esc(remU) + '">' +
         '</div>' +
         '<div class="field-group">' +
           '<label class="field-label" for="lg-pass">Contraseña</label>' +
@@ -144,7 +144,12 @@
       }
       state.user = res.user;
       if (res.config) state.config = res.config;
+      if (res.licencia) state.licencia = res.licencia;
       state.alertasStock = res.alertas_stock || 0;
+      if (window.RondaApp && window.RondaApp.syncBrandLabels) window.RondaApp.syncBrandLabels();
+      if (res.pulled && (res.pulled.productos || res.pulled.ventas)) {
+        toast('Datos restaurados desde la nube (' + res.pulled.productos + ' prod., ' + res.pulled.ventas + ' ventas)', 'success');
+      }
       await window.RondaApp.enterWorkspace();
     });
 
