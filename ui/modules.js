@@ -669,7 +669,8 @@
         '<div class="view-header">' +
           '<h1 class="view-title">Inventario</h1>' +
           '<div class="view-actions">' +
-            '<button type="button" class="r-btn r-btn-sm" id="iv-export">' + window.rIcon('download', 'icon-sm') + '<span>Exportar</span></button>' +
+            '<button type="button" class="r-btn r-btn-sm r-primary" id="iv-export-xlsx">' + window.rIcon('download', 'icon-sm') + '<span>Descargar Excel</span></button>' +
+            '<button type="button" class="r-btn r-btn-sm" id="iv-export-csv" title="Descargar CSV">CSV</button>' +
             (adm ? (
               '<button type="button" class="r-btn r-btn-sm" id="iv-tpl">Plantilla bar</button>' +
               '<button type="button" class="r-btn r-btn-sm" id="iv-csv">' + window.rIcon('upload', 'icon-sm') + '<span>Importar Excel / CSV</span></button>' +
@@ -718,35 +719,18 @@
         tmr = setTimeout(loadInventario, 180);
       };
     }
-    const expBtn = document.getElementById('iv-export');
-    if (expBtn) {
-      expBtn.onclick = () => {
-        openModal({
-          title: 'Exportar inventario',
-          size: 'narrow',
-          bodyHtml:
-            '<p style="margin:0 0 12px;color:var(--r-muted);font-size:13px;">Descarga los <strong>' + prods.length + ' productos</strong> mostrados actualmente en un archivo listo para compartir por WhatsApp o abrir en Excel.</p>' +
-            '<div style="display:grid;gap:8px;">' +
-              '<button type="button" class="r-btn r-primary" id="iv-exp-xlsx">' + window.rIcon('download', 'icon-sm') + '<span>Exportar a Excel (.xlsx)</span></button>' +
-              '<button type="button" class="r-btn" id="iv-exp-csv">' + window.rIcon('download', 'icon-sm') + '<span>Exportar a CSV (.csv)</span></button>' +
-            '</div>',
-          onMount: () => {
-            document.getElementById('iv-exp-xlsx').onclick = async () => {
-              const r = await api('export_inventario_excel', state.invQuery || '');
-              if (!r.cancelled) {
-                toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
-                if (r.ok) closeModal();
-              }
-            };
-            document.getElementById('iv-exp-csv').onclick = async () => {
-              const r = await api('export_inventario_csv', state.invQuery || '');
-              if (!r.cancelled) {
-                toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
-                if (r.ok) closeModal();
-              }
-            };
-          },
-        });
+    const expXlsxBtn = document.getElementById('iv-export-xlsx');
+    if (expXlsxBtn) {
+      expXlsxBtn.onclick = async () => {
+        const r = await api('export_inventario_excel', '');
+        if (!r.cancelled) toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+      };
+    }
+    const expCsvBtn = document.getElementById('iv-export-csv');
+    if (expCsvBtn) {
+      expCsvBtn.onclick = async () => {
+        const r = await api('export_inventario_csv', '');
+        if (!r.cancelled) toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
       };
     }
     if (adm) {

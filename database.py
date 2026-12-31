@@ -3228,6 +3228,21 @@ def obtener_ruta_negocio_por_id(negocio_id):
     return entry, _resolver_ruta_negocio(entry)
 
 
+def obtener_productos_de_db(db_path):
+    """Retorna todos los productos de una BD SQLite local (mismo formato que obtener_productos) sin mutar DB_NAME."""
+    if not db_path or not os.path.isfile(db_path):
+        return []
+    with sqlite3.connect(db_path) as conn:
+        cur = conn.cursor()
+        return cur.execute("""
+            SELECT id, codigo, nombre, categoria, precio_costo, precio_venta,
+                   stock, stock_minimo, margen_utilidad, unidad_medida, COALESCE(es_combo, 0),
+                   COALESCE(imagen_ruta, '')
+            FROM productos
+            ORDER BY COALESCE(categoria, 'General'), nombre
+        """).fetchall()
+
+
 def leer_datos_sync_de_db(db_path):
     """Lee todos los datos operativos y metadatos de una BD SQLite local sin mutar DB_NAME."""
     datos = {

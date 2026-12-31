@@ -283,6 +283,7 @@
         '</div>' +
         '<div class="negocio-actions">' +
           (n.activo ? '' : '<button type="button" class="r-btn r-btn-sm cr-sw-neg" data-nid="' + esc(n.id) + '">Usar</button>') +
+          '<button type="button" class="r-btn r-btn-sm cr-xlsx-neg" data-nid="' + esc(n.id) + '">' + window.rIcon('download', 'icon-sm') + '<span>Descargar Excel</span></button>' +
           '<button type="button" class="r-btn r-btn-sm ' + (inCloud ? '' : 'r-primary ') + 'cr-upload-neg" data-nid="' + esc(n.id) + '">' + (inCloud ? 'Sincronizar nube' : 'Subir a nube') + '</button>' +
           '<button type="button" class="r-btn r-btn-sm cr-exp-neg" data-nid="' + esc(n.id) + '">Exportar BD</button>' +
           ((n.principal || n.activo) ? '' : '<button type="button" class="icon-btn danger cr-del-neg" data-nid="' + esc(n.id) + '" data-nom="' + esc(n.nombre) + '" title="Eliminar">' + window.rIcon('trash', 'icon-sm') + '</button>') +
@@ -592,6 +593,12 @@
             }
             syncUploadMode();
             uploadPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          };
+        });
+        root.querySelectorAll('.cr-xlsx-neg').forEach((b) => {
+          b.onclick = async () => {
+            const r = await api('creator_export_negocio_excel', b.dataset.nid);
+            if (!r.cancelled) toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
           };
         });
         root.querySelectorAll('.cr-exp-neg').forEach((b) => {

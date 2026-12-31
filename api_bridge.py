@@ -2226,107 +2226,147 @@ class RondaAPI:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
+    def _escribir_inventario_excel(self, path, empresa_raw, rows, include_cost=True):
+        import openpyxl
+        from openpyxl.styles import Font, PatternFill, Alignment
+
+        rows_sorted = sorted(
+            rows or [],
+            key=lambda p: ((p[3] or "General").lower(), (p[2] or "").lower()),
+        )
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Inventario"
+        ws.append([f"Inventario — {empresa_raw} ({datetime.datetime.now().strftime('%Y-%m-%d %H:%M')})"])
+        ws.append([])
+        headers = ["Código", "Producto", "Categoría", "Unidad"]
+        if include_cost:
+            headers.append("Precio Costo")
+        headers.extend(["Precio Venta", "Stock", "Stock Mínimo"])
+        if include_cost:
+            headers.append("Valor Costo")
+        headers.append("Valor Venta")
+        ws.append(headers)
+        head_row = 3
+        head_fill = PatternFill("solid", fgColor="1E293B")
+        head_font = Font(color="FFFFFF", bold=True)
+        for ci in range(1, len(headers) + 1):
+            cell = ws.cell(row=head_row, column=ci)
+            cell.fill = head_fill
+            cell.font = head_font
+            cell.alignment = Alignment(horizontal="center" if ci >= 5 else "left")
+
+        total_unidades = 0
+        total_costo = 0.0
+        total_venta = 0.0
+        for p in rows_sorted:
+            codigo = p[1] or ""
+            nombre = p[2] or ""
+            cat = p[3] or "General"
+            costo = float(p[4] or 0)
+            venta = float(p[5] or 0)
+            stock = int(p[6] or 0)
+            stock_min = int(p[7] or 0)
+            unidad = p[9] or "Unidad"
+            es_combo = int(p[10] or 0)
+            v_costo = 0.0 if es_combo else costo * stock
+            v_venta = 0.0 if es_combo else venta * stock
+            if not es_combo:
+                total_unidades += stock
+                total_costo += v_costo
+                total_venta += v_venta
+            line = [codigo, nombre, cat, unidad]
+            if include_cost:
+                line.append(costo)
+            line.extend([venta, stock, stock_min])
+            if include_cost:
+                line.append(v_costo)
+            line.append(v_venta)
+            ws.append(line)
+
+        ws.append([])
+        tot_line = ["", f"TOTAL ({len(rows_sorted)} productos)", "", ""]
+        if include_cost:
+            tot_line.append("")
+        tot_line.extend(["", total_unidades, ""])
+        if include_cost:
+            tot_line.append(total_costo)
+        tot_line.append(total_venta)
+        ws.append(tot_line)
+        last_row = ws.max_row
+        for ci in range(1, len(headers) + 1):
+            ws.cell(row=last_row, column=ci).font = Font(bold=True)
+
+        # Formato numérico moneda COP y ancho automático
+        money_cols = [5, 6, 9, 10] if include_cost else [5, 8]
+        for r_idx in range(head_row + 1, last_row + 1):
+            for mc in money_cols:
+                cell = ws.cell(row=r_idx, column=mc)
+                if isinstance(cell.value, (int, float)):
+                    cell.number_format = '#,##0'
+        for col in ws.columns:
+            col_letter = col[0].column_letter
+            max_len = 0
+            for cell in col:
+                val = "" if cell.value is None else str(cell.value)
+                if cell.row == 1:
+                    continue
+                if len(val) > max_len:
+                    max_len = len(val)
+            ws.column_dimensions[col_letter].width = min(max(max_len + 3, 12), 42)
+        ws.freeze_panes = "A4"
+        wb.save(path)
+        if sys.platform.startswith("win"):
+            try:
+                os.startfile(path)
+            except Exception:
+                pass
+        return len(rows_sorted)
+
     def export_inventario_excel(self, filtro=""):
         ok, msg = self._require_login()
         if not ok:
             return {"ok": False, "error": msg}
         try:
-            import openpyxl
-            from openpyxl.styles import Font, PatternFill, Alignment
+            import openpyxl  # noqa: F401
         except ImportError:
-            return {"ok": False, "error": "openpyxl no está disponible. Usa 'Exportar a CSV (.csv)'."}
+            return {"ok": False, "error": "openpyxl no está disponible. Usa el botón 'CSV'."}
         include_cost = self._es_admin()
         rows = database.obtener_productos(str(filtro or ""))
         empresa_raw = (self._cfg().get("nombre_empresa") or "Ronda").strip()
         empresa = re.sub(r"[^a-zA-Z0-9_-]+", "_", empresa_raw).strip("_") or "ronda"
         default_name = f"inventario_{empresa}_{datetime.date.today()}.xlsx"
-        path = self._save_dialog("Exportar inventario Excel", default_name, ("Excel (*.xlsx)",))
+        path = self._save_dialog("Descargar inventario en Excel", default_name, ("Excel (*.xlsx)",))
         if not path:
             return {"ok": False, "cancelled": True}
         try:
-            wb = openpyxl.Workbook()
-            ws = wb.active
-            ws.title = "Inventario"
-            ws.append([f"Inventario — {empresa_raw} ({datetime.datetime.now().strftime('%Y-%m-%d %H:%M')})"])
-            ws.append([])
-            headers = ["Código", "Producto", "Categoría", "Unidad"]
-            if include_cost:
-                headers.append("Precio Costo")
-            headers.extend(["Precio Venta", "Stock", "Stock Mínimo"])
-            if include_cost:
-                headers.append("Valor Costo")
-            headers.append("Valor Venta")
-            ws.append(headers)
-            head_row = 3
-            head_fill = PatternFill("solid", fgColor="1E293B")
-            head_font = Font(color="FFFFFF", bold=True)
-            for ci in range(1, len(headers) + 1):
-                cell = ws.cell(row=head_row, column=ci)
-                cell.fill = head_fill
-                cell.font = head_font
-                cell.alignment = Alignment(horizontal="center" if ci >= 5 else "left")
+            count = self._escribir_inventario_excel(path, empresa_raw, rows, include_cost=include_cost)
+            return {"ok": True, "mensaje": f"Excel guardado ({count} productos) en {path}"}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
 
-            total_unidades = 0
-            total_costo = 0.0
-            total_venta = 0.0
-            for p in rows:
-                codigo = p[1] or ""
-                nombre = p[2] or ""
-                cat = p[3] or "General"
-                costo = float(p[4] or 0)
-                venta = float(p[5] or 0)
-                stock = int(p[6] or 0)
-                stock_min = int(p[7] or 0)
-                unidad = p[9] or "Unidad"
-                es_combo = int(p[10] or 0)
-                v_costo = 0.0 if es_combo else costo * stock
-                v_venta = 0.0 if es_combo else venta * stock
-                if not es_combo:
-                    total_unidades += stock
-                    total_costo += v_costo
-                    total_venta += v_venta
-                line = [codigo, nombre, cat, unidad]
-                if include_cost:
-                    line.append(costo)
-                line.extend([venta, stock, stock_min])
-                if include_cost:
-                    line.append(v_costo)
-                line.append(v_venta)
-                ws.append(line)
-
-            ws.append([])
-            tot_line = ["", f"TOTAL ({len(rows)} productos)", "", ""]
-            if include_cost:
-                tot_line.append("")
-            tot_line.extend(["", total_unidades, ""])
-            if include_cost:
-                tot_line.append(total_costo)
-            tot_line.append(total_venta)
-            ws.append(tot_line)
-            last_row = ws.max_row
-            for ci in range(1, len(headers) + 1):
-                ws.cell(row=last_row, column=ci).font = Font(bold=True)
-
-            # Formato numérico moneda COP y ancho automático
-            money_cols = [5, 6, 9, 10] if include_cost else [5, 7]
-            for r_idx in range(head_row + 1, last_row + 1):
-                for mc in money_cols:
-                    cell = ws.cell(row=r_idx, column=mc)
-                    if isinstance(cell.value, (int, float)):
-                        cell.number_format = '#,##0'
-            for col in ws.columns:
-                col_letter = col[0].column_letter
-                max_len = 0
-                for cell in col:
-                    val = "" if cell.value is None else str(cell.value)
-                    if cell.row == 1:
-                        continue
-                    if len(val) > max_len:
-                        max_len = len(val)
-                ws.column_dimensions[col_letter].width = min(max(max_len + 3, 12), 42)
-            ws.freeze_panes = "A4"
-            wb.save(path)
-            return {"ok": True, "mensaje": f"Inventario Excel exportado ({len(rows)} prod.) en {path}"}
+    def creator_export_negocio_excel(self, negocio_id):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        try:
+            import openpyxl  # noqa: F401
+        except ImportError:
+            return {"ok": False, "error": "openpyxl no está disponible en esta versión del ejecutable."}
+        nid = str(negocio_id or "").strip()
+        entry, db_path = database.obtener_ruta_negocio_por_id(nid)
+        if not entry or not os.path.isfile(db_path):
+            return {"ok": False, "error": "No se encontró la base de datos local de ese negocio."}
+        empresa_raw = (entry.get("nombre") or nid).strip()
+        empresa = re.sub(r"[^a-zA-Z0-9_-]+", "_", empresa_raw).strip("_") or "ronda"
+        default_name = f"inventario_{empresa}_{datetime.date.today()}.xlsx"
+        path = self._save_dialog("Descargar inventario en Excel", default_name, ("Excel (*.xlsx)",))
+        if not path:
+            return {"ok": False, "cancelled": True}
+        try:
+            rows = database.obtener_productos_de_db(db_path)
+            count = self._escribir_inventario_excel(path, empresa_raw, rows, include_cost=True)
+            return {"ok": True, "mensaje": f"Excel de '{empresa_raw}' guardado ({count} productos) en {path}"}
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
