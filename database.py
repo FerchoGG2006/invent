@@ -1,4 +1,7 @@
 import sqlite3
+from contextlib import closing
+from datetime import date
+from decimal import Decimal, InvalidOperation
 import os
 import sys
 import hashlib
@@ -247,6 +250,26 @@ def init_db():
             )
         """)
 
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS finanzas (
+                id INTEGER PRIMARY KEY,
+                tipo TEXT NOT NULL CHECK(tipo IN ('Gasto','Deuda','Pago')),
+                fecha TEXT NOT NULL,
+                concepto TEXT NOT NULL,
+                categoria TEXT NOT NULL,
+                monto REAL NOT NULL CHECK(monto > 0),
+                origen TEXT NOT NULL,
+                vencimiento TEXT,
+                deuda_id INTEGER REFERENCES finanzas(id),
+                movimiento_id INTEGER UNIQUE REFERENCES movimientos_caja(id),
+                usuario_id INTEGER NOT NULL
+            )
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS fin_fecha ON finanzas(fecha)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS fin_deuda ON finanzas(deuda_id)")
+        if 'costo_unitario' not in {r[1] for r in cursor.execute("PRAGMA table_info(mermas)")}:
+            cursor.execute("ALTER TABLE mermas ADD COLUMN costo_unitario REAL")
+
         # --- TABLAS FASE 5: CLIENTES RECURRENTES ---
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS clientes (
@@ -463,6 +486,7 @@ def reiniciar_base_datos():
         cursor = conn.cursor()
         cursor.execute("PRAGMA foreign_keys = OFF;")
         tablas_limpiar = [
+            "finanzas",
             "mesa_items",
             "mesas",
             "ventas_pagos",
@@ -1670,15 +1694,42 @@ def obtener_top_productos(filtro_fecha="Todo", fecha_especifica=None, limite=3):
         return cursor.fetchall()
 
 
+def _ajustar_fiado_devolucion(cursor, venta_id, importe, completa):
+    # El fiado se guarda una sola vez, vinculado a la primera línea del ticket.
+    cuenta = cursor.execute("""
+        SELECT c.id, c.venta_id, c.saldo_pendiente, v.ticket_grupo
+        FROM ventas v JOIN ventas base ON base.id=v.id OR
+            (v.ticket_grupo<>'' AND v.ticket_grupo=base.ticket_grupo)
+        JOIN cuentas_cobrar c ON c.venta_id=base.id
+        WHERE v.id=? AND v.metodo_pago='Fiado'
+    """, (venta_id,)).fetchone()
+    if not cuenta:
+        return
+    cid, referencia, saldo, grupo = cuenta
+    if round(importe - saldo, 2) > 0:
+        raise ValueError("La devolución supera el saldo del fiado. Revisa los abonos antes de continuar.")
+    if completa and referencia == venta_id:
+        referencia = cursor.execute("""
+            SELECT MIN(id) FROM ventas WHERE ticket_grupo=? AND ticket_grupo<>'' AND id<>?
+        """, (grupo, venta_id)).fetchone()[0]
+    nuevo = max(0, round(saldo - importe, 2))
+    cursor.execute("""
+        UPDATE cuentas_cobrar SET venta_id=?, monto_total=MAX(0,ROUND(monto_total-?,2)),
+               saldo_pendiente=?, estado=? WHERE id=?
+    """, (referencia, importe, nuevo, 'Pendiente' if nuevo else 'Pagado', cid))
+
+
 def anular_venta(venta_id, usuario_id=1):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
-            cursor.execute("SELECT producto_id, cantidad FROM ventas WHERE id = ?", (venta_id,))
+            cursor.execute("BEGIN IMMEDIATE")
+            cursor.execute("SELECT producto_id, cantidad, total FROM ventas WHERE id = ?", (venta_id,))
             res = cursor.fetchone()
             if not res:
                 return False, "Registro de venta no encontrado."
-            producto_id, cantidad = res
+            producto_id, cantidad, total = res
+            _ajustar_fiado_devolucion(cursor, venta_id, total, True)
 
             cursor.execute("SELECT nombre, stock, COALESCE(es_combo, 0) FROM productos WHERE id = ?", (producto_id,))
             res_p = cursor.fetchone()
@@ -2037,8 +2088,9 @@ def registrar_merma(producto_id, cantidad, motivo, usuario_id=1):
             stock_nuevo = stock_anterior - cantidad
 
             cursor.execute(
-                "INSERT INTO mermas (producto_id, cantidad, motivo, usuario_id) VALUES (?, ?, ?, ?)",
-                (producto_id, cantidad, motivo, usuario_id),
+                """INSERT INTO mermas (producto_id, cantidad, motivo, usuario_id, costo_unitario)
+                   SELECT id, ?, ?, ?, precio_costo FROM productos WHERE id = ?""",
+                (cantidad, motivo, usuario_id, producto_id),
             )
             cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (stock_nuevo, producto_id))
             registrar_movimiento_inventario(cursor, producto_id, 'Salida', -cantidad, f"Merma: {motivo}", stock_anterior, stock_nuevo, usuario_id)
@@ -2708,12 +2760,13 @@ def devolucion_parcial(venta_id, cantidad_devolver, usuario_id=1):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
-            cursor.execute("SELECT producto_id, cantidad, precio_unitario, total FROM ventas WHERE id = ?", (venta_id,))
+            cursor.execute("BEGIN IMMEDIATE")
+            cursor.execute("SELECT producto_id, cantidad, total FROM ventas WHERE id = ?", (venta_id,))
             res = cursor.fetchone()
             if not res:
                 return False, "Venta no encontrada."
 
-            producto_id, cant_original, precio_unit, _total_original = res
+            producto_id, cant_original, total_original = res
             if cantidad_devolver >= cant_original:
                 return False, f"Para devolver todo ({cant_original} unidades), usa 'Anular Venta'."
             if cantidad_devolver <= 0:
@@ -2724,8 +2777,14 @@ def devolucion_parcial(venta_id, cantidad_devolver, usuario_id=1):
             p_nombre, stock_anterior, es_combo = res_p
 
             nueva_cantidad = cant_original - cantidad_devolver
-            nuevo_total = nueva_cantidad * precio_unit
-            cursor.execute("UPDATE ventas SET cantidad = ?, total = ? WHERE id = ?", (nueva_cantidad, nuevo_total, venta_id))
+            factor = nueva_cantidad / cant_original
+            _ajustar_fiado_devolucion(cursor, venta_id, total_original * (1 - factor), False)
+            cursor.execute("""
+                UPDATE ventas SET cantidad=?, total=total*?, descuento=descuento*?,
+                    impuestos=impuestos*?, propina=propina*?, valor_domicilio=valor_domicilio*?
+                WHERE id=?
+            """, (nueva_cantidad, factor, factor, factor, factor, factor, venta_id))
+            cursor.execute("UPDATE ventas_pagos SET monto=monto*? WHERE venta_id=?", (factor, venta_id))
 
             if es_combo == 1:
                 cursor.execute("SELECT producto_id, cantidad FROM combos_detalle WHERE combo_id = ?", (producto_id,))
@@ -3675,3 +3734,147 @@ def aplicar_pull_nube(productos_rows=None, ventas_rows=None, clientes_rows=None,
         conn.commit()
     return res
 
+
+
+# Finanzas locales. Los pagos cancelan pasivos sin volver a causar el gasto.
+CATEGORIAS_GASTO = ('Arriendo', 'Servicios', 'Personal', 'Transporte', 'Insumos',
+                    'Mantenimiento', 'Publicidad', 'Comisiones', 'Otros')
+
+
+def _fecha_fin(valor):
+    try:
+        dia = date.fromisoformat(str(valor))
+    except ValueError:
+        raise ValueError("Revisa la fecha indicada.") from None
+    return dia.isoformat()
+
+
+def _monto_fin(valor):
+    try:
+        n = Decimal(str(valor))
+    except InvalidOperation:
+        raise ValueError("Monto inválido.") from None
+    if not n.is_finite() or not 0 < n <= 999999999999 or n != n.quantize(Decimal('0.01')):
+        raise ValueError("Ingresa un monto positivo con máximo dos decimales.")
+    return float(n)
+
+
+_SALDOS_FIN = """
+    SELECT f.id, f.concepto, f.fecha, f.vencimiento, f.monto,
+           ROUND(f.monto - COALESCE(SUM(p.monto),0),2) AS saldo
+    FROM finanzas f LEFT JOIN finanzas p ON p.deuda_id = f.id
+    WHERE f.origen = 'Crédito'
+    GROUP BY f.id HAVING saldo > 0 ORDER BY f.vencimiento, f.id
+"""
+
+
+def registrar_finanza(datos, usuario_id):
+    hoy = date.today().isoformat()
+    tipo = datos.get('tipo')
+    origen = datos.get('origen')
+    concepto = str(datos.get('concepto') or '').strip()
+    categoria = datos.get('categoria')
+    if tipo not in ('Gasto', 'Deuda', 'Pago') or origen not in ('Caja', 'Externo', 'Crédito', 'Egreso'):
+        raise ValueError("Tipo u origen inválido.")
+    if (tipo == 'Deuda' and origen != 'Crédito') or (tipo == 'Pago' and origen == 'Crédito'):
+        raise ValueError("Revisa la forma de pago.")
+    if tipo == 'Gasto' and categoria not in CATEGORIAS_GASTO:
+        raise ValueError("Selecciona una categoría.")
+    if tipo != 'Gasto':
+        categoria = 'Proveedores'
+    movimiento = deuda = vencimiento = None
+    with closing(sqlite3.connect(DB_NAME)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if origen == 'Egreso':
+            row = db.execute("""
+                SELECT id, date(fecha), descripcion, monto FROM movimientos_caja m
+                WHERE id=? AND tipo='Egreso'
+                AND NOT EXISTS (SELECT 1 FROM finanzas WHERE movimiento_id=m.id)
+            """, (datos.get('movimiento_id'),)).fetchone()
+            if not row:
+                raise ValueError("Egreso inexistente o ya clasificado.")
+            movimiento, fecha, concepto, monto = row
+            concepto = concepto or 'Egreso de caja'
+            monto = _monto_fin(monto)
+        else:
+            fecha = _fecha_fin(datos.get('fecha'))
+            monto = _monto_fin(datos.get('monto'))
+        if fecha > hoy:
+            raise ValueError("No se admiten movimientos futuros.")
+        if origen == 'Crédito':
+            vencimiento = _fecha_fin(datos.get('vencimiento'))
+            if vencimiento < fecha:
+                raise ValueError("El vencimiento debe ser igual o posterior al registro.")
+        if tipo == 'Pago':
+            row = db.execute("SELECT id,concepto,fecha,saldo FROM (" + _SALDOS_FIN + ") WHERE id=?",
+                             (datos.get('deuda_id'),)).fetchone()
+            if not row or monto > row[3] or fecha < row[2]:
+                raise ValueError("Verifica el saldo y la fecha de la deuda.")
+            deuda, concepto = row[:2]
+        if not concepto or len(concepto) > 200:
+            raise ValueError("Escribe un concepto de hasta 200 caracteres.")
+        if origen == 'Caja':
+            turno = db.execute("SELECT id FROM turnos_caja WHERE estado='Abierto' ORDER BY id DESC LIMIT 1").fetchone()
+            if fecha != hoy or not turno:
+                raise ValueError("El pago en caja requiere un turno abierto y fecha de hoy.")
+            movimiento = db.execute("""
+                INSERT INTO movimientos_caja(turno_id,tipo,monto,descripcion,metodo_pago)
+                VALUES (?, 'Egreso', ?, ?, 'Efectivo')
+            """, (turno[0], monto, tipo + ' · ' + concepto)).lastrowid
+        db.execute("""
+            INSERT INTO finanzas(tipo,fecha,concepto,categoria,monto,origen,vencimiento,
+                                 deuda_id,movimiento_id,usuario_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?)
+        """, (tipo, fecha, concepto, categoria, monto, origen, vencimiento, deuda, movimiento, usuario_id))
+
+
+def resumen_financiero(desde=None, hasta=None):
+    hoy = date.today()
+    rango = (_fecha_fin(desde or hoy.replace(day=1)), _fecha_fin(hasta or hoy))
+    if rango[0] > rango[1]:
+        raise ValueError("La fecha inicial debe ser anterior o igual a la final.")
+    with closing(sqlite3.connect(DB_NAME)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        def filas(sql, argumentos=rango):
+            return [dict(r) for r in db.execute(sql, argumentos)]
+
+        ventas, costo, sin_costo = db.execute("""
+            SELECT COALESCE(SUM(CASE WHEN es_cortesia=1 THEN 0 ELSE total -
+                COALESCE(propina,0) - COALESCE(valor_domicilio,0) - COALESCE(impuestos,0) END),0),
+                COALESCE(SUM(cantidad*precio_costo_unitario),0),
+                COUNT(CASE WHEN precio_costo_unitario=0 THEN 1 END)
+            FROM ventas WHERE date(fecha) BETWEEN ? AND ?
+        """, rango).fetchone()
+        mermas, estimadas = db.execute("""
+            SELECT COALESCE(SUM(m.cantidad * COALESCE(m.costo_unitario,p.precio_costo,0)),0),
+                   COUNT(*) - COUNT(m.costo_unitario)
+            FROM mermas m LEFT JOIN productos p ON p.id=m.producto_id
+            WHERE date(m.fecha) BETWEEN ? AND ?
+        """, rango).fetchone()
+        movimientos = filas("""
+            SELECT tipo,fecha,concepto,categoria,monto,origen FROM finanzas
+            WHERE fecha BETWEEN ? AND ? ORDER BY fecha DESC,id DESC
+        """)
+        categorias = {}
+        for mov in movimientos:
+            if mov['tipo'] == 'Gasto':
+                cat = mov['categoria']
+                categorias[cat] = categorias.get(cat, 0) + mov['monto']
+        gastos = sum(categorias.values())
+        bruto = ventas - costo
+        utilidad = bruto - gastos - mermas
+        deudas = filas(_SALDOS_FIN, ())
+        cobrar = db.execute("SELECT COALESCE(SUM(saldo_pendiente),0) FROM cuentas_cobrar WHERE saldo_pendiente>0").fetchone()[0]
+        egresos = filas("""
+            SELECT id,date(fecha) AS fecha,descripcion,monto FROM movimientos_caja m
+            WHERE tipo='Egreso' AND date(fecha) BETWEEN ? AND ?
+            AND NOT EXISTS (SELECT 1 FROM finanzas WHERE movimiento_id=m.id)
+            ORDER BY id DESC
+        """)
+        return dict(desde=rango[0], hasta=rango[1], hoy=hoy.isoformat(),
+                    ventas=ventas, costo=costo, bruto=bruto, gastos=gastos, mermas=mermas,
+                    utilidad=round(utilidad, 2), margen=100*utilidad/ventas if ventas > 0 else None,
+                    sin_costo=sin_costo, estimadas=estimadas, categorias=categorias,
+                    opciones=CATEGORIAS_GASTO, movimientos=movimientos, egresos=egresos,
+                    cobrar=cobrar, pagar=sum(d['saldo'] for d in deudas), deudas=deudas)

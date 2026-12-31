@@ -100,3 +100,14 @@ Sí. En la pestaña de **Historial de Ventas** tienes un botón llamado **Vaciar
 
 ---
 *Manual actualizado para la versión 1.0.0. Desarrollado con 💙 para facilitarte el control de tu negocio.*
+
+## Finanzas · Ronda 2.5.0
+
+En la aplicación de escritorio, entra como administrador y abre **Finanzas**. Selecciona **Hoy**, **Este mes** o un intervalo de fechas. Los saldos por cobrar y por pagar siempre corresponden al día actual.
+
+- **Registrar gasto** permite indicar la categoría, el concepto y el origen del pago. Si el dinero sale del efectivo del turno, selecciona **Efectivo del turno abierto**. Si ya lo registraste en Caja, busca el egreso en **Gastos por categoría** y clasifícalo una sola vez.
+- Para un gasto pendiente, selecciona **Crédito** e indica el vencimiento. El gasto se reconoce en la fecha indicada. Los abonos posteriores reducen la deuda sin descontar el gasto de nuevo.
+- Para una compra de mercancía pendiente, registra el inventario en Proveedores y el saldo manualmente en **Nueva deuda**. El costo de la mercancía se descuenta al venderla. Las compras no crean automáticamente cuentas por pagar.
+- La utilidad operativa estimada resta a las ventas netas el costo histórico de los productos vendidos y cortesías, las mermas y los gastos clasificados. Excluye impuestos registrados, propinas y domicilios. Las mermas anteriores a la actualización se estiman al costo actual.
+- En las devoluciones parciales se prorratean los descuentos, propinas, impuestos, domicilios y pagos. Si el importe supera el saldo del fiado, revisa los abonos antes de procesar la devolución.
+- Los movimientos financieros se guardan en la base local del negocio. Inclúyela en tus copias de seguridad. No se sincronizan con Supabase.

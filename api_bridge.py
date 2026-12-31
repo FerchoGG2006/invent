@@ -2455,6 +2455,25 @@ class RondaAPI:
             })
         return {"ok": True, "es_admin": self._es_admin(), "resumen": resumen, "ventas": ventas}
 
+    def get_finanzas(self, desde=None, hasta=None):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        try:
+            return {"ok": True, **database.resumen_financiero(desde, hasta)}
+        except (ValueError, sqlite3.Error) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def registrar_finanza(self, datos):
+        ok, msg = self._require_admin()
+        if not ok or not isinstance(datos, dict):
+            return {"ok": False, "error": msg or "Datos inválidos."}
+        try:
+            database.registrar_finanza(datos, self._usuario_id())
+            return {"ok": True}
+        except (ValueError, sqlite3.Error, OverflowError) as exc:
+            return {"ok": False, "error": str(exc)}
+
     def get_analytics(self, filtro_fecha="Este mes", fecha_especifica=""):
         ok, msg = self._require_login()
         if not ok:

@@ -12,12 +12,13 @@
     { key: 'historial', label: 'Historial', icon: 'history' },
     { key: 'proveedores', label: 'Proveedores', icon: 'truck' },
     { key: 'analiticas', label: 'Analíticas', icon: 'trend' },
+    { key: 'finanzas', label: 'Finanzas', icon: 'cash', admin: true },
   ];
 
   function renderSidebar() {
     const nav = document.getElementById('sidebar-nav');
     if (nav) {
-      nav.innerHTML = NAV_ITEMS.map((it) => {
+      nav.innerHTML = NAV_ITEMS.filter(it => !it.admin || esAdmin()).map((it) => {
         const badge = it.badgeKey === 'alertasStock' && state.alertasStock > 0
           ? '<span class="nav-badge" id="badge-inventario">' + state.alertasStock + '</span>'
           : '';
@@ -76,7 +77,7 @@
   }
 
   async function switchView(key) {
-    if (key === 'ajustes' && !esAdmin()) return;
+    if ((key === 'ajustes' || key === 'finanzas') && !esAdmin()) return;
     state.activeView = key;
     document.getElementById('app-shell').classList.remove('drawer-open');
     document.querySelectorAll('.view-panel').forEach((p) => {
@@ -92,6 +93,7 @@
     else if (key === 'historial') await window.RondaModules.loadHistorial();
     else if (key === 'proveedores') await window.RondaModules.loadProveedores();
     else if (key === 'analiticas') await window.RondaModules.loadAnaliticas();
+    else if (key === 'finanzas') await window.loadFinanzas();
     else if (key === 'ajustes') await window.RondaModules.loadAjustes();
   }
 
@@ -133,6 +135,7 @@
     document.getElementById('logout-btn').onclick = async () => {
       await api('logout');
       state.user = null;
+      document.getElementById('view-finanzas').replaceChildren();
       window.RondaPOS.clearCartState();
       window.RondaPOS.renderLoginView();
       renderUpdateBanner();
@@ -308,7 +311,7 @@
     if (!card) return;
     const upd = state.updateInfo;
     const prog = state.updateProgress;
-    const curVer = state.version || (upd && upd.current_version) || '2.3.1';
+    const curVer = state.version || (upd && upd.current_version) || '2.5.0';
     if (upd && upd.update_available) {
       const info = _buildUpdateStatusText(upd, prog);
       card.innerHTML =
@@ -525,6 +528,7 @@
     logoutToLogin: async () => {
       await api('logout');
       state.user = null;
+      document.getElementById('view-finanzas').replaceChildren();
       window.RondaPOS.clearCartState();
       window.RondaPOS.renderLoginView();
     },

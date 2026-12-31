@@ -1,22 +1,26 @@
 {
-  "ui_version": "2.4.3",
-  "min_exe_version": "2.1.0",
+  "ui_version": "2.5.0",
+  "min_exe_version": "2.2.0",
   "files": {
     "ui/app.js": {
-      "sha256": "5fa8e835b32e15ea923988fbf32db892e02aba6a2c7d612954a04cc4dc0e5c20",
-      "size": 23912
+      "sha256": "d0e304e5ddf2a9289e946c8a43054f6657cfc082d4ebf65372217a5057996a24",
+      "size": 24238
     },
     "ui/core.js": {
-      "sha256": "89eef661edacf14add6d665a81afa7474113e6afb8dd3da401d54d2805b67104",
+      "sha256": "8b3691fe7cf28bc904f6c2f3998c0fc365c6bc5e10c1dfebc839e186b92918bb",
       "size": 15641
+    },
+    "ui/finanzas.js": {
+      "sha256": "8e24fb87d58c7440a922f62ddff238ad9ddad6c1d21c9032e280f6881d817a41",
+      "size": 9206
     },
     "ui/icons.js": {
       "sha256": "a1d38addb0631b77fca75f642b78851cb18ec3ad1f48d9d127a9999304dda30b",
       "size": 8232
     },
     "ui/index.html": {
-      "sha256": "8e3fa99c673b3fe5257aa73b2069ac696eddfb6063b8c938bb809d10c07c7c26",
-      "size": 5255
+      "sha256": "4a341149fb66c106dc1615e240afbdb55871c2f41e14303e7b6c2fbe96fe80ef",
+      "size": 5383
     },
     "ui/modules.js": {
       "sha256": "219e7aedf8c5193ca52466006fac4a3dffd6e3556020343c70672648eaf8b328",
@@ -27,8 +31,8 @@
       "size": 100758
     },
     "ui/ronda.css": {
-      "sha256": "6924e20e7ae0f12f92a003426d0a90b2d3e639c04da230dbffa37fea8e19bb64",
-      "size": 54680
+      "sha256": "9ed382ffe4399d846322d78c4564f2329e632dbfb06c706892a3f08c44fac132",
+      "size": 56575
     }
   }
 }
