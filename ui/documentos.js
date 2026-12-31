@@ -101,17 +101,20 @@
     });
   }
 
-  function receive(doc) {
+  async function receive(doc) {
+    const bodegas = await api('bodegas','catalogo');
+    if (!bodegas.ok) return toast(bodegas.error,'error');
     openModal({title:'Recibir ' + code(doc), bodyHtml:`<div class="fin-form">
       <strong>${esc(doc.tercero)} · ${money(doc.total)}</strong>${lines(doc.items)}
       <label>Factura o referencia<input id="dc-ref" class="r-input" maxlength="180"></label>
-      ${paymentFields()}<button class="r-btn r-primary" id="dc-receive">Confirmar recepción completa</button></div>`,
+      ${window.RondaBodegas.fields(bodegas.bodegas)}${paymentFields()}<button class="r-btn r-primary" id="dc-receive">Confirmar recepción completa</button></div>`,
       onMount() {
         bindPayment(doc.total);
+        window.RondaBodegas.lines(doc.items);
         byId('dc-receive').onclick = async e => {
           const btn = e.currentTarget;
           btn.disabled = true;
-          const r = await api('register_compra',{orden_id:doc.id,notas:byId('dc-ref').value,...payment()});
+          const r = await api('register_compra',{orden_id:doc.id,...window.RondaBodegas.receipt(doc.items),notas:byId('dc-ref').value,...payment()});
           btn.disabled = false;
           if (!r.ok) return toast(r.error,'error');
           if (btn.isConnected) closeModal();

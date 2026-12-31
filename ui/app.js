@@ -9,6 +9,7 @@
     { key: 'caja', label: 'Caja y turnos', icon: 'cash' },
     { key: 'creditos', label: 'Créditos', icon: 'credit' },
     { key: 'inventario', label: 'Inventario', icon: 'box', badgeKey: 'alertasStock' },
+    { key: 'bodegas', label: 'Bodegas', icon: 'box', admin: true },
     { key: 'historial', label: 'Historial', icon: 'history' },
     { key: 'proveedores', label: 'Proveedores', icon: 'truck' },
     { key: 'analiticas', label: 'Analíticas', icon: 'trend' },
@@ -78,7 +79,7 @@
   }
 
   async function switchView(key) {
-    if (['ajustes','finanzas','documentos'].includes(key) && !esAdmin()) return;
+    if (['ajustes','finanzas','documentos','bodegas'].includes(key) && !esAdmin()) return;
     state.activeView = key;
     document.getElementById('app-shell').classList.remove('drawer-open');
     document.querySelectorAll('.view-panel').forEach((p) => {
@@ -94,6 +95,7 @@
     else if (key === 'historial') await window.RondaModules.loadHistorial();
     else if (key === 'proveedores') await window.RondaModules.loadProveedores();
     else if (key === 'analiticas') await window.RondaModules.loadAnaliticas();
+    else if (key === 'bodegas') await window.RondaBodegas.load();
     else if (key === 'documentos') await window.RondaDocs.load();
     else if (key === 'finanzas') await window.loadFinanzas();
     else if (key === 'ajustes') await window.RondaModules.loadAjustes();
@@ -139,6 +141,7 @@
       state.user = null;
       document.getElementById('view-finanzas').replaceChildren();
       document.getElementById('view-documentos').replaceChildren();
+      document.getElementById('view-bodegas').replaceChildren();
       window.RondaPOS.clearCartState();
       window.RondaPOS.renderLoginView();
       renderUpdateBanner();
@@ -314,7 +317,7 @@
     if (!card) return;
     const upd = state.updateInfo;
     const prog = state.updateProgress;
-    const curVer = state.version || (upd && upd.current_version) || '2.6.0';
+    const curVer = state.version || (upd && upd.current_version) || '2.7.0';
     if (upd && upd.update_available) {
       const info = _buildUpdateStatusText(upd, prog);
       card.innerHTML =
@@ -533,6 +536,7 @@
       state.user = null;
       document.getElementById('view-finanzas').replaceChildren();
       document.getElementById('view-documentos').replaceChildren();
+      document.getElementById('view-bodegas').replaceChildren();
       window.RondaPOS.clearCartState();
       window.RondaPOS.renderLoginView();
     },

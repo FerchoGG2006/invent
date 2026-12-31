@@ -496,6 +496,7 @@ def init_db():
             mesas_default = [(f"Mesa {i}", "Mesa") for i in range(1, 9)] + [(f"Barra {i}", "Barra") for i in range(1, 4)]
             cursor.executemany("INSERT OR IGNORE INTO mesas (nombre, tipo) VALUES (?, ?)", mesas_default)
 
+        _init_bodegas(cursor)
         conn.commit()
 
 
@@ -503,7 +504,9 @@ def reiniciar_base_datos():
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         cursor.execute("PRAGMA foreign_keys = OFF;")
+        cursor.execute("DROP VIEW IF EXISTS stock_ubicado")
         tablas_limpiar = [
+            "salidas_lote", "trazas_stock", "ubicaciones", "bodegas",
             "documentos",
             "condiciones_compra",
             "finanzas",
@@ -647,7 +650,10 @@ def actualizar_producto_completo(p_id, codigo, nombre, categoria, costo, venta, 
 
             conn.commit()
             return True, "Producto actualizado correctamente."
-        except sqlite3.IntegrityError:
+        except sqlite3.IntegrityError as exc:
+            if "Bodegas" in str(exc):
+                conn.rollback()
+                return False, str(exc)
             return False, "La Referencia/Código ya existe en otro producto."
 
 
@@ -659,6 +665,9 @@ def modificar_stock(producto_id, cantidad, usuario_id=1, motivo="Ajuste Manual")
         if res:
             stock_anterior = res[0]
             stock_nuevo = max(0, stock_anterior + cantidad)
+            asignado = cursor.execute("SELECT COALESCE(SUM(cantidad),0) FROM ubicaciones WHERE producto_id=?", (producto_id,)).fetchone()[0]
+            if stock_anterior + cantidad < asignado:
+                return False, "Saldo insuficiente en Principal sin lote. Usa Bodegas para ajustar otro origen."
             diff = stock_nuevo - stock_anterior
 
             cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (stock_nuevo, producto_id))
@@ -740,24 +749,7 @@ def obtener_stock_disponible_producto(producto_id, cursor=None):
         own_conn = sqlite3.connect(DB_NAME)
         cursor = own_conn.cursor()
     try:
-        cursor.execute("SELECT stock, COALESCE(es_combo, 0) FROM productos WHERE id = ?", (producto_id,))
-        res = cursor.fetchone()
-        if not res:
-            return 0
-        stock, es_combo = res
-        if es_combo == 1:
-            cursor.execute("""
-                SELECT cd.cantidad, p.stock
-                FROM combos_detalle cd
-                JOIN productos p ON cd.producto_id = p.id
-                WHERE cd.combo_id = ?
-            """, (producto_id,))
-            comps = cursor.fetchall()
-            if not comps:
-                return stock
-            disponibles = min((comp_stock // req_cant) for req_cant, comp_stock in comps if req_cant > 0)
-            return max(0, int(disponibles))
-        return int(stock)
+        return stock_venta(cursor)[1].get(producto_id, 0)
     finally:
         if own_conn is not None:
             own_conn.close()
@@ -1307,6 +1299,8 @@ def procesar_venta_carrito(
     """
     if not carrito:
         return False, "El carrito está vacío.", {}
+    if any(int(i["cantidad"]) <= 0 for i in carrito):
+        return False, "Cantidad de venta no válida.", {}
 
     pagos_mixtos = pagos_mixtos or []
     ticket_grupo = uuid.uuid4().hex[:10].upper()
@@ -1328,8 +1322,8 @@ def procesar_venta_carrito(
         cursor = conn.cursor()
         try:
             # 1. Validar stock acumulado (incluyendo múltiples líneas y componentes de combos)
+            cursor.execute("BEGIN IMMEDIATE")
             if cotizacion_id is not None:
-                cursor.execute("BEGIN IMMEDIATE")
                 doc = _documento_pendiente(cursor, cotizacion_id, 'COT')
                 if doc['vencimiento'] < date.today().isoformat():
                     raise ValueError("La cotización ya venció.")
@@ -1371,12 +1365,11 @@ def procesar_venta_carrito(
                 info_items.append((item, p_costo, es_combo))
 
             # Verificar stock de todos los productos físicos requeridos
+            bodega_venta, vendibles = stock_venta(cursor)
             for fid, req_cant in requerido_fisico.items():
-                cursor.execute("SELECT stock FROM productos WHERE id = ?", (fid,))
-                r_st = cursor.fetchone()
-                disponible = r_st[0] if r_st else 0
+                disponible = vendibles.get(fid, 0)
                 if disponible < req_cant:
-                    return False, f"Stock insuficiente para '{nombres_prod.get(fid, fid)}'. Disponible: {disponible}, requerido: {req_cant}.", {}
+                    return False, f"Stock insuficiente en {bodega_venta} para '{nombres_prod.get(fid, fid)}'. Disponible: {disponible}, requerido: {req_cant}.", {}
 
             # 2. Obtener turno de caja abierto
             cursor.execute("SELECT id FROM turnos_caja WHERE estado = 'Abierto' ORDER BY id DESC LIMIT 1")
@@ -1458,6 +1451,7 @@ def procesar_venta_carrito(
                         cant_deducir = comp_cant * int(item["cantidad"])
                         cursor.execute("SELECT stock FROM productos WHERE id = ?", (comp_id,))
                         comp_stock_ant = cursor.fetchone()[0]
+                        _sacar_lotes(cursor, comp_id, cant_deducir, venta_id, usuario_id)
                         comp_stock_nuevo = comp_stock_ant - cant_deducir
                         cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (comp_stock_nuevo, comp_id))
                         registrar_movimiento_inventario(
@@ -1474,6 +1468,7 @@ def procesar_venta_carrito(
                     cursor.execute("SELECT stock FROM productos WHERE id = ?", (item["id"],))
                     stock_ant = cursor.fetchone()[0]
                     stock_nuevo = stock_ant - int(item["cantidad"])
+                    _sacar_lotes(cursor, item["id"], int(item["cantidad"]), venta_id, usuario_id)
                     cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (stock_nuevo, item["id"]))
                     registrar_movimiento_inventario(
                         cursor,
@@ -1774,14 +1769,17 @@ def anular_venta(venta_id, usuario_id=1):
                         dev = c_cant * cantidad
                         cursor.execute("SELECT stock FROM productos WHERE id = ?", (cid,))
                         cs_ant = cursor.fetchone()[0]
+                        _devolver_lotes(cursor, venta_id, cid, dev, usuario_id)
                         cs_nue = cs_ant + dev
                         cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (cs_nue, cid))
                         registrar_movimiento_inventario(cursor, cid, 'Entrada', dev, f'Anulación Combo: {p_nombre}', cs_ant, cs_nue, usuario_id)
                 else:
+                    _devolver_lotes(cursor, venta_id, producto_id, cantidad, usuario_id)
                     stock_nuevo = stock_anterior + cantidad
                     cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (stock_nuevo, producto_id))
                     registrar_movimiento_inventario(cursor, producto_id, 'Entrada', cantidad, 'Anulación Venta', stock_anterior, stock_nuevo, usuario_id)
 
+            cursor.execute("DELETE FROM salidas_lote WHERE venta_id=?", (venta_id,))
             cursor.execute("DELETE FROM ventas WHERE id = ?", (venta_id,))
             conn.commit()
             return True, "Venta anulada con éxito. Unidades devueltas al inventario."
@@ -2077,7 +2075,7 @@ def eliminar_proveedor(proveedor_id):
 
 
 def registrar_compra(proveedor_id, usuario_id, total, notas, detalle_productos,
-                     forma='Contado', anticipo=0, vencimiento=None, orden_id=None):
+                     forma='Contado', anticipo=0, vencimiento=None, orden_id=None, bodega_id=1, lotes=None):
     """detalle_productos: [{"id", "cantidad", "precio_unitario"}]"""
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
@@ -2088,7 +2086,12 @@ def registrar_compra(proveedor_id, usuario_id, total, notas, detalle_productos,
                 detalle_productos, proveedor_id = orden['items'], orden['proveedor_id']
                 notas = f"OC-{orden['id']} · {notas or orden['notas']}"
             proveedor = _nombre_proveedor(cursor, proveedor_id)
+            _validar_bodega(cursor, bodega_id)
+            if lotes is None:
+                lotes = detalle_productos
             detalle_productos, total = _lineas_documento(cursor, detalle_productos, 'OC')
+            if not isinstance(lotes,list) or len(lotes) != len(detalle_productos):
+                raise ValueError("Revisa los lotes de la compra.")
             saldo = 0
             hoy = date.today().isoformat()
             if forma == 'Crédito':
@@ -2122,7 +2125,11 @@ def registrar_compra(proveedor_id, usuario_id, total, notas, detalle_productos,
                 cursor.execute("UPDATE documentos SET estado='Recibida', compra_id=? WHERE id=?",
                                (compra_id, orden_id))
 
-            for item in detalle_productos:
+            for item, datos_lote in zip(detalle_productos, lotes):
+                lote, vence = _datos_lote(datos_lote)
+                _cambiar_ubicacion(cursor, item["id"], bodega_id, lote, vence, item["cantidad"])
+                _traza(cursor, item["id"], 'Compra', None, bodega_id, lote, vence,
+                       item["cantidad"], f"Compra #{compra_id}", usuario_id)
                 subtotal = item["subtotal"]
                 cursor.execute("""
                     INSERT INTO compras_detalle (compra_id, producto_id, cantidad, precio_unitario, total)
@@ -2162,7 +2169,10 @@ def registrar_merma(producto_id, cantidad, motivo, usuario_id=1):
                 return False, "Stock insuficiente para registrar esta merma."
 
             stock_anterior = res[0]
+            if cantidad <= 0:
+                return False, "Indica una cantidad positiva."
             stock_nuevo = stock_anterior - cantidad
+            _traza(cursor,producto_id,'Merma',1,None,'','',cantidad,motivo,usuario_id)
 
             cursor.execute(
                 """INSERT INTO mermas (producto_id, cantidad, motivo, usuario_id, costo_unitario)
@@ -2869,10 +2879,12 @@ def devolucion_parcial(venta_id, cantidad_devolver, usuario_id=1):
                     dev = c_cant * cantidad_devolver
                     cursor.execute("SELECT stock FROM productos WHERE id = ?", (cid,))
                     cs_ant = cursor.fetchone()[0]
+                    _devolver_lotes(cursor, venta_id, cid, dev, usuario_id)
                     cs_nue = cs_ant + dev
                     cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (cs_nue, cid))
                     registrar_movimiento_inventario(cursor, cid, 'Entrada', dev, f'Devolución Parcial Combo: {p_nombre}', cs_ant, cs_nue, usuario_id)
             else:
+                _devolver_lotes(cursor, venta_id, producto_id, cantidad_devolver, usuario_id)
                 stock_nuevo = stock_anterior + cantidad_devolver
                 cursor.execute("UPDATE productos SET stock = ? WHERE id = ?", (stock_nuevo, producto_id))
                 registrar_movimiento_inventario(cursor, producto_id, 'Entrada', cantidad_devolver, 'Devolución Parcial', stock_anterior, stock_nuevo, usuario_id)
@@ -3670,7 +3682,9 @@ def aplicar_pull_nube(productos_rows=None, ventas_rows=None, clientes_rows=None,
                 cursor.execute(
                     """
                     UPDATE productos
-                    SET codigo = ?, nombre = ?, categoria = ?, precio_venta = ?, stock = ?, stock_minimo = ?
+                    SET codigo = ?, nombre = ?, categoria = ?, precio_venta = ?,
+                        stock = CASE WHEN EXISTS(SELECT 1 FROM ubicaciones WHERE producto_id=productos.id)
+                                     THEN stock ELSE ? END, stock_minimo = ?
                     WHERE id = ?
                     """,
                     (cod, nom, cat, pv, st, st_min, pid),
@@ -4051,3 +4065,221 @@ def condiciones_compras():
             FROM condiciones_compra c LEFT JOIN finanzas f ON c.deuda_id=f.id
             LEFT JOIN finanzas p ON p.deuda_id=f.id GROUP BY c.compra_id
         """)}
+
+
+# El saldo sin lote de Principal es el remanente del stock físico global.
+# Así los catálogos anteriores y las importaciones no necesitan duplicar saldos.
+def _init_bodegas(cur):
+    cur.execute("""CREATE TABLE IF NOT EXISTS bodegas(
+        id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        activa INTEGER NOT NULL DEFAULT 0)""")
+    cur.execute("INSERT OR IGNORE INTO bodegas(id,nombre,activa) VALUES(1,'Principal',1)")
+    cur.execute("""CREATE TABLE IF NOT EXISTS ubicaciones(
+        id INTEGER PRIMARY KEY, producto_id INTEGER NOT NULL REFERENCES productos(id),
+        bodega_id INTEGER NOT NULL REFERENCES bodegas(id), lote TEXT NOT NULL,
+        vence TEXT NOT NULL, cantidad INTEGER NOT NULL CHECK(cantidad>=0),
+        UNIQUE(producto_id,bodega_id,lote))""")
+    cur.execute("""CREATE TABLE IF NOT EXISTS trazas_stock(
+        id INTEGER PRIMARY KEY, fecha TEXT DEFAULT(datetime('now','localtime')),
+        producto_id INTEGER NOT NULL, producto TEXT NOT NULL, tipo TEXT NOT NULL,
+        origen INTEGER, destino INTEGER, lote TEXT, vence TEXT, cantidad INTEGER NOT NULL,
+        motivo TEXT NOT NULL, usuario_id INTEGER NOT NULL)""")
+    cur.execute("""CREATE TABLE IF NOT EXISTS salidas_lote(
+        id INTEGER PRIMARY KEY, venta_id INTEGER NOT NULL, producto_id INTEGER NOT NULL,
+        bodega_id INTEGER NOT NULL, lote TEXT NOT NULL, vence TEXT NOT NULL, cantidad INTEGER NOT NULL)""")
+    cur.execute("CREATE INDEX IF NOT EXISTS salida_venta ON salidas_lote(venta_id,producto_id)")
+    cur.execute("""CREATE VIEW IF NOT EXISTS stock_ubicado AS
+        SELECT p.id producto_id,1 bodega_id,'' lote,'' vence,
+          p.stock-COALESCE((SELECT SUM(u.cantidad) FROM ubicaciones u WHERE u.producto_id=p.id),0) cantidad
+        FROM productos p WHERE COALESCE(p.es_combo,0)=0
+        UNION ALL SELECT producto_id,bodega_id,lote,vence,cantidad FROM ubicaciones WHERE cantidad>0""")
+    cur.execute("""CREATE TRIGGER IF NOT EXISTS proteger_ubicaciones BEFORE UPDATE OF stock ON productos
+        WHEN NEW.stock < (SELECT SUM(cantidad) FROM ubicaciones WHERE producto_id=NEW.id)
+        BEGIN SELECT RAISE(ABORT,'El stock asignado se ajusta desde Bodegas.'); END""")
+    cur.execute("""CREATE TRIGGER IF NOT EXISTS proteger_borrado BEFORE DELETE ON productos
+        BEGIN
+          SELECT RAISE(ABORT,'El producto aún tiene existencias asignadas.')
+            WHERE EXISTS(SELECT 1 FROM ubicaciones WHERE producto_id=OLD.id AND cantidad>0);
+          DELETE FROM ubicaciones WHERE producto_id=OLD.id;
+        END""")
+
+
+def _bodega_venta(cur):
+    return cur.execute("SELECT id,nombre FROM bodegas WHERE activa=1").fetchone()
+
+
+def _validar_bodega(cur, bid):
+    if type(bid) is not int or not cur.execute("SELECT 1 FROM bodegas WHERE id=?", (bid,)).fetchone():
+        raise ValueError("Selecciona una bodega válida.")
+
+
+def _cambiar_ubicacion(cur, pid, bid, lote, vence, delta):
+    _validar_bodega(cur, bid)
+    if bid == 1 and not lote:
+        return
+    if lote and cur.execute("SELECT 1 FROM ubicaciones WHERE producto_id=? AND lote=? AND vence<>?",
+                            (pid, lote, vence)).fetchone():
+        raise ValueError("Ese lote ya tiene otra fecha de vencimiento.")
+    cur.execute("""INSERT OR IGNORE INTO ubicaciones(producto_id,bodega_id,lote,vence,cantidad)
+                   VALUES (?,?,?,?,0)""", (pid, bid, lote, vence))
+    if not cur.execute("""UPDATE ubicaciones SET cantidad=cantidad+?
+                          WHERE producto_id=? AND bodega_id=? AND lote=? AND cantidad+?>=0""",
+                       (delta, pid, bid, lote, delta)).rowcount:
+        raise ValueError("Saldo insuficiente en el lote.")
+
+
+def _datos_lote(datos):
+    lote = str(datos.get('lote') or '').strip().upper()
+    vence = _fecha_fin(datos['vence']) if datos.get('vence') else ''
+    if len(lote)>60 or (vence and not lote):
+        raise ValueError("Indica un código de lote de hasta 60 caracteres para la fecha.")
+    return lote, vence
+
+
+def _traza(cur, pid, tipo, origen, destino, lote, vence, cantidad, motivo, usuario):
+    cur.execute("""INSERT INTO trazas_stock(producto_id,producto,tipo,origen,destino,lote,vence,cantidad,motivo,usuario_id)
+                   SELECT id,nombre,?,?,?,?,?,?,?,? FROM productos WHERE id=?""",
+                (tipo, origen, destino, lote, vence, cantidad, motivo, usuario, pid))
+
+
+def _sacar_lotes(cur, pid, cantidad, venta_id, usuario):
+    bid = _bodega_venta(cur)[0]
+    lotes = cur.execute("""SELECT lote,vence,cantidad FROM stock_ubicado
+        WHERE producto_id=? AND bodega_id=? AND cantidad>0 AND (vence='' OR vence>=?)
+        ORDER BY vence='', vence, lote='', lote""", (pid, bid, date.today().isoformat())).fetchall()
+    for lote, vence, saldo in lotes:
+        n = min(cantidad, saldo)
+        _cambiar_ubicacion(cur, pid, bid, lote, vence, -n)
+        cur.execute("""INSERT INTO salidas_lote(venta_id,producto_id,bodega_id,lote,vence,cantidad)
+                       VALUES(?,?,?,?,?,?)""", (venta_id, pid, bid, lote, vence, n))
+        _traza(cur,pid,'Venta',bid,None,lote,vence,n,f'Venta #{venta_id}',usuario)
+        cantidad -= n
+        if cantidad == 0:
+            return
+    raise ValueError("Stock vendible insuficiente en la bodega activa.")
+
+
+def _devolver_lotes(cur, venta_id, pid, cantidad, usuario):
+    filas = cur.execute("""SELECT id,bodega_id,lote,vence,cantidad FROM salidas_lote
+        WHERE venta_id=? AND producto_id=? AND cantidad>0 ORDER BY id DESC""",(venta_id,pid)).fetchall()
+    for sid, bid, lote, vence, saldo in filas:
+        n = min(cantidad, saldo)
+        _cambiar_ubicacion(cur,pid,bid,lote,vence,n)
+        cur.execute("UPDATE salidas_lote SET cantidad=cantidad-? WHERE id=?", (n,sid))
+        _traza(cur,pid,'Devolución',None,bid,lote,vence,n,f'Venta #{venta_id}',usuario)
+        cantidad -= n
+        if not cantidad:
+            return
+    # Las ventas anteriores a 2.7 no tienen asignación histórica.
+    _traza(cur,pid,'Devolución',None,1,'','',cantidad,f'Venta anterior #{venta_id}',usuario)
+
+
+def stock_venta(cur):
+    bid, nombre = _bodega_venta(cur)
+    cantidades = dict(cur.execute("""SELECT producto_id,SUM(cantidad) FROM stock_ubicado
+        WHERE bodega_id=? AND (vence='' OR vence>=?) GROUP BY producto_id""",
+        (bid,date.today().isoformat())).fetchall())
+    combos = {}
+    for combo,pid,n in cur.execute("SELECT combo_id,producto_id,cantidad FROM combos_detalle WHERE cantidad>0"):
+        disponibles = cantidades.get(pid,0)//n
+        combos[combo] = min(combos.get(combo,disponibles),disponibles)
+    cantidades.update(combos)
+    return nombre,cantidades
+
+
+def catalogo_bodegas():
+    with closing(sqlite3.connect(DB_NAME)) as db:
+        return [dict(id=r[0], nombre=r[1], activa=r[2]) for r in
+                db.execute("SELECT id,nombre,activa FROM bodegas ORDER BY id")]
+
+
+def stock_pos():
+    with closing(sqlite3.connect(DB_NAME)) as db:
+        db.execute("BEGIN")
+        return stock_venta(db)
+
+
+def resumen_bodegas():
+    with closing(sqlite3.connect(DB_NAME)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        def filas(sql):
+            return [dict(r) for r in db.execute(sql)]
+        return dict(hoy=date.today().isoformat(),
+            bodegas=filas("SELECT * FROM bodegas ORDER BY id"),
+            stock=filas("""SELECT s.*,p.nombre,p.codigo,p.precio_costo,p.stock_minimo
+                FROM stock_ubicado s JOIN productos p ON p.id=s.producto_id
+                ORDER BY s.vence='',s.vence,p.nombre"""),
+            historial=filas("""SELECT t.*,COALESCE(u.nombre,u.usuario) responsable
+                FROM trazas_stock t LEFT JOIN usuarios u ON u.id=t.usuario_id ORDER BY t.id DESC LIMIT 300"""))
+
+
+def operar_bodega(accion, datos, usuario):
+    with closing(sqlite3.connect(DB_NAME)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if accion == 'crear':
+            nombre = str(datos.get('nombre') or '').strip()
+            if not 1 <= len(nombre) <= 60:
+                raise ValueError("Escribe un nombre de hasta 60 caracteres.")
+            if not db.execute("INSERT OR IGNORE INTO bodegas(nombre) VALUES(?)",(nombre,)).rowcount:
+                raise ValueError("Ya existe una bodega con ese nombre.")
+            return
+        bid = datos.get('bodega_id')
+        _validar_bodega(db,bid)
+        if accion == 'activar':
+            db.execute("UPDATE bodegas SET activa=(id=?)",(bid,))
+            return
+        pid = datos.get('producto_id')
+        n = datos.get('cantidad')
+        motivo = str(datos.get('motivo') or '').strip()[:200]
+        if type(n) is not int or not 0 <= n <= 100000000 or (not n and accion != 'conteo'):
+            raise ValueError("Revisa la cantidad indicada.")
+        lote, vence = _datos_lote(datos)
+        disponible = db.execute("""SELECT cantidad FROM stock_ubicado WHERE producto_id=? AND bodega_id=?
+                                    AND lote=? AND vence=?""",(pid,bid,lote,vence)).fetchone()
+        if accion == 'conteo':
+            if not disponible or disponible[0] != datos.get('esperado'):
+                raise ValueError("El saldo cambió. Actualiza la vista antes de ajustar.")
+            delta = n - disponible[0]
+            if not motivo or not delta:
+                raise ValueError("Indica el motivo y una cantidad diferente.")
+            anterior = db.execute("SELECT stock FROM productos WHERE id=?", (pid,)).fetchone()[0]
+            _cambiar_ubicacion(db,pid,bid,lote,vence,delta)
+            db.execute("UPDATE productos SET stock=stock+? WHERE id=?", (delta,pid))
+            registrar_movimiento_inventario(db,pid,'Entrada' if delta>0 else 'Salida',delta,
+                                            'Conteo: '+motivo,anterior,anterior+delta,usuario)
+            _traza(db,pid,'Conteo',bid if delta<0 else None,bid if delta>0 else None,
+                   lote,vence,abs(delta),motivo,usuario)
+            return
+        if not disponible or disponible[0] < n:
+            raise ValueError("No hay suficientes unidades en ese origen.")
+        destino = datos.get('destino')
+        if accion == 'trasladar':
+            _validar_bodega(db,destino)
+            if bid == destino:
+                raise ValueError("Selecciona otra bodega.")
+            tipo = 'Traslado'
+        elif accion == 'asignar':
+            if lote:
+                raise ValueError("El stock ya tiene un lote asignado.")
+            destino = bid
+            tipo = 'Asignación'
+        elif accion == 'merma' and motivo:
+            destino = None
+            tipo = 'Merma'
+        else:
+            raise ValueError("Indica el motivo de la merma o revisa la operación.")
+        _cambiar_ubicacion(db,pid,bid,lote,vence,-n)
+        if accion == 'asignar':
+            lote, vence = _datos_lote(dict(lote=datos.get('nuevo_lote'),vence=datos.get('nueva_fecha')))
+            if not lote:
+                raise ValueError("Escribe el lote.")
+        if destino:
+            _cambiar_ubicacion(db,pid,destino,lote,vence,n)
+        else:
+            anterior = db.execute("SELECT stock FROM productos WHERE id=?",(pid,)).fetchone()[0]
+            db.execute("""INSERT INTO mermas(producto_id,cantidad,motivo,usuario_id,costo_unitario)
+                          SELECT id,?,?,?,precio_costo FROM productos WHERE id=?""",(n,motivo,usuario,pid))
+            db.execute("UPDATE productos SET stock=stock-? WHERE id=?",(n,pid))
+            registrar_movimiento_inventario(db,pid,'Salida',-n,'Merma: '+motivo,anterior,anterior-n,usuario)
+        _traza(db,pid,tipo,bid,destino,lote,vence,n,motivo,usuario)

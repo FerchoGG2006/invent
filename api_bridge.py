@@ -1378,13 +1378,16 @@ class RondaAPI:
         fast_rows = database.obtener_productos_rapidos(None, 200)
         populares_ids = [r[0] for r in fast_rows if r[0] in vendibles_ids]
         vendidos_map = {r[0]: int(r[7] or 0) for r in fast_rows}
+        bodega, disponibilidad = database.stock_pos()
         for item in all_prods:
+            item["stock"] = disponibilidad.get(item["id"], 0)
             item["vendidos"] = vendidos_map.get(item["id"], 0)
         mesas = database.obtener_mesas("Todas")
         return {
             "ok": True,
             "categorias": cats,
             "productos": all_prods,
+            "bodega": bodega,
             "populares_ids": populares_ids,
             "ocultos_sin_precio": ocultos_sin_precio,
             "mesas": mesas,
@@ -2070,6 +2073,20 @@ class RondaAPI:
         }
 
     # ---- Inventario ----
+    def bodegas(self, accion="listar", datos=None):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        try:
+            if accion == "listar":
+                return {"ok": True, **database.resumen_bodegas()}
+            if accion == "catalogo":
+                return {"ok": True, "bodegas": database.catalogo_bodegas()}
+            database.operar_bodega(accion, datos or {}, self._usuario_id())
+            return {"ok": True}
+        except (ValueError, TypeError, OverflowError, sqlite3.Error) as exc:
+            return {"ok": False, "error": str(exc)}
+
     def get_inventario(self, filtro=""):
         ok, msg = self._require_login()
         if not ok:
@@ -2740,7 +2757,8 @@ class RondaAPI:
         ok, mensaje = database.registrar_compra(
             p.get("proveedor_id"), self._usuario_id(), None, str(p.get("notas") or "").strip(),
             p.get("items"), forma=p.get("forma", "Contado"), anticipo=p.get("anticipo", 0),
-            vencimiento=p.get("vencimiento"), orden_id=p.get("orden_id"))
+            vencimiento=p.get("vencimiento"), orden_id=p.get("orden_id"),
+            bodega_id=p.get("bodega_id", 1), lotes=p.get("lotes"))
         return {"ok": ok, "mensaje": mensaje, "error": "" if ok else mensaje}
 
     def documentos(self, accion, datos=None):

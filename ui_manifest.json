@@ -1,18 +1,22 @@
 {
-  "ui_version": "2.6.0",
+  "ui_version": "2.7.0",
   "min_exe_version": "2.2.0",
   "files": {
     "ui/app.js": {
-      "sha256": "4da49cca8807a6eceba502274045a05a9243701c1f0d57dfdebfd4e50fea483e",
-      "size": 24526
+      "sha256": "2be4d18966f4524b33594544887ec4851a3effcda1ba4fa435420c1637885d07",
+      "size": 24800
+    },
+    "ui/bodegas.js": {
+      "sha256": "6b10ef274d246c687c53fa7746557092fb6ffbe4e829324b7d4d4c74ccdd5637",
+      "size": 10648
     },
     "ui/core.js": {
-      "sha256": "be48fcb5ed5f888685b3f22702a97591daf1dd840776a2da8917bdf9b40e107c",
+      "sha256": "0c745773ee76ac94404bd905d84673ba32ca5dbc5fdc0e0b7dc59f697d7bd6ea",
       "size": 15641
     },
     "ui/documentos.js": {
-      "sha256": "83196ad2d65f859085c7f36d2472db622724eb3a711d1448d5553e2373ace86c",
-      "size": 10417
+      "sha256": "017e22123869cb7936e0fd75b1e5900e7030e12f2dc18d5ac10b6b26af724f1d",
+      "size": 10668
     },
     "ui/finanzas.js": {
       "sha256": "e3c72ae7f66a6706063d9820b10a3c86b7ded5591199b7c9d5f5d9a0b2529673",
@@ -23,20 +27,20 @@
       "size": 8232
     },
     "ui/index.html": {
-      "sha256": "df1e8913bf53cb41ed408eebceb4bbdb6b2d038199544d630aa62baed742264d",
-      "size": 5517
+      "sha256": "2dbc385ae025b3fe7a2044195a070065e998e23c1f7416e9796264a676237335",
+      "size": 5650
     },
     "ui/modules.js": {
-      "sha256": "cd1234411b476fe014dfbbf9e310536eb923f74b9828b3ee75f4d5b22e48874c",
-      "size": 103462
+      "sha256": "e553a529e1e7a9fcb99c9e143c4d4025bd1734fd0bdbaa34152f213f3b0dc90a",
+      "size": 103765
     },
     "ui/pos_and_login.js": {
-      "sha256": "d4408c7edc51a5167882d36134ec3bf505f993bdb2d9039d864939654274e3de",
-      "size": 101150
+      "sha256": "10bc76397fc847ae4c0a831b3697a11186db4326a3388396f70d113bb382bb78",
+      "size": 101267
     },
     "ui/ronda.css": {
-      "sha256": "4493fe1d0c2d82627b89516a5c857bea8aedb9db47d80ea80a9d43423ce3e904",
-      "size": 57230
+      "sha256": "5624684774b28305a83d9eaebf109b8271c64fe4debc232592ef6b5222ee842d",
+      "size": 58075
     }
   }
 }

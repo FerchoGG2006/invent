@@ -3010,3 +3010,17 @@ html, body {
 .doc-builder { display:grid; grid-template-columns:minmax(130px,2fr) 100px minmax(120px,1fr) auto; gap:10px; align-items:end; }
 #dc-lines { display:grid; gap:8px; }
 @media(max-width:720px) { .doc-builder { grid-template-columns:1fr 1fr; } }
+
+/* Bodegas */
+.bg-filter,.bg-entry { display:grid; gap:12px; grid-template-columns:1fr 1.4fr 1fr; align-items:end; }
+.bg-filter label,.bg-entry label { display:grid; min-width:0; gap:6px; font-weight:650; font-size:13px; }
+.bg-entry { margin-top:12px; grid-template-columns:1fr 1fr 1fr; }
+.bg-entry span { overflow-wrap:anywhere; }
+.bg-scroll { overflow:auto; margin-top:14px; max-height:60vh; }
+#bg-body .r-table td { white-space:normal; overflow-wrap:anywhere; min-width:100px; }
+#bg-body .r-table td:first-child { min-width:165px; }
+#bg-body .r-table small { margin-top:4px; }
+#bg-body .r-table th { white-space:nowrap; }
+#bg-body .r-table { width:100%; }
+#pos-layout .pos-header h1 { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; min-width:0; }
+@media(max-width:760px) { .bg-filter,.bg-entry { grid-template-columns:1fr; } }

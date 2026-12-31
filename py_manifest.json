@@ -1,14 +1,14 @@
 {
-  "py_version": "2.6.0",
+  "py_version": "2.7.0",
   "min_exe_version": "2.2.0",
   "files": {
     "api_bridge.py": {
-      "sha256": "7315418e1894e3072542392d43ccf7701ce0160ccf16a2db66e30ed972acbaa3",
-      "size": 133041
+      "sha256": "42662b5cef88a2c56f5e5277aa1c1623de17bd310fca6380ecb094d4fd44b360",
+      "size": 133877
     },
     "database.py": {
-      "sha256": "fc2c24080a2f4173d734262467571933efca084196372befc3974b855beb2b8a",
-      "size": 175475
+      "sha256": "75894d57f83fa2661668b60b7d72c45bba466a6e76d09458d70bca51129785bc",
+      "size": 188602
     },
     "utils/branding.py": {
       "sha256": "31b7ab9c873c07561f6d99857417802156cae8d2e19e1421c6e2305c87bf49f0",

@@ -836,12 +836,15 @@
     const res = await api('get_pos_catalog');
     if (!res.ok) return;
     state.catalog = res.productos || [];
+    state.bodega = res.bodega;
     state.popularesIds = res.populares_ids || [];
     state.categories = res.categorias || [];
     state.mesas = res.mesas || [];
     state.alertasStock = res.alertas_stock || 0;
     window.RondaApp.updateBadges();
     renderPosView();
+    const title = document.querySelector('#pos-layout .pos-header h1');
+    if (title) title.textContent = 'Venta rápida' + (state.bodega ? ' · ' + state.bodega : '');
   }
 
   function filteredCatalog() {
@@ -1061,9 +1064,9 @@
               '<td><code>' + esc(p.codigo || '—') + '</code></td>' +
               '<td><strong>' + esc(p.nombre) + '</strong></td>' +
               '<td>' + esc(p.categoria) + '</td>' +
-              '<td class="num"><span class="dot ' + st.cls + '"></span> ' + esc(p.es_combo ? 'Combo' : p.stock) + '</td>' +
+              '<td class="num"><span class="dot ' + st.cls + '"></span> ' + esc(p.es_combo ? 'Combo · ' + p.stock : p.stock) + '</td>' +
               '<td class="num"><strong>' + cop(p.precio_venta) + '</strong></td>' +
-              '<td class="num"><button type="button" class="r-btn r-btn-sm r-primary tbl-add-btn" data-pid="' + p.id + '" ' + (!p.es_combo && p.stock <= 0 ? 'disabled' : '') + '>' + window.rIcon('plus', 'icon-sm') + ' Agregar</button></td>' +
+              '<td class="num"><button type="button" class="r-btn r-btn-sm r-primary tbl-add-btn" data-pid="' + p.id + '" ' + (p.stock <= 0 ? 'disabled' : '') + '>' + window.rIcon('plus', 'icon-sm') + ' Agregar</button></td>' +
             '</tr>';
           }).join('') +
           '</tbody></table></div></div>';
@@ -1080,7 +1083,7 @@
       '<div class="product-grid">' +
       list.map((p) => {
         const st = stockBadgeInfo(p);
-        const out = !p.es_combo && p.stock <= 0;
+        const out = p.stock <= 0;
         const pulse = state.posAddedPulseId === p.id;
         return '<div class="r-product product-card' + (out ? ' out-of-stock' : '') + (pulse ? ' recently-added' : '') + '" role="button" tabindex="0" data-pid="' + p.id + '" title="' + esc(p.nombre + ' · ' + (p.codigo || 'sin código')) + '" aria-label="Agregar ' + esc(p.nombre) + ' por ' + cop(p.precio_venta) + '">' +
           (p.es_combo ? '<span class="combo-tag">Combo</span>' : '') +
@@ -1139,13 +1142,13 @@
   }
 
   function addToCart(prod, sourceEl = null, fromScan = false) {
-    if (!prod.es_combo && Number(prod.stock || 0) <= 0) {
+    if (Number(prod.stock || 0) <= 0) {
       toast(prod.nombre + ' está agotado.', 'warning');
       return;
     }
     const existing = state.cart.find((it) => it.id === prod.id);
     if (existing) {
-      if (!prod.es_combo && existing.cantidad + 1 > Number(prod.stock || 0)) {
+      if (existing.cantidad + 1 > Number(prod.stock || 0)) {
         toast('Stock máximo disponible: ' + prod.stock, 'warning');
         return;
       }
@@ -1255,7 +1258,7 @@
           const i = Number(b.dataset.inc);
           const it = state.cart[i];
           if (!it) return;
-          if (!it.es_combo && it.stock > 0 && it.cantidad + 1 > it.stock) {
+          if (it.stock > 0 && it.cantidad + 1 > it.stock) {
             toast('Stock máximo disponible: ' + it.stock, 'warning');
             return;
           }
@@ -1482,7 +1485,7 @@
         document.getElementById('ld-del').onclick = () => { state.cart.splice(idx, 1); closeModal(); renderCart(); };
         document.getElementById('ld-save').onclick = () => {
           const q = Math.max(1, parseInt(qtyInp.value, 10) || 1);
-          if (!it.es_combo && it.stock > 0 && q > it.stock) {
+          if (it.stock > 0 && q > it.stock) {
             toast('Stock máximo: ' + it.stock, 'warning');
             return;
           }

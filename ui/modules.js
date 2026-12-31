@@ -778,7 +778,7 @@
           title: 'Registrar merma — ' + p.nombre,
           size: 'narrow',
           bodyHtml:
-            '<div class="field-group"><label class="field-label" for="mr-c">Cantidad perdida</label><input id="mr-c" class="r-input" type="number" min="1" value="1"></div>' +
+            '<div class="field-group"><label class="field-label" for="mr-c">Cantidad perdida en Principal sin lote</label><input id="mr-c" class="r-input" type="number" min="1" value="1"></div>' +
             '<div class="field-group"><label class="field-label" for="mr-m">Motivo</label><input id="mr-m" class="r-input" placeholder="Ej. Botella rota, vencido"></div>',
           footHtml: '<button type="button" class="r-btn" id="mr-x">Cancelar</button><button type="button" class="r-btn r-btn-danger" id="mr-ok">Descontar merma</button>',
           onMount: () => {
@@ -835,7 +835,7 @@
           '<div class="field-group"><label class="field-label" for="pr-sell">Precio venta ($)</label><input id="pr-sell" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" value="' + formatCopDigits(prod ? Math.round(prod.precio_venta) : '') + '"></div>' +
         '</div>' +
         '<div class="form-grid-2">' +
-          '<div class="field-group"><label class="field-label" for="pr-st">Stock actual</label><input id="pr-st" class="r-input" type="number" value="' + (prod ? prod.stock : 0) + '"></div>' +
+          '<div class="field-group"><label class="field-label" for="pr-st">Stock total (ajusta Principal sin lote)</label><input id="pr-st" class="r-input" type="number" value="' + (prod ? prod.stock : 0) + '"></div>' +
           '<div class="field-group"><label class="field-label" for="pr-min">Stock mínimo (alerta)</label><input id="pr-min" class="r-input" type="number" value="' + (prod ? prod.stock_minimo : 5) + '"></div>' +
         '</div>' +
         '<div style="display:flex;align-items:center;gap:10px;">' +
@@ -1146,7 +1146,9 @@
     });
   }
 
-  function openCompraModal(data) {
+  async function openCompraModal(data) {
+    const bodegas = await api('bodegas','catalogo');
+    if (!bodegas.ok) return toast(bodegas.error,'error');
     if (!data.proveedores.length) return toast('Crea primero un proveedor', 'warning');
     const items = [];
     openModal({
@@ -1162,6 +1164,7 @@
           '<div class="form-grid-2"><div class="field-group"><label class="field-label" for="cp-cnt">Cant. cajas/und</label><input id="cp-cnt" type="number" min="1" value="1" class="r-input"></div><div class="field-group"><label class="field-label" for="cp-mul">Und × caja</label><input id="cp-mul" type="number" min="1" value="1" class="r-input"></div></div>' +
           '<div style="display:flex;gap:6px;"><input id="cp-cos" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" placeholder="Costo total línea"><button type="button" class="r-btn" id="cp-add">Añadir</button></div>' +
         '</div>' +
+        window.RondaBodegas.fields(bodegas.bodegas) +
         window.RondaDocs.paymentFields() +
         '<div id="cp-items" style="display:grid;gap:6px;"></div>' +
         '<div class="diff-box ok"><span>Total compra</span><strong id="cp-total">$0</strong></div>',
@@ -1171,6 +1174,7 @@
           const sum = items.reduce((a, x) => a + x.cantidad * x.precio_unitario, 0);
           document.getElementById('cp-total').textContent = cop(sum);
           window.RondaDocs.bindPayment(sum);
+          window.RondaBodegas.lines(items);
           document.getElementById('cp-items').innerHTML = items.map((x, i) => '<div class="diff-box"><span>' + x.cantidad + ' und × ' + esc(x.nombre) + ' (' + cop(x.precio_unitario) + ' c/u)</span><button type="button" class="icon-btn danger cp-rm" data-i="' + i + '">' + window.rIcon('x', 'icon-sm') + '</button></div>').join('');
           document.querySelectorAll('.cp-rm').forEach((b) => { b.onclick = () => { items.splice(Number(b.dataset.i), 1); render(); }; });
         };
@@ -1191,7 +1195,7 @@
           const guardar = document.getElementById('cp-ok');
           if (guardar.disabled) return;
           guardar.disabled = true;
-          const r = await api('register_compra', { ...window.RondaDocs.payment(), proveedor_id: Number(document.getElementById('cp-prov').value), notas: document.getElementById('cp-not').value.trim(), items });
+          const r = await api('register_compra', { ...window.RondaDocs.payment(), ...window.RondaBodegas.receipt(items), proveedor_id: Number(document.getElementById('cp-prov').value), notas: document.getElementById('cp-not').value.trim(), items });
           guardar.disabled = false;
           toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
           if (r.ok) { closeModal(); loadProveedores(); }

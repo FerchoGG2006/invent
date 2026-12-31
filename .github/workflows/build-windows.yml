@@ -129,7 +129,7 @@ jobs:
           if ($setupFile) { $files += $setupFile.FullName }
           $zipFile = Get-ChildItem -Path "dist" -Filter "Ronda_Portable_*.zip" | Select-Object -First 1
           if ($zipFile) { $files += $zipFile.FullName }
-          $notes = "Ronda $tag incorpora cuentas por pagar automáticas para compras a crédito, anticipos, cotizaciones convertibles en ventas, órdenes de compra con recepción completa y documentos PDF. Los registros comerciales se guardan localmente."
+          $notes = "Ronda $tag incorpora múltiples bodegas, traslados, lotes, alertas de vencimiento, conteos y mermas. El POS descuenta primero los lotes próximos a vencer y bloquea los vencidos. Las ubicaciones y lotes se conservan en la base local."
           $exists = $true
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) { $exists = $false }

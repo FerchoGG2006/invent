@@ -120,3 +120,13 @@ Entra como administrador en la aplicación de escritorio.
 - **Documentos → Cotizaciones**. Elige cliente, fecha de vigencia, artículos y precios. Descarga el PDF o pulsa Cobrar para registrar la venta. Solo se descuenta inventario al confirmar el cobro. Si vence, crea una nueva cotización.
 - **Documentos → Órdenes de compra**. Selecciona proveedor, fecha de entrega y artículos. Al recibir la orden completa, indica la referencia y el pago. Para una entrega distinta, cancela la orden pendiente y registra lo recibido como compra directa.
 - Puedes cancelar documentos pendientes sin afectar inventario ni saldos. Las cotizaciones y órdenes se guardan localmente. Las compras anteriores no generan deudas retroactivas. No dupliques las deudas automáticas con Nueva deuda.
+
+## Inventario avanzado · Ronda 2.7.0
+
+Entra como administrador y abre **Bodegas**. Las existencias anteriores quedan en Principal sin lote. El inventario general sigue mostrando el total físico, incluidos los vencidos. El valor a costo usa el costo actual del producto.
+
+1. Crea una bodega. En la fila del producto, pulsa **Gestionar** para asignar lote y vencimiento a unidades existentes o trasladarlas a otra bodega. El traslado conserva el lote y no cambia el total.
+2. Al registrar una compra o recibir una orden, elige la bodega y despliega **Lotes y vencimientos por producto**. Si la compra directa incluye varios lotes de un mismo producto, añade una línea por lote.
+3. Selecciona **Cambiar bodega de venta** para elegir el origen de todos los cobros locales, incluidas mesas y cotizaciones. Se despachan primero las unidades con vencimiento más cercano. Se permite vender hasta el día de vencimiento inclusive. Las devoluciones de ventas nuevas regresan al origen. Las anteriores regresan a Principal sin lote.
+4. Filtra por producto, código, lote, stock bajo, vencidos o próximos 30 días. En **Gestionar**, el conteo reemplaza el saldo físico del origen seleccionado. La merma descuenta unidades y registra su costo en Finanzas. Los ajustes del inventario general afectan Principal sin lote.
+5. El historial de Bodegas muestra los últimos 300 movimientos. La distribución, lotes e historial son locales. Supabase no replica ese detalle. Usa copias completas de la base local para conservarlo y evita vender desde varios equipos sobre el mismo inventario.
