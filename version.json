@@ -1,8 +1,8 @@
 {
-    "version": "2.3.1",
+    "version": "2.4.0",
     "min_exe_version": "2.3.0",
     "release_url": "https://github.com/FerchoGG2006/invent/releases/latest",
-    "download_url": "https://github.com/FerchoGG2006/invent/releases/download/v2.3.1/Ronda_Setup_2.3.1.exe",
+    "download_url": "https://github.com/FerchoGG2006/invent/releases/download/v2.4.0/Ronda_Setup_2.4.0.exe",
     "mensaje_global": "",
     "forzar_actualizacion": false
 }
