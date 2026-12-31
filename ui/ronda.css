@@ -2999,3 +2999,14 @@ html, body {
   .fin-filter label { flex:1 1 145px; }
   .fin-wrap .view-title { width:100%; }
 }
+
+/* Documentos y compras */
+#dc-list, .doc-payment, .doc-payment label { display:grid; gap:10px; min-width:0; }
+#dc-list { grid-template-columns:minmax(0,1fr); }
+#dc-list details { margin:0 0 8px; }
+#dc-search { max-width:330px; }
+.doc-payment { background:var(--r-canvas); padding:14px; border-radius:12px; }
+.doc-payment small, #dc-lines small, .fin-form .fin-line small { display:block; color:var(--r-muted); }
+.doc-builder { display:grid; grid-template-columns:minmax(130px,2fr) 100px minmax(120px,1fr) auto; gap:10px; align-items:end; }
+#dc-lines { display:grid; gap:8px; }
+@media(max-width:720px) { .doc-builder { grid-template-columns:1fr 1fr; } }

@@ -1447,6 +1447,8 @@ class RondaAPI:
             return {"ok": False, "error": "Ya hay un cobro en proceso. Espera un momento."}
         try:
             p = payload or {}
+            if p.get("cotizacion_id") is not None and not self._es_admin():
+                return {"ok": False, "error": "Se requiere administrador."}
             items_in = p.get("items") or []
             if not items_in:
                 return {"ok": False, "error": "El pedido está vacío."}
@@ -1531,6 +1533,7 @@ class RondaAPI:
                 valor_domicilio=valor_domicilio,
                 monto_recibido=monto_recibido,
                 cambio=cambio,
+                cotizacion_id=p.get("cotizacion_id"),
                 usuario_id=self._usuario_id(),
             )
             if not exito:
@@ -2696,6 +2699,10 @@ class RondaAPI:
             {"id": c[0], "proveedor": c[1], "fecha": c[2], "total": float(c[3] or 0), "notas": c[4] or "", "usuario": c[5] or "Admin"}
             for c in database.obtener_historial_compras()
         ]
+        if self._es_admin():
+            condiciones = database.condiciones_compras()
+            for compra in compras:
+                compra.update(condiciones.get(compra["id"], {}))
         return {"ok": True, "es_admin": self._es_admin(), "proveedores": provs, "productos": prods, "compras": compras}
 
     def save_proveedor(self, payload):
@@ -2730,22 +2737,41 @@ class RondaAPI:
         if not ok:
             return {"ok": False, "error": msg}
         p = payload or {}
-        prov_id = _safe_int(p.get("proveedor_id"))
-        if prov_id <= 0:
-            return {"ok": False, "error": "Selecciona un proveedor."}
-        detalles = []
-        total = 0.0
-        for it in (p.get("items") or []):
-            qty_und = max(1, _safe_int(it.get("cantidad"), 0))
-            costo_und = max(0.0, _safe_float(it.get("precio_unitario"), 0.0))
-            detalles.append({"id": _safe_int(it.get("id")), "cantidad": qty_und, "precio_unitario": costo_und})
-            total += qty_und * costo_und
-        if not detalles:
-            return {"ok": False, "error": "Agrega al menos un producto a la compra."}
-        res = database.registrar_compra(prov_id, self._usuario_id(), total, str(p.get("notas") or "").strip(), detalles)
-        ok_c = res[0] if isinstance(res, tuple) else bool(res)
-        msg_c = res[1] if isinstance(res, tuple) and len(res) > 1 else "Compra registrada y stock actualizado."
-        return {"ok": bool(ok_c), "mensaje": msg_c}
+        ok, mensaje = database.registrar_compra(
+            p.get("proveedor_id"), self._usuario_id(), None, str(p.get("notas") or "").strip(),
+            p.get("items"), forma=p.get("forma", "Contado"), anticipo=p.get("anticipo", 0),
+            vencimiento=p.get("vencimiento"), orden_id=p.get("orden_id"))
+        return {"ok": ok, "mensaje": mensaje, "error": "" if ok else mensaje}
+
+    def documentos(self, accion, datos=None):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        p = datos or {}
+        try:
+            if accion == "listar":
+                return {"ok": True, "docs": database.documentos_comerciales(),
+                        "hoy": datetime.date.today().isoformat()}
+            if accion == "crear":
+                return {"ok": True, "id": database.crear_documento(p, self._usuario_id())}
+            if accion == "cancelar":
+                database.cancelar_documento(p.get("id"))
+                return {"ok": True}
+            if accion == "pdf":
+                from utils.pdf_export import documento_comercial_pdf
+                docs = database.documentos_comerciales(_safe_int(p.get("id")))
+                if not docs:
+                    raise ValueError("Documento inexistente.")
+                doc = docs[0]
+                ruta = self._save_dialog("Guardar documento", f"{doc['tipo']}-{doc['id']}.pdf", ["PDF (*.pdf)"])
+                if not ruta:
+                    return {"ok": False, "error": "Guardado cancelado."}
+                documento_comercial_pdf(ruta if ruta.lower().endswith(".pdf") else ruta + ".pdf",
+                                        doc, self._cfg().get("nombre_empresa") or "Ronda")
+                return {"ok": True}
+            raise ValueError("Acción desconocida.")
+        except (ValueError, TypeError, KeyError, OverflowError, sqlite3.Error, OSError) as exc:
+            return {"ok": False, "error": str(exc)}
 
     def get_compra_detail(self, compra_id):
         ok, msg = self._require_login()

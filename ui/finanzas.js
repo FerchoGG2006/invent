@@ -51,7 +51,7 @@
       </div>
       <section class="r-panel"><h2>Saldos actuales · ${fecha(d.hoy)}</h2>
         ${fila('Por cobrar a clientes',d.cobrar)}${fila('Por pagar',d.pagar)}
-        <small>Estos saldos incluyen todos los períodos. Registra manualmente las compras pendientes como deuda.</small>
+        <small>Estos saldos incluyen todos los períodos. Las compras a crédito se incluyen automáticamente. Usa Nueva deuda solo para otras obligaciones.</small>
         ${pendientes}</section>
       <section class="r-panel"><h2>Movimientos del período</h2>
         ${d.movimientos.map(r=>`<div class="fin-line"><span>${esc(r.concepto)}
@@ -81,7 +81,7 @@
         `<label>${gasto?'Concepto':'Proveedor y referencia'}<input class="r-input" name="concepto" maxlength="200" required></label>`}
         <label>Monto (COP)<input class="r-input" name="monto" type="number" min="0.01" step="0.01" max="${deuda?deuda.saldo:999999999999}" required></label>
         <label>Fecha<input class="r-input" name="fecha" type="date" value="${d.hoy}" max="${d.hoy}" required></label>
-        ${tipo==='Deuda'?'<small>Para compras a crédito u otras obligaciones. No afecta la utilidad ni el inventario. Para gastos pendientes selecciona Registrar gasto y luego Crédito.</small>':`
+        ${tipo==='Deuda'?'<small>Para obligaciones que aún no estén registradas. Las compras a crédito ya generan su propia deuda. Para gastos pendientes selecciona Registrar gasto y luego Crédito.</small>':`
         <label>Forma de pago<select class="r-input" name="origen" required>
           <option value="">Seleccionar…</option><option value="Externo">Fuera de caja</option>
           <option value="Caja">Efectivo del turno abierto</option>${gasto?'<option>Crédito</option>':''}

@@ -267,6 +267,24 @@ def init_db():
         """)
         cursor.execute("CREATE INDEX IF NOT EXISTS fin_fecha ON finanzas(fecha)")
         cursor.execute("CREATE INDEX IF NOT EXISTS fin_deuda ON finanzas(deuda_id)")
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS documentos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tipo TEXT NOT NULL CHECK(tipo IN ('OC','COT')),
+                tercero TEXT NOT NULL, proveedor_id INTEGER,
+                fecha TEXT NOT NULL, vencimiento TEXT NOT NULL, notas TEXT NOT NULL,
+                lineas TEXT NOT NULL, total REAL NOT NULL, usuario_id INTEGER NOT NULL,
+                estado TEXT NOT NULL DEFAULT 'Pendiente',
+                ticket_grupo TEXT UNIQUE, compra_id INTEGER UNIQUE REFERENCES compras(id)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS condiciones_compra (
+                compra_id INTEGER PRIMARY KEY REFERENCES compras(id),
+                forma TEXT NOT NULL, anticipo REAL NOT NULL,
+                deuda_id INTEGER UNIQUE REFERENCES finanzas(id)
+            )
+        """)
         if 'costo_unitario' not in {r[1] for r in cursor.execute("PRAGMA table_info(mermas)")}:
             cursor.execute("ALTER TABLE mermas ADD COLUMN costo_unitario REAL")
 
@@ -486,6 +504,8 @@ def reiniciar_base_datos():
         cursor = conn.cursor()
         cursor.execute("PRAGMA foreign_keys = OFF;")
         tablas_limpiar = [
+            "documentos",
+            "condiciones_compra",
             "finanzas",
             "mesa_items",
             "mesas",
@@ -1277,6 +1297,7 @@ def procesar_venta_carrito(
     monto_recibido=0.0,
     cambio=0.0,
     usuario_id=1,
+    cotizacion_id=None,
 ):
     """
     Registra atómicamente un carrito completo (mostrador, mesa o domicilio).
@@ -1307,6 +1328,15 @@ def procesar_venta_carrito(
         cursor = conn.cursor()
         try:
             # 1. Validar stock acumulado (incluyendo múltiples líneas y componentes de combos)
+            if cotizacion_id is not None:
+                cursor.execute("BEGIN IMMEDIATE")
+                doc = _documento_pendiente(cursor, cotizacion_id, 'COT')
+                if doc['vencimiento'] < date.today().isoformat():
+                    raise ValueError("La cotización ya venció.")
+                esperado = [(i['id'], i['cantidad'], i['precio_unitario']) for i in doc['items']]
+                actual = [(i['id'], i['cantidad'], i['precio']) for i in carrito]
+                if actual != esperado or es_cortesia or descuento or cliente_nombre != doc['tercero']:
+                    raise ValueError("Los datos no coinciden con la cotización.")
             requerido_fisico = {}  # producto_id -> cantidad total requerida
             nombres_prod = {}
             info_items = []
@@ -1464,6 +1494,9 @@ def procesar_venta_carrito(
                     VALUES (?, ?, ?, ?, 'Pendiente', ?, ?)
                 """, (cliente_nombre, venta_ids[0] if venta_ids else None, total_cobrado, total_cobrado, cliente_telefono, nota_fiado))
 
+            if cotizacion_id is not None:
+                cursor.execute("UPDATE documentos SET estado='Vendida', ticket_grupo=? WHERE id=?",
+                               (ticket_grupo, cotizacion_id))
             conn.commit()
             return True, "Venta registrada con éxito.", {
                 "ticket_grupo": ticket_grupo,
@@ -2026,6 +2059,15 @@ def eliminar_proveedor(proveedor_id):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
+            if cursor.execute("SELECT 1 FROM documentos WHERE proveedor_id=? AND estado='Pendiente'", (proveedor_id,)).fetchone():
+                return False, "El proveedor tiene órdenes pendientes."
+            if cursor.execute("""
+                SELECT 1 FROM compras c JOIN condiciones_compra cc ON cc.compra_id=c.id
+                JOIN finanzas f ON cc.deuda_id=f.id
+                WHERE c.proveedor_id=? AND ROUND(f.monto-COALESCE(
+                    (SELECT SUM(monto) FROM finanzas WHERE deuda_id=f.id),0),2)>0
+            """, (proveedor_id,)).fetchone():
+                return False, "El proveedor tiene cuentas por pagar pendientes."
             cursor.execute("UPDATE productos SET proveedor_id = NULL WHERE proveedor_id = ?", (proveedor_id,))
             cursor.execute("DELETE FROM proveedores WHERE id = ?", (proveedor_id,))
             conn.commit()
@@ -2034,19 +2076,54 @@ def eliminar_proveedor(proveedor_id):
             return False, f"Error al eliminar: {str(e)}"
 
 
-def registrar_compra(proveedor_id, usuario_id, total, notas, detalle_productos):
+def registrar_compra(proveedor_id, usuario_id, total, notas, detalle_productos,
+                     forma='Contado', anticipo=0, vencimiento=None, orden_id=None):
     """detalle_productos: [{"id", "cantidad", "precio_unitario"}]"""
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
+            cursor.execute("BEGIN IMMEDIATE")
+            if orden_id is not None:
+                orden = _documento_pendiente(cursor, orden_id, 'OC')
+                detalle_productos, proveedor_id = orden['items'], orden['proveedor_id']
+                notas = f"OC-{orden['id']} · {notas or orden['notas']}"
+            proveedor = _nombre_proveedor(cursor, proveedor_id)
+            detalle_productos, total = _lineas_documento(cursor, detalle_productos, 'OC')
+            saldo = 0
+            hoy = date.today().isoformat()
+            if forma == 'Crédito':
+                vencimiento = _fecha_fin(vencimiento)
+                if vencimiento < hoy:
+                    raise ValueError("El vencimiento no puede ser anterior a la compra.")
+                anticipo = 0 if str(anticipo) in ('0','0.0','0.00','') else _monto_fin(anticipo)
+                saldo = round(total - anticipo, 2)
+                if saldo <= 0:
+                    raise ValueError("El anticipo debe ser inferior al total. Usa Contado si ya pagaste todo.")
+            elif forma == 'Contado':
+                anticipo = total
+            else:
+                raise ValueError("Forma de pago no válida.")
             cursor.execute(
                 "INSERT INTO compras (proveedor_id, usuario_id, total, notas) VALUES (?, ?, ?, ?)",
                 (proveedor_id, usuario_id, total, notas),
             )
             compra_id = cursor.lastrowid
+            deuda_id = None
+            if saldo:
+                concepto = f"Compra #{compra_id} · {proveedor} · {notas}".rstrip(' ·')[:200]
+                cursor.execute("""
+                    INSERT INTO finanzas(tipo,fecha,concepto,categoria,monto,origen,vencimiento,usuario_id)
+                    VALUES ('Deuda',?,?,'Proveedores',?,'Crédito',?,?)
+                """, (hoy, concepto, saldo, vencimiento, usuario_id))
+                deuda_id = cursor.lastrowid
+            cursor.execute("INSERT INTO condiciones_compra(compra_id,forma,anticipo,deuda_id) VALUES(?,?,?,?)",
+                           (compra_id, forma, anticipo, deuda_id))
+            if orden_id is not None:
+                cursor.execute("UPDATE documentos SET estado='Recibida', compra_id=? WHERE id=?",
+                               (compra_id, orden_id))
 
             for item in detalle_productos:
-                subtotal = item["cantidad"] * item["precio_unitario"]
+                subtotal = item["subtotal"]
                 cursor.execute("""
                     INSERT INTO compras_detalle (compra_id, producto_id, cantidad, precio_unitario, total)
                     VALUES (?, ?, ?, ?, ?)
@@ -2069,7 +2146,7 @@ def registrar_compra(proveedor_id, usuario_id, total, notas, detalle_productos):
                 )
 
             conn.commit()
-            return True, "Compra registrada exitosamente y stock actualizado."
+            return True, "Compra registrada y stock actualizado." + (" Saldo creado en Finanzas." if saldo else "")
         except Exception as e:
             conn.rollback()
             return False, f"Error al registrar compra: {str(e)}"
@@ -3878,3 +3955,99 @@ def resumen_financiero(desde=None, hasta=None):
                     sin_costo=sin_costo, estimadas=estimadas, categorias=categorias,
                     opciones=CATEGORIAS_GASTO, movimientos=movimientos, egresos=egresos,
                     cobrar=cobrar, pagar=sum(d['saldo'] for d in deudas), deudas=deudas)
+
+
+def _nombre_proveedor(cur, proveedor_id):
+    row = cur.execute("SELECT nombre FROM proveedores WHERE id=?", (proveedor_id,)).fetchone()
+    if not row:
+        raise ValueError("Selecciona un proveedor vigente.")
+    return row[0]
+
+
+def _lineas_documento(cur, items, tipo):
+    if not isinstance(items, list) or not items:
+        raise ValueError("Agrega al menos un producto.")
+    lineas = []
+    for it in items:
+        pid, cantidad = it.get('id'), it.get('cantidad')
+        if type(cantidad) is not int or not 1 <= cantidad <= 1000000:
+            raise ValueError("La cantidad debe ser un entero positivo.")
+        producto = cur.execute("SELECT nombre,codigo,es_combo FROM productos WHERE id=?", (pid,)).fetchone()
+        if not producto or (tipo == 'OC' and producto[2]):
+            raise ValueError("Producto no disponible para este documento.")
+        precio = float(it.get('precio_unitario', 0))
+        if tipo == 'COT':
+            precio = _monto_fin(precio)
+        if not 0 < precio <= 999999999999:
+            raise ValueError("Revisa el precio de cada producto.")
+        # Una caja puede tener un costo por unidad con decimales periódicos.
+        subtotal = _monto_fin(round(precio * cantidad, 2))
+        lineas.append(dict(id=pid, nombre=producto[0], codigo=producto[1] or '',
+                           cantidad=cantidad, precio_unitario=precio, subtotal=subtotal))
+    return lineas, _monto_fin(round(sum(i['subtotal'] for i in lineas), 2))
+
+
+def _documento_pendiente(cur, identificador, tipo):
+    row = cur.execute("""SELECT proveedor_id, tercero, vencimiento, lineas, notas, id
+                         FROM documentos WHERE id=? AND tipo=? AND estado='Pendiente'""",
+                      (identificador, tipo)).fetchone()
+    if not row:
+        raise ValueError("El documento ya se procesó o no existe.")
+    return dict(proveedor_id=row[0], tercero=row[1], vencimiento=row[2],
+                items=json.loads(row[3]), notas=row[4], id=row[5])
+
+
+def crear_documento(datos, usuario_id):
+    tipo = datos.get('tipo')
+    if tipo not in ('OC', 'COT'):
+        raise ValueError("Tipo de documento inválido.")
+    hoy = date.today().isoformat()
+    vence = _fecha_fin(datos.get('vencimiento'))
+    if vence < hoy:
+        raise ValueError("La fecha prevista no puede ser anterior a hoy.")
+    notas = str(datos.get('notas') or '').strip()
+    with closing(sqlite3.connect(DB_NAME)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        proveedor = datos.get('proveedor_id') if tipo == 'OC' else None
+        tercero = _nombre_proveedor(db, proveedor) if tipo == 'OC' else str(datos.get('cliente') or '').strip()
+        if not tercero or len(tercero) > 180 or len(notas) > 1000:
+            raise ValueError("Revisa el cliente o proveedor y las observaciones.")
+        lineas, total = _lineas_documento(db, datos.get('items'), tipo)
+        return db.execute("""
+            INSERT INTO documentos(tipo,tercero,proveedor_id,fecha,vencimiento,notas,lineas,total,usuario_id)
+            VALUES (?,?,?,?,?,?,?,?,?)
+        """, (tipo, tercero, proveedor, hoy, vence, notas, json.dumps(lineas), total, usuario_id)).lastrowid
+
+
+def documentos_comerciales(identificador=None):
+    with closing(sqlite3.connect(DB_NAME)) as db:
+        db.row_factory = sqlite3.Row
+        sql = "SELECT * FROM documentos"
+        args = ()
+        if identificador is not None:
+            sql += " WHERE id=?"
+            args = (identificador,)
+        docs = [dict(r) for r in db.execute(sql + " ORDER BY id DESC", args)]
+        for doc in docs:
+            doc['items'] = json.loads(doc.pop('lineas'))
+            if doc['tipo'] == 'COT' and doc['estado'] == 'Pendiente' and doc['vencimiento'] < date.today().isoformat():
+                doc['estado'] = 'Vencida'
+        return docs
+
+
+def cancelar_documento(identificador):
+    with closing(sqlite3.connect(DB_NAME)) as db, db:
+        if not db.execute("UPDATE documentos SET estado='Cancelada' WHERE id=? AND estado='Pendiente'",
+                          (identificador,)).rowcount:
+            raise ValueError("Solo se pueden cancelar documentos pendientes.")
+
+
+def condiciones_compras():
+    with closing(sqlite3.connect(DB_NAME)) as db:
+        db.row_factory = sqlite3.Row
+        return {r['compra_id']: dict(r) for r in db.execute("""
+            SELECT c.compra_id,c.forma,c.anticipo,f.vencimiento,
+                   ROUND(COALESCE(f.monto,0)-COALESCE(SUM(p.monto),0),2) AS saldo
+            FROM condiciones_compra c LEFT JOIN finanzas f ON c.deuda_id=f.id
+            LEFT JOIN finanzas p ON p.deuda_id=f.id GROUP BY c.compra_id
+        """)}

@@ -1561,14 +1561,16 @@
   // Modal de Cobro (reutilizable para Mostrador y Mesas)
   function openCheckoutModal(customOpts = null, startCortesia = false) {
     const isMesa = Boolean(customOpts && customOpts.mesaId);
-    const items = isMesa ? customOpts.items : state.cart;
+    const quote = customOpts?.cotizacion;
+    const externo = isMesa || Boolean(quote);
+    const items = externo ? customOpts.items : state.cart;
     if (!items || !items.length) return toast('No hay productos para cobrar', 'warning');
 
     const subtotal = items.reduce((a, it) => a + (Number(it.precio) * Number(it.cantidad)), 0);
-    let descuento = isMesa ? 0 : state.cartDiscount;
-    let propina = isMesa ? 0 : state.cartTip;
+    let descuento = externo ? 0 : state.cartDiscount;
+    let propina = externo ? 0 : state.cartTip;
     let domCost = isMesa ? Number(customOpts.valorDomicilio || 0) : 0;
-    let metodo = isMesa ? 'Efectivo' : (state.cartPayMethod || 'Efectivo');
+    let metodo = externo ? 'Efectivo' : (state.cartPayMethod || 'Efectivo');
     let esCortesia = Boolean(startCortesia);
     let recibido = 0;
 
@@ -1576,7 +1578,7 @@
     const calcTot = () => esCortesia ? 0 : Math.max(0, subtotal - descuento) + propina + domCost;
 
     openModal({
-      title: isMesa ? ('Cobrar ' + customOpts.mesaNombre) : 'Finalizar cobro',
+      title: isMesa ? ('Cobrar ' + customOpts.mesaNombre) : quote ? 'Cobrar COT-' + quote : 'Finalizar cobro',
       size: 'wide',
       bodyHtml:
         '<div id="co-body-wrap" style="display:flex;flex-direction:column;gap:14px;">' +
@@ -1595,7 +1597,7 @@
           '<div class="form-grid-3">' +
             '<div class="field-group"><label class="field-label" for="co-desc">Descuento ($)</label><input id="co-desc" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" value="' + formatCopDigits(descuento || '') + '" placeholder="0"></div>' +
             '<div class="field-group"><label class="field-label" for="co-prop">Propina ($)</label><input id="co-prop" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" value="' + formatCopDigits(propina || '') + '" placeholder="0"></div>' +
-            '<div class="field-group"><label class="field-label" for="co-cli">Cliente (obligatorio en Fiado)</label><input id="co-cli" class="r-input" value="' + esc(isMesa ? (customOpts.clienteNombre || '') : (state.cartClient.nombre || '')) + '" placeholder="Consumidor final"></div>' +
+            '<div class="field-group"><label class="field-label" for="co-cli">Cliente (obligatorio en Fiado)</label><input id="co-cli" class="r-input" value="' + esc(externo ? (customOpts.clienteNombre || '') : (state.cartClient.nombre || '')) + '" placeholder="Consumidor final"></div>' +
           '</div>' +
           '<label class="login-check"><input type="checkbox" id="co-print"><span>Imprimir ticket térmico automáticamente al cobrar</span></label>' +
           '<div id="co-error" class="login-error hidden" role="alert"></div>' +
@@ -1676,6 +1678,11 @@
         document.getElementById('co-prop').oninput = (e) => { propina = Math.max(0, numInput(e.target.value)); updateView(); };
         document.getElementById('co-cancel').onclick = closeModal;
 
+        if (quote) {
+          document.getElementById('co-cortesia-btn').hidden = true;
+          document.getElementById('co-desc').disabled = true;
+          document.getElementById('co-cli').readOnly = true;
+        }
         const confirmBtn = document.getElementById('co-confirm');
         confirmBtn.onclick = async () => {
           if (state.cartSubmitting) return;
@@ -1718,6 +1725,7 @@
           }
 
           const payload = {
+            cotizacion_id: quote || null,
             items: items.map((it) => ({ id: it.id, codigo: it.codigo, nombre: it.nombre, precio: it.precio, cantidad: it.cantidad, nota: it.nota || '' })),
             metodo_pago: metodo,
             descuento,
@@ -1726,8 +1734,8 @@
             pagos_mixtos: pagosMixtos,
             monto_recibido: metodo === 'Efectivo' ? (recibido || tot) : tot,
             cliente_nombre: cli,
-            cliente_identificacion: isMesa ? '' : (state.cartClient.identificacion || ''),
-            cliente_telefono: isMesa ? (customOpts.clienteTelefono || '') : (state.cartClient.telefono || ''),
+            cliente_identificacion: externo ? '' : (state.cartClient.identificacion || ''),
+            cliente_telefono: externo ? (customOpts.clienteTelefono || '') : (state.cartClient.telefono || ''),
             es_cortesia: esCortesia,
             autorizado_por: autorizadoPor,
             imprimir: document.getElementById('co-print').checked,
@@ -1752,7 +1760,7 @@
           }
 
           closeModal();
-          if (isMesa) {
+          if (externo) {
             if (typeof customOpts.onSuccess === 'function') customOpts.onSuccess(res);
           } else {
             clearCartState();

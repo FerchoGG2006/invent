@@ -107,7 +107,16 @@ En la aplicación de escritorio, entra como administrador y abre **Finanzas**. S
 
 - **Registrar gasto** permite indicar la categoría, el concepto y el origen del pago. Si el dinero sale del efectivo del turno, selecciona **Efectivo del turno abierto**. Si ya lo registraste en Caja, busca el egreso en **Gastos por categoría** y clasifícalo una sola vez.
 - Para un gasto pendiente, selecciona **Crédito** e indica el vencimiento. El gasto se reconoce en la fecha indicada. Los abonos posteriores reducen la deuda sin descontar el gasto de nuevo.
-- Para una compra de mercancía pendiente, registra el inventario en Proveedores y el saldo manualmente en **Nueva deuda**. El costo de la mercancía se descuenta al venderla. Las compras no crean automáticamente cuentas por pagar.
+- Desde la versión 2.6, las compras a crédito crean una deuda por el saldo. El costo de la mercancía se descuenta al venderla.
 - La utilidad operativa estimada resta a las ventas netas el costo histórico de los productos vendidos y cortesías, las mermas y los gastos clasificados. Excluye impuestos registrados, propinas y domicilios. Las mermas anteriores a la actualización se estiman al costo actual.
 - En las devoluciones parciales se prorratean los descuentos, propinas, impuestos, domicilios y pagos. Si el importe supera el saldo del fiado, revisa los abonos antes de procesar la devolución.
 - Los movimientos financieros se guardan en la base local del negocio. Inclúyela en tus copias de seguridad. No se sincronizan con Supabase.
+
+## Documentos y compras · Ronda 2.6.0
+
+Entra como administrador en la aplicación de escritorio.
+
+- **Proveedores → Registrar compra**. Selecciona Contado o Crédito. Para crédito, indica el anticipo y la fecha de vencimiento. El saldo aparece en Finanzas, donde puedes abonar. Los pagos iniciales se consideran externos al turno. El historial de compras muestra el saldo actualizado.
+- **Documentos → Cotizaciones**. Elige cliente, fecha de vigencia, artículos y precios. Descarga el PDF o pulsa Cobrar para registrar la venta. Solo se descuenta inventario al confirmar el cobro. Si vence, crea una nueva cotización.
+- **Documentos → Órdenes de compra**. Selecciona proveedor, fecha de entrega y artículos. Al recibir la orden completa, indica la referencia y el pago. Para una entrega distinta, cancela la orden pendiente y registra lo recibido como compra directa.
+- Puedes cancelar documentos pendientes sin afectar inventario ni saldos. Las cotizaciones y órdenes se guardan localmente. Las compras anteriores no generan deudas retroactivas. No dupliques las deudas automáticas con Nueva deuda.

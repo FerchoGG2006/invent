@@ -12,6 +12,7 @@
     { key: 'historial', label: 'Historial', icon: 'history' },
     { key: 'proveedores', label: 'Proveedores', icon: 'truck' },
     { key: 'analiticas', label: 'Analíticas', icon: 'trend' },
+    { key: 'documentos', label: 'Documentos', icon: 'receipt', admin: true },
     { key: 'finanzas', label: 'Finanzas', icon: 'cash', admin: true },
   ];
 
@@ -77,7 +78,7 @@
   }
 
   async function switchView(key) {
-    if ((key === 'ajustes' || key === 'finanzas') && !esAdmin()) return;
+    if (['ajustes','finanzas','documentos'].includes(key) && !esAdmin()) return;
     state.activeView = key;
     document.getElementById('app-shell').classList.remove('drawer-open');
     document.querySelectorAll('.view-panel').forEach((p) => {
@@ -93,6 +94,7 @@
     else if (key === 'historial') await window.RondaModules.loadHistorial();
     else if (key === 'proveedores') await window.RondaModules.loadProveedores();
     else if (key === 'analiticas') await window.RondaModules.loadAnaliticas();
+    else if (key === 'documentos') await window.RondaDocs.load();
     else if (key === 'finanzas') await window.loadFinanzas();
     else if (key === 'ajustes') await window.RondaModules.loadAjustes();
   }
@@ -136,6 +138,7 @@
       await api('logout');
       state.user = null;
       document.getElementById('view-finanzas').replaceChildren();
+      document.getElementById('view-documentos').replaceChildren();
       window.RondaPOS.clearCartState();
       window.RondaPOS.renderLoginView();
       renderUpdateBanner();
@@ -311,7 +314,7 @@
     if (!card) return;
     const upd = state.updateInfo;
     const prog = state.updateProgress;
-    const curVer = state.version || (upd && upd.current_version) || '2.5.0';
+    const curVer = state.version || (upd && upd.current_version) || '2.6.0';
     if (upd && upd.update_available) {
       const info = _buildUpdateStatusText(upd, prog);
       card.innerHTML =
@@ -529,6 +532,7 @@
       await api('logout');
       state.user = null;
       document.getElementById('view-finanzas').replaceChildren();
+      document.getElementById('view-documentos').replaceChildren();
       window.RondaPOS.clearCartState();
       window.RondaPOS.renderLoginView();
     },

@@ -101,3 +101,38 @@ def generar_reporte_pdf(ruta_archivo, filtro, resumen, ventas_data, nombre_empre
     
     doc.build(elementos)
     return True
+
+
+def documento_comercial_pdf(ruta, doc, empresa):
+    from xml.sax.saxutils import escape
+
+    def pesos(n):
+        return '$' + f'{n:,.2f}'.replace(',', '_').replace('.', ',').replace('_', '.')
+
+    estilos = getSampleStyleSheet()
+    orden = doc['tipo'] == 'OC'
+    titulo = 'Orden de compra' if orden else 'Cotización'
+    fecha = 'Entrega prevista' if orden else 'Válida hasta'
+    nombre = f"{titulo} · {doc['tipo']}-{doc['id']}"
+    pdf = SimpleDocTemplate(ruta, pagesize=letter, title=nombre, leftMargin=40, rightMargin=40,
+                            topMargin=42, bottomMargin=42)
+    bloques = [Paragraph(escape(empresa), estilos['Heading2']), Paragraph(nombre, estilos['Heading1']),
+               Paragraph(('Proveedor' if orden else 'Cliente') + ': ' + escape(doc['tercero']), estilos['Normal']),
+               Paragraph(f"Emisión: {doc['fecha']} &nbsp; · &nbsp; {fecha}: {doc['vencimiento']} &nbsp; · &nbsp; {doc['estado']}", estilos['Normal']),
+               Spacer(1, 20)]
+    filas = [['Producto', 'Cantidad', 'Precio unitario', 'Importe']]
+    for i in doc['items']:
+        filas.append([Paragraph(escape(i['nombre']), estilos['Normal']), str(i['cantidad']),
+                      pesos(i['precio_unitario']), pesos(i['subtotal'])])
+    tabla = Table(filas, colWidths=[206, 66, 120, 120], repeatRows=1)
+    tabla.setStyle(TableStyle([
+        ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#FFCA33')),
+        ('FONTNAME', (0,0), (-1,0), 'Helvetica-Bold'),
+        ('ROWBACKGROUNDS', (0,1), (-1,-1), [colors.white, colors.HexColor('#F5F5F6')]),
+        ('ALIGN', (1,0), (-1,-1), 'RIGHT'), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+        ('TOPPADDING', (0,0), (-1,-1), 8), ('BOTTOMPADDING', (0,0), (-1,-1), 8)
+    ]))
+    bloques.extend([tabla, Paragraph('Total COP ' + pesos(doc['total']), estilos['Heading2']),
+                    Paragraph(escape(doc['notas']).replace('\n', '<br/>'), estilos['BodyText']),
+                    Spacer(1, 20), Paragraph('Documento comercial. No constituye factura de venta.', estilos['Normal'])])
+    pdf.build(bloques)

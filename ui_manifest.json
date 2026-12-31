@@ -1,38 +1,42 @@
 {
-  "ui_version": "2.5.0",
+  "ui_version": "2.6.0",
   "min_exe_version": "2.2.0",
   "files": {
     "ui/app.js": {
-      "sha256": "d0e304e5ddf2a9289e946c8a43054f6657cfc082d4ebf65372217a5057996a24",
-      "size": 24238
+      "sha256": "4da49cca8807a6eceba502274045a05a9243701c1f0d57dfdebfd4e50fea483e",
+      "size": 24526
     },
     "ui/core.js": {
-      "sha256": "8b3691fe7cf28bc904f6c2f3998c0fc365c6bc5e10c1dfebc839e186b92918bb",
+      "sha256": "be48fcb5ed5f888685b3f22702a97591daf1dd840776a2da8917bdf9b40e107c",
       "size": 15641
     },
+    "ui/documentos.js": {
+      "sha256": "83196ad2d65f859085c7f36d2472db622724eb3a711d1448d5553e2373ace86c",
+      "size": 10417
+    },
     "ui/finanzas.js": {
-      "sha256": "8e24fb87d58c7440a922f62ddff238ad9ddad6c1d21c9032e280f6881d817a41",
-      "size": 9206
+      "sha256": "e3c72ae7f66a6706063d9820b10a3c86b7ded5591199b7c9d5f5d9a0b2529673",
+      "size": 9264
     },
     "ui/icons.js": {
       "sha256": "a1d38addb0631b77fca75f642b78851cb18ec3ad1f48d9d127a9999304dda30b",
       "size": 8232
     },
     "ui/index.html": {
-      "sha256": "4a341149fb66c106dc1615e240afbdb55871c2f41e14303e7b6c2fbe96fe80ef",
-      "size": 5383
+      "sha256": "df1e8913bf53cb41ed408eebceb4bbdb6b2d038199544d630aa62baed742264d",
+      "size": 5517
     },
     "ui/modules.js": {
-      "sha256": "219e7aedf8c5193ca52466006fac4a3dffd6e3556020343c70672648eaf8b328",
-      "size": 102987
+      "sha256": "cd1234411b476fe014dfbbf9e310536eb923f74b9828b3ee75f4d5b22e48874c",
+      "size": 103462
     },
     "ui/pos_and_login.js": {
-      "sha256": "bd3d845a4bf4bb7154cb7b4549be18dc80b9d297a78c313f29c38fd76186e7a2",
-      "size": 100758
+      "sha256": "d4408c7edc51a5167882d36134ec3bf505f993bdb2d9039d864939654274e3de",
+      "size": 101150
     },
     "ui/ronda.css": {
-      "sha256": "9ed382ffe4399d846322d78c4564f2329e632dbfb06c706892a3f08c44fac132",
-      "size": 56575
+      "sha256": "4493fe1d0c2d82627b89516a5c857bea8aedb9db47d80ea80a9d43423ce3e904",
+      "size": 57230
     }
   }
 }

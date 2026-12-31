@@ -1075,7 +1075,7 @@
         ) : (
           '<div class="table-card"><div class="table-scroll"><table class="r-table"><thead><tr><th>Fecha</th><th>Proveedor</th><th>Notas</th><th>Usuario</th><th class="num">Total</th><th class="num">Detalle</th></tr></thead><tbody>' +
           (compras.length ? compras.map((c) =>
-            '<tr><td>' + esc(shortDate(c.fecha)) + '</td><td><strong>' + esc(c.proveedor) + '</strong></td><td>' + esc(c.notas || '—') + '</td><td>' + esc(c.usuario) + '</td><td class="num"><strong>' + cop(c.total) + '</strong></td>' +
+            '<tr><td>' + esc(shortDate(c.fecha)) + '</td><td><strong>' + esc(c.proveedor) + '</strong>' + (c.forma ? '<br><small>' + esc(c.forma) + (c.saldo > 0 ? ' · Pendiente ' + cop(c.saldo) + ' · Vence ' + esc(c.vencimiento) : ' · Pagada') + '</small>' : '') + '</td><td>' + esc(c.notas || '—') + '</td><td>' + esc(c.usuario) + '</td><td class="num"><strong>' + cop(c.total) + '</strong></td>' +
             '<td class="num"><button type="button" class="r-btn r-btn-sm pv-det" data-id="' + c.id + '">Ver</button></td></tr>'
           ).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--r-muted);padding:32px;">Sin compras registradas.</td></tr>') +
           '</tbody></table></div></div>'
@@ -1162,6 +1162,7 @@
           '<div class="form-grid-2"><div class="field-group"><label class="field-label" for="cp-cnt">Cant. cajas/und</label><input id="cp-cnt" type="number" min="1" value="1" class="r-input"></div><div class="field-group"><label class="field-label" for="cp-mul">Und × caja</label><input id="cp-mul" type="number" min="1" value="1" class="r-input"></div></div>' +
           '<div style="display:flex;gap:6px;"><input id="cp-cos" class="r-input" type="text" inputmode="numeric" autocomplete="off" data-money="1" placeholder="Costo total línea"><button type="button" class="r-btn" id="cp-add">Añadir</button></div>' +
         '</div>' +
+        window.RondaDocs.paymentFields() +
         '<div id="cp-items" style="display:grid;gap:6px;"></div>' +
         '<div class="diff-box ok"><span>Total compra</span><strong id="cp-total">$0</strong></div>',
       footHtml: '<button type="button" class="r-btn" id="cp-c">Cancelar</button><button type="button" class="r-btn r-primary" id="cp-ok">Registrar ingreso de stock</button>',
@@ -1169,9 +1170,11 @@
         const render = () => {
           const sum = items.reduce((a, x) => a + x.cantidad * x.precio_unitario, 0);
           document.getElementById('cp-total').textContent = cop(sum);
+          window.RondaDocs.bindPayment(sum);
           document.getElementById('cp-items').innerHTML = items.map((x, i) => '<div class="diff-box"><span>' + x.cantidad + ' und × ' + esc(x.nombre) + ' (' + cop(x.precio_unitario) + ' c/u)</span><button type="button" class="icon-btn danger cp-rm" data-i="' + i + '">' + window.rIcon('x', 'icon-sm') + '</button></div>').join('');
           document.querySelectorAll('.cp-rm').forEach((b) => { b.onclick = () => { items.splice(Number(b.dataset.i), 1); render(); }; });
         };
+        render();
         document.getElementById('cp-add').onclick = () => {
           const pid = Number(document.getElementById('cp-prod').value);
           const p = data.productos.find((x) => x.id === pid);
@@ -1185,7 +1188,11 @@
         };
         document.getElementById('cp-c').onclick = closeModal;
         document.getElementById('cp-ok').onclick = async () => {
-          const r = await api('register_compra', { proveedor_id: Number(document.getElementById('cp-prov').value), notas: document.getElementById('cp-not').value.trim(), items });
+          const guardar = document.getElementById('cp-ok');
+          if (guardar.disabled) return;
+          guardar.disabled = true;
+          const r = await api('register_compra', { ...window.RondaDocs.payment(), proveedor_id: Number(document.getElementById('cp-prov').value), notas: document.getElementById('cp-not').value.trim(), items });
+          guardar.disabled = false;
           toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
           if (r.ok) { closeModal(); loadProveedores(); }
         };
