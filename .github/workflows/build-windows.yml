@@ -60,9 +60,14 @@ jobs:
             exit 1
           }
 
-      - name: Smoke test compiled Ronda.exe on Windows
+      - name: Smoke test compiled Ronda.exe on Windows (with Mark-of-the-Web regression test)
         shell: pwsh
         run: |
+          $dll = ".\dist\Ronda\_internal\pythonnet\runtime\Python.Runtime.dll"
+          if (Test-Path $dll) {
+            Set-Content -Path $dll -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+            Write-Host "Injected Zone.Identifier=3 onto Python.Runtime.dll to test auto-unblock"
+          }
           $proc = Start-Process -FilePath ".\dist\Ronda\Ronda.exe" -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow
           Write-Host "Ronda.exe --smoke-test exit code: $($proc.ExitCode)"
           $crashLog = Join-Path $env:APPDATA "Ronda\crash.log"
@@ -73,6 +78,14 @@ jobs:
           if ($proc.ExitCode -ne 0) {
             Write-Error "Ronda.exe failed smoke test with exit code $($proc.ExitCode)"
             exit $proc.ExitCode
+          }
+          if (Test-Path $dll) {
+            $stillBlocked = Get-Item -Path $dll -Stream Zone.Identifier -ErrorAction SilentlyContinue
+            if ($stillBlocked) {
+              Write-Error "Zone.Identifier was NOT cleared from Python.Runtime.dll!"
+              exit 1
+            }
+            Write-Host "Confirmed Zone.Identifier cleared automatically by Ronda.exe"
           }
 
       - name: Package Portable ZIP and Windows Installer (Inno Setup)
@@ -113,7 +126,7 @@ jobs:
           if ($setupFile) { $files += $setupFile.FullName }
           $zipFile = Get-ChildItem -Path "dist" -Filter "Ronda_Portable_*.zip" | Select-Object -First 1
           if ($zipFile) { $files += $zipFile.FullName }
-          $notes = "Ronda $tag - Edicion comercial Windows Desktop lista para entregar: login nube automatico con correo/clave (Supabase Auth + RLS), activacion automatica de licencia por negocio, creacion de negocios y accesos inmediatos desde el Panel Maestro del Creador (Edge Function ronda-provision), sincronizacion completa (productos, ventas, clientes y turnos_caja) con botones Subir/Descargar en Ajustes, soporte offline completo, Excel nativo (.xlsx / .xlsm) y actualizaciones silenciosas in-place."
+          $notes = "Ronda $tag - Hotfix critico para Ronda_Portable.zip en Windows 10/11: elimina automaticamente el bloqueo Mark-of-the-Web (Zone.Identifier) de Python.Runtime.dll y demas DLLs antes de cargar WebView2/pythonnet. Incluye saltos de linea LF consistentes (.gitattributes) para que los SHA-256 del .exe coincidan 100% con py_manifest.json y ui_manifest.json, mensaje de error detallado si ocurre un fallo al iniciar, y todas las funciones comerciales de v2.4.0 (login nube automatico, auto-licencia, sync de 4 tablas, Panel Creador + ronda-provision y Excel nativo)."
           $exists = $true
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) { $exists = $false }

@@ -61,6 +61,37 @@ def _cargar_backend(permitir_hotupdate=True):
     return overlay_activo
 
 
+def _limpiar_mark_of_the_web():
+    """Elimina el stream NTFS :Zone.Identifier que Windows añade al extraer ZIPs descargados (evita bloqueo de Python.Runtime.dll por .NET)."""
+    if not sys.platform.startswith("win") or not getattr(sys, "frozen", False):
+        return
+    raices = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        raices.append(meipass)
+    exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+    if exe_dir not in raices:
+        raices.append(exe_dir)
+
+    visitados = set()
+    for raiz in raices:
+        if not os.path.isdir(raiz):
+            continue
+        for dirpath, _dirnames, filenames in os.walk(raiz):
+            for fname in filenames:
+                if not fname.lower().endswith((".dll", ".pyd", ".exe")):
+                    continue
+                fpath = os.path.join(dirpath, fname)
+                norm = os.path.normcase(os.path.abspath(fpath))
+                if norm in visitados:
+                    continue
+                visitados.add(norm)
+                try:
+                    os.remove(fpath + ":Zone.Identifier")
+                except OSError:
+                    pass
+
+
 def _reportar_error_fatal(tb_texto):
     try:
         if database is not None:
@@ -78,9 +109,12 @@ def _reportar_error_fatal(tb_texto):
     print(tb_texto, file=sys.stderr)
     if sys.platform.startswith("win") and "--smoke-test" not in sys.argv and "--capture-screenshots" not in sys.argv:
         try:
+            lineas = [ln.strip() for ln in (tb_texto or "").splitlines() if ln.strip()]
+            resumen = lineas[-1][:220] if lineas else "Error desconocido"
             ctypes.windll.user32.MessageBoxW(
                 0,
-                "Ronda encontró un error inesperado al iniciar.\n\n"
+                f"Ronda encontró un error inesperado al iniciar.\n\n"
+                f"Detalle: {resumen}\n\n"
                 "Revisa el archivo %APPDATA%\\Ronda\\crash.log o contacta soporte.",
                 "Ronda — Error al iniciar",
                 0x10,
@@ -523,6 +557,7 @@ def _ejecutar_app(smoke_test=False, capture_dir=None):
 
 if __name__ == "__main__":
     try:
+        _limpiar_mark_of_the_web()
         import webview
 
         capture_out = None

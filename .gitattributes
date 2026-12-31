@@ -1,0 +1,21 @@
+# Mantener LF en código y manifiestos para que el SHA-256 del build Windows coincida con py_manifest.json / ui_manifest.json
+* text=auto eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.sql text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.iss text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.ico binary
+*.jpg binary
+*.dll binary
+*.exe binary
+*.zip binary
