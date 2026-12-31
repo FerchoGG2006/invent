@@ -669,6 +669,7 @@
         '<div class="view-header">' +
           '<h1 class="view-title">Inventario</h1>' +
           '<div class="view-actions">' +
+            '<button type="button" class="r-btn r-btn-sm" id="iv-export">' + window.rIcon('download', 'icon-sm') + '<span>Exportar</span></button>' +
             (adm ? (
               '<button type="button" class="r-btn r-btn-sm" id="iv-tpl">Plantilla bar</button>' +
               '<button type="button" class="r-btn r-btn-sm" id="iv-csv">' + window.rIcon('upload', 'icon-sm') + '<span>Importar Excel / CSV</span></button>' +
@@ -715,6 +716,37 @@
         clearTimeout(tmr);
         state.invQuery = sInp.value;
         tmr = setTimeout(loadInventario, 180);
+      };
+    }
+    const expBtn = document.getElementById('iv-export');
+    if (expBtn) {
+      expBtn.onclick = () => {
+        openModal({
+          title: 'Exportar inventario',
+          size: 'narrow',
+          bodyHtml:
+            '<p style="margin:0 0 12px;color:var(--r-muted);font-size:13px;">Descarga los <strong>' + prods.length + ' productos</strong> mostrados actualmente en un archivo listo para compartir por WhatsApp o abrir en Excel.</p>' +
+            '<div style="display:grid;gap:8px;">' +
+              '<button type="button" class="r-btn r-primary" id="iv-exp-xlsx">' + window.rIcon('download', 'icon-sm') + '<span>Exportar a Excel (.xlsx)</span></button>' +
+              '<button type="button" class="r-btn" id="iv-exp-csv">' + window.rIcon('download', 'icon-sm') + '<span>Exportar a CSV (.csv)</span></button>' +
+            '</div>',
+          onMount: () => {
+            document.getElementById('iv-exp-xlsx').onclick = async () => {
+              const r = await api('export_inventario_excel', state.invQuery || '');
+              if (!r.cancelled) {
+                toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+                if (r.ok) closeModal();
+              }
+            };
+            document.getElementById('iv-exp-csv').onclick = async () => {
+              const r = await api('export_inventario_csv', state.invQuery || '');
+              if (!r.cancelled) {
+                toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+                if (r.ok) closeModal();
+              }
+            };
+          },
+        });
       };
     }
     if (adm) {

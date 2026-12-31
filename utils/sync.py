@@ -708,9 +708,114 @@ def crear_negocio_nube(url_base, key, nombre, tipo_negocio="Estanco / Resto-bar"
     except urllib.error.HTTPError as e:
         if e.code == 403:
             return False, None, "Permiso denegado: tu cuenta Auth necesita rol Creador en Supabase."
+        if e.code == 409:
+            return False, None, f"Ya existe un negocio con nombre similar a '{nombre}' en Supabase. Selecciónalo en la lista."
         return False, None, _extraer_error_http(e)
     except Exception as e:
         return False, None, str(e)
+
+
+def subir_datos_negocio_a_nube(url_base, key, negocio_id, datos, access_token=None, batch_size=200):
+    """Sube productos, clientes, ventas y turnos_caja de un dict leído de SQLite local a Supabase."""
+    url_base = str(url_base or "").strip().rstrip("/") or DEFAULT_SUPABASE_URL
+    key = str(key or "").strip() or DEFAULT_SUPABASE_PUBLISHABLE_KEY
+    negocio_id = str(negocio_id or "").strip()
+    if not negocio_id:
+        return False, {"productos": 0, "clientes": 0, "ventas": 0, "turnos_caja": 0}, "Falta negocio_id en Supabase."
+
+    if not access_token:
+        access_token, err_auth = _obtener_token_valido(url_base, key)
+        if not access_token:
+            return False, {"productos": 0, "clientes": 0, "ventas": 0, "turnos_caja": 0}, err_auth
+
+    headers = _headers_rest(key, access_token)
+    counts = {"productos": 0, "clientes": 0, "ventas": 0, "turnos_caja": 0}
+    errores = []
+
+    def _push_batches(tabla, rows_payload):
+        enviados = 0
+        url = f"{url_base}/rest/v1/{tabla}?on_conflict=negocio_id,id"
+        for i in range(0, len(rows_payload), max(1, int(batch_size))):
+            lote = rows_payload[i : i + max(1, int(batch_size))]
+            _http_json(url, method="POST", headers=headers, payload=lote, timeout=20)
+            enviados += len(lote)
+        return enviados
+
+    prods = [
+        {
+            "negocio_id": negocio_id,
+            "id": int(p[0]),
+            "codigo": str(p[1] or ""),
+            "nombre": str(p[2] or f"Producto #{p[0]}"),
+            "categoria": str(p[3] or ""),
+            "precio_venta": float(p[4] or 0.0),
+            "stock": int(p[5] or 0),
+            "stock_minimo": int(p[6] or 0),
+        }
+        for p in (datos or {}).get("productos") or []
+    ]
+    clientes = [
+        {
+            "negocio_id": negocio_id,
+            "id": int(c[0]),
+            "nombre": str(c[1] or f"Cliente #{c[0]}"),
+            "telefono": str(c[2] or ""),
+            "email": str(c[3] or ""),
+        }
+        for c in (datos or {}).get("clientes") or []
+    ]
+    ventas = [
+        {
+            "negocio_id": negocio_id,
+            "id": int(v[0]),
+            "codigo": str(v[1] or ""),
+            "nombre": str(v[2] or f"Venta #{v[0]}"),
+            "cantidad": int(v[3] or 0),
+            "precio_unitario": float(v[4] or 0.0),
+            "total": float(v[5] or 0.0),
+            "fecha": _iso_local(v[6]),
+            "metodo_pago": str(v[7] or "Efectivo"),
+            "descuento": float(v[8] or 0.0),
+            "cliente_nombre": str(v[9] or ""),
+            "impuestos": float(v[10] or 0.0),
+        }
+        for v in (datos or {}).get("ventas") or []
+    ]
+    turnos = [
+        {
+            "negocio_id": negocio_id,
+            "id": int(t[0]),
+            "caja_id": t[1],
+            "usuario_id": t[2],
+            "fecha_apertura": _iso_local(t[3]),
+            "fecha_cierre": _iso_local(t[4]),
+            "monto_apertura": float(t[5] or 0.0),
+            "monto_cierre_esperado": float(t[6] or 0.0),
+            "monto_cierre_real": float(t[7] or 0.0),
+            "diferencia": float(t[8] or 0.0),
+            "estado": str(t[9] or "Abierto"),
+        }
+        for t in (datos or {}).get("turnos_caja") or []
+    ]
+
+    for tabla, payload in (
+        ("productos", prods),
+        ("clientes", clientes),
+        ("ventas", ventas),
+        ("turnos_caja", turnos),
+    ):
+        if not payload:
+            continue
+        try:
+            counts[tabla] = _push_batches(tabla, payload)
+        except urllib.error.HTTPError as e:
+            errores.append(f"{tabla}: {_extraer_error_http(e)}")
+        except Exception as e:
+            errores.append(f"{tabla}: {e}")
+
+    if errores:
+        return False, counts, " | ".join(errores)
+    return True, counts, ""
 
 
 def _invocar_edge_provision(url_base, key, payload):

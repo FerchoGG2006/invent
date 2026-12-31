@@ -2851,16 +2851,22 @@ def _resolver_ruta_negocio(entry):
 
 
 def _leer_meta_db(db_path):
-    """Lee nombre, licencia, conteo de productos/usuarios y WhatsApp de un archivo SQLite sin mutar DB_NAME."""
+    """Lee nombre, licencia, conteo de productos/usuarios/ventas, vínculo nube y WhatsApp sin mutar DB_NAME."""
     info = {
         "nombre_db": "",
+        "tipo_negocio": "Estanco / Resto-bar",
         "whatsapp_dueno": "",
         "local_id": "",
         "lic_estado": "SIN_ACTIVAR",
         "lic_plan": "",
         "lic_vence": "",
+        "supabase_negocio_id": "",
+        "supabase_email": "",
         "num_productos": 0,
         "num_usuarios": 0,
+        "num_ventas": 0,
+        "num_clientes": 0,
+        "num_turnos": 0,
     }
     if not os.path.isfile(db_path):
         return info
@@ -2868,28 +2874,42 @@ def _leer_meta_db(db_path):
         with sqlite3.connect(db_path) as conn:
             cur = conn.cursor()
             try:
-                row = cur.execute("SELECT nombre_empresa, COALESCE(whatsapp_dueno, '') FROM configuracion WHERE id = 1").fetchone()
+                row = cur.execute(
+                    "SELECT nombre_empresa, COALESCE(whatsapp_dueno, ''), COALESCE(tipo_negocio, 'Estanco / Resto-bar') FROM configuracion WHERE id = 1"
+                ).fetchone()
                 if row:
                     info["nombre_db"] = row[0] or ""
                     info["whatsapp_dueno"] = row[1] or ""
+                    info["tipo_negocio"] = row[2] or "Estanco / Resto-bar"
             except Exception:
-                pass
+                try:
+                    row = cur.execute("SELECT nombre_empresa, COALESCE(whatsapp_dueno, '') FROM configuracion WHERE id = 1").fetchone()
+                    if row:
+                        info["nombre_db"] = row[0] or ""
+                        info["whatsapp_dueno"] = row[1] or ""
+                except Exception:
+                    pass
             try:
                 metas = dict(cur.execute("SELECT clave, valor FROM sistema_meta").fetchall())
                 info["local_id"] = metas.get("local.id") or ""
                 info["lic_estado"] = metas.get("local.license_status") or "SIN_ACTIVAR"
                 info["lic_plan"] = metas.get("local.license_plan") or ""
                 info["lic_vence"] = metas.get("local.license_expires_at") or ""
+                info["supabase_negocio_id"] = metas.get("supabase.negocio_id") or ""
+                info["supabase_email"] = metas.get("supabase.email") or ""
             except Exception:
                 pass
-            try:
-                info["num_productos"] = int(cur.execute("SELECT COUNT(*) FROM productos").fetchone()[0] or 0)
-            except Exception:
-                pass
-            try:
-                info["num_usuarios"] = int(cur.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0] or 0)
-            except Exception:
-                pass
+            for key, tabla in (
+                ("num_productos", "productos"),
+                ("num_usuarios", "usuarios"),
+                ("num_ventas", "ventas"),
+                ("num_clientes", "clientes"),
+                ("num_turnos", "turnos_caja"),
+            ):
+                try:
+                    info[key] = int(cur.execute(f"SELECT COUNT(*) FROM {tabla}").fetchone()[0] or 0)
+                except Exception:
+                    pass
     except Exception:
         pass
     return info
@@ -2979,6 +2999,7 @@ def listar_negocios():
         out.append({
             "id": str(n.get("id")),
             "nombre": meta["nombre_db"] or str(n.get("nombre") or n.get("id")),
+            "tipo_negocio": meta["tipo_negocio"],
             "principal": bool(n.get("principal")),
             "activo": os.path.abspath(path) == active_abs,
             "db_path": path,
@@ -2987,8 +3008,13 @@ def listar_negocios():
             "lic_estado": meta["lic_estado"],
             "lic_plan": meta["lic_plan"],
             "lic_vence": meta["lic_vence"],
+            "supabase_negocio_id": meta["supabase_negocio_id"],
+            "supabase_email": meta["supabase_email"],
             "num_productos": meta["num_productos"],
             "num_usuarios": meta["num_usuarios"],
+            "num_ventas": meta["num_ventas"],
+            "num_clientes": meta["num_clientes"],
+            "num_turnos": meta["num_turnos"],
         })
     return out
 
@@ -3191,6 +3217,125 @@ def eliminar_negocio_local(negocio_id):
     if os.path.realpath(target_dir).startswith(os.path.join(root, "negocios") + os.sep):
         shutil.rmtree(target_dir, ignore_errors=True)
     return True, f"Negocio '{entry.get('nombre') or negocio_id}' eliminado."
+
+
+def obtener_ruta_negocio_por_id(negocio_id):
+    """Retorna (entry, abs_path) de un negocio local registrado sin cambiar DB_NAME."""
+    reg = _leer_registro_negocios()
+    entry = next((n for n in reg["negocios"] if str(n.get("id")) == str(negocio_id or "").strip()), None)
+    if not entry:
+        return None, ""
+    return entry, _resolver_ruta_negocio(entry)
+
+
+def leer_datos_sync_de_db(db_path):
+    """Lee todos los datos operativos y metadatos de una BD SQLite local sin mutar DB_NAME."""
+    datos = {
+        "productos": [],
+        "ventas": [],
+        "clientes": [],
+        "turnos_caja": [],
+        "config": {
+            "nombre_empresa": "",
+            "tipo_negocio": "Estanco / Resto-bar",
+            "whatsapp_dueno": "",
+            "supabase_url": "",
+            "supabase_key": "",
+        },
+        "meta": {},
+    }
+    if not db_path or not os.path.isfile(db_path):
+        return datos
+    with sqlite3.connect(db_path) as conn:
+        cur = conn.cursor()
+        try:
+            row = cur.execute("""
+                SELECT nombre_empresa, COALESCE(tipo_negocio, 'Estanco / Resto-bar'),
+                       COALESCE(whatsapp_dueno, ''), COALESCE(supabase_url, ''), COALESCE(supabase_key, '')
+                FROM configuracion WHERE id = 1
+            """).fetchone()
+            if row:
+                datos["config"] = {
+                    "nombre_empresa": row[0] or "",
+                    "tipo_negocio": row[1] or "Estanco / Resto-bar",
+                    "whatsapp_dueno": row[2] or "",
+                    "supabase_url": row[3] or "",
+                    "supabase_key": row[4] or "",
+                }
+        except Exception:
+            try:
+                row = cur.execute("SELECT nombre_empresa, COALESCE(whatsapp_dueno, '') FROM configuracion WHERE id = 1").fetchone()
+                if row:
+                    datos["config"]["nombre_empresa"] = row[0] or ""
+                    datos["config"]["whatsapp_dueno"] = row[1] or ""
+            except Exception:
+                pass
+        try:
+            datos["meta"] = dict(cur.execute("SELECT clave, valor FROM sistema_meta").fetchall())
+        except Exception:
+            datos["meta"] = {}
+        try:
+            datos["productos"] = cur.execute(
+                "SELECT id, codigo, nombre, categoria, precio_venta, stock, stock_minimo FROM productos ORDER BY id"
+            ).fetchall()
+        except Exception:
+            pass
+        try:
+            datos["clientes"] = cur.execute(
+                "SELECT id, nombre, telefono, email FROM clientes ORDER BY id"
+            ).fetchall()
+        except Exception:
+            pass
+        try:
+            datos["ventas"] = cur.execute("""
+                SELECT v.id,
+                       COALESCE(p.codigo, ''),
+                       COALESCE(NULLIF(TRIM(p.nombre), ''), 'Producto #' || COALESCE(v.producto_id, 0)),
+                       v.cantidad, v.precio_unitario, v.total, v.fecha,
+                       v.metodo_pago, COALESCE(v.descuento, 0), v.cliente_nombre, COALESCE(v.impuestos, 0)
+                FROM ventas v
+                LEFT JOIN productos p ON v.producto_id = p.id
+                ORDER BY v.id
+            """).fetchall()
+        except Exception:
+            pass
+        try:
+            datos["turnos_caja"] = cur.execute("""
+                SELECT id, caja_id, usuario_id, fecha_apertura, fecha_cierre,
+                       monto_apertura, monto_cierre_esperado, monto_cierre_real, diferencia, estado
+                FROM turnos_caja
+                ORDER BY id
+            """).fetchall()
+        except Exception:
+            pass
+    return datos
+
+
+def vincular_negocio_nube_en_db(db_path, supabase_negocio_id, supabase_url="", supabase_key="", marcar_ventas_sincronizadas=False):
+    """Guarda el vínculo supabase.negocio_id (y credenciales públicas) en la BD local indicada."""
+    if not db_path or not os.path.isfile(db_path) or not str(supabase_negocio_id or "").strip():
+        return False
+    with sqlite3.connect(db_path) as conn:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO sistema_meta (clave, valor) VALUES ('supabase.negocio_id', ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
+            (str(supabase_negocio_id).strip(),),
+        )
+        if supabase_url or supabase_key:
+            try:
+                cur.execute(
+                    "UPDATE configuracion SET supabase_url = COALESCE(NULLIF(?, ''), supabase_url), supabase_key = COALESCE(NULLIF(?, ''), supabase_key) WHERE id = 1",
+                    (str(supabase_url or "").strip(), str(supabase_key or "").strip()),
+                )
+            except Exception:
+                pass
+        if marcar_ventas_sincronizadas:
+            try:
+                cur.execute("UPDATE ventas SET sincronizado = 1 WHERE sincronizado = 0")
+            except Exception:
+                pass
+        conn.commit()
+    return True
 
 
 def obtener_clientes_sync():

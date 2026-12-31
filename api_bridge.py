@@ -1202,6 +1202,139 @@ class RondaAPI:
         )
         return {"ok": bool(ok_u), "usuarios": rows, "error": err}
 
+    def creator_supabase_upload_local(self, payload):
+        ok, msg = self._require_creator()
+        if not ok:
+            return {"ok": False, "error": msg}
+        p = payload or {}
+        local_id = str(p.get("local_id") or "").strip()
+        if not local_id:
+            return {"ok": False, "error": "Falta el identificador del negocio local."}
+
+        entry, db_path = database.obtener_ruta_negocio_por_id(local_id)
+        if not entry or not os.path.isfile(db_path):
+            return {"ok": False, "error": "No se encontró la base de datos local de ese negocio."}
+
+        cfg = self._cfg()
+        url, key = sync.obtener_credenciales_supabase(cfg)
+        access_token, err_auth = sync._obtener_token_valido(url, key)
+        if not access_token:
+            return {"ok": False, "error": err_auth or "Primero inicia sesión en 'Nube Supabase'."}
+
+        datos = database.leer_datos_sync_de_db(db_path)
+        local_cfg = datos.get("config") or {}
+        local_meta = datos.get("meta") or {}
+
+        neg_nombre = str(p.get("negocio_nombre") or local_cfg.get("nombre_empresa") or entry.get("nombre") or local_id).strip()
+        tipo_neg = str(p.get("tipo_negocio") or local_cfg.get("tipo_negocio") or "Estanco / Resto-bar").strip()
+        wa_dueno = str(p.get("whatsapp_dueno") or local_cfg.get("whatsapp_dueno") or "").strip()
+        lic_plan = str(p.get("lic_plan") or local_meta.get("local.license_plan") or "Anual").strip()
+        lic_vence = str(p.get("lic_vence") or local_meta.get("local.license_expires_at") or "").strip()
+
+        target_neg_id = str(p.get("target_negocio_id") or "").strip()
+        email_val = str(p.get("email") or "").strip().lower()
+        pass_val = str(p.get("password") or "")
+        rol_val = str(p.get("rol") or "Administrador").strip()
+        nombre_u = str(p.get("nombre") or "").strip()
+
+        if (email_val and not pass_val) or (pass_val and not email_val):
+            return {"ok": False, "error": "Si deseas crear acceso al cliente, ingresa tanto el correo como la contraseña (mín. 6)."}
+        if pass_val and len(pass_val) < 6:
+            return {"ok": False, "error": "La contraseña del usuario nube debe tener al menos 6 caracteres."}
+
+        cloud_neg = None
+        cloud_user = None
+        if target_neg_id:
+            if email_val and pass_val:
+                ok_p, data_p, err_p = sync.provisionar_negocio_y_usuario_nube(
+                    url, key,
+                    email=email_val,
+                    password=pass_val,
+                    rol=rol_val,
+                    nombre=nombre_u,
+                    negocio_id=target_neg_id,
+                    negocio_nombre=neg_nombre,
+                    tipo_negocio=tipo_neg,
+                    lic_plan=lic_plan,
+                    lic_vence=lic_vence,
+                    whatsapp_dueno=wa_dueno,
+                )
+                if not ok_p:
+                    return {"ok": False, "error": err_p}
+                cloud_neg = (data_p or {}).get("negocio")
+                cloud_user = (data_p or {}).get("user")
+            cloud_neg_id = target_neg_id
+        elif email_val and pass_val:
+            ok_p, data_p, err_p = sync.provisionar_negocio_y_usuario_nube(
+                url, key,
+                email=email_val,
+                password=pass_val,
+                rol=rol_val,
+                nombre=nombre_u,
+                negocio_id="",
+                negocio_nombre=neg_nombre,
+                tipo_negocio=tipo_neg,
+                lic_plan=lic_plan,
+                lic_vence=lic_vence,
+                whatsapp_dueno=wa_dueno,
+            )
+            if not ok_p:
+                return {"ok": False, "error": err_p}
+            cloud_neg = (data_p or {}).get("negocio") or {}
+            cloud_user = (data_p or {}).get("user")
+            cloud_neg_id = str(cloud_neg.get("id") or "").strip()
+        else:
+            ok_c, created, err_c = sync.crear_negocio_nube(
+                url, key,
+                nombre=neg_nombre,
+                tipo_negocio=tipo_neg,
+                whatsapp_dueno=wa_dueno,
+                lic_plan=lic_plan,
+                lic_vence=lic_vence,
+            )
+            if not ok_c:
+                return {"ok": False, "error": err_c}
+            cloud_neg = created or {}
+            cloud_neg_id = str(cloud_neg.get("id") or "").strip()
+
+        if not cloud_neg_id:
+            return {"ok": False, "error": "No se pudo obtener el ID del negocio en Supabase."}
+
+        ok_up, counts, err_up = sync.subir_datos_negocio_a_nube(
+            url, key, cloud_neg_id, datos, access_token=access_token,
+        )
+        database.vincular_negocio_nube_en_db(
+            db_path, cloud_neg_id, url, key, marcar_ventas_sincronizadas=ok_up,
+        )
+
+        ok_l, rows, _ = sync.listar_negocios_nube(url, key)
+        ok_u, users, _ = sync.listar_usuarios_nube(url, key)
+        resumen_txt = (
+            f"{counts['productos']} prod., {counts['ventas']} ventas, "
+            f"{counts['clientes']} clientes, {counts['turnos_caja']} turnos"
+        )
+        if not ok_up:
+            return {
+                "ok": False,
+                "error": f"Negocio vinculado en Supabase ({cloud_neg_id[:8]}), pero hubo un error subiendo datos ({resumen_txt}): {err_up}",
+                "negocio": cloud_neg or {"id": cloud_neg_id, "nombre": neg_nombre},
+                "user": cloud_user,
+                "counts": counts,
+                "negocios": rows if ok_l else [],
+                "usuarios": users if ok_u else [],
+                "state": self._creator_state_dict(),
+            }
+        return {
+            "ok": True,
+            "mensaje": f"'{neg_nombre}' subido a Supabase ({resumen_txt}).",
+            "negocio": cloud_neg or {"id": cloud_neg_id, "nombre": neg_nombre},
+            "user": cloud_user,
+            "counts": counts,
+            "negocios": rows if ok_l else [],
+            "usuarios": users if ok_u else [],
+            "state": self._creator_state_dict(),
+        }
+
     def creator_backup_db(self):
         ok, msg = self._require_creator()
         if not ok:
@@ -2061,6 +2194,141 @@ class RondaAPI:
 
     def import_inventory_dialog(self):
         return self.import_csv_dialog()
+
+    def export_inventario_csv(self, filtro=""):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        import csv
+        include_cost = self._es_admin()
+        rows = database.obtener_productos(str(filtro or ""))
+        empresa = re.sub(r"[^a-zA-Z0-9_-]+", "_", (self._cfg().get("nombre_empresa") or "ronda").strip()).strip("_") or "ronda"
+        default_name = f"inventario_{empresa}_{datetime.date.today()}.csv"
+        path = self._save_dialog("Exportar inventario CSV", default_name, ("CSV (*.csv)",))
+        if not path:
+            return {"ok": False, "cancelled": True}
+        try:
+            with open(path, "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f)
+                headers = ["codigo", "nombre", "categoria", "unidad_medida"]
+                if include_cost:
+                    headers.append("precio_costo")
+                headers.extend(["precio_venta", "stock", "stock_minimo"])
+                w.writerow(headers)
+                for p in rows:
+                    # (id, codigo, nombre, categoria, costo, venta, stock, stock_min, margen, unidad, es_combo, img)
+                    line = [p[1] or "", p[2] or "", p[3] or "General", p[9] or "Unidad"]
+                    if include_cost:
+                        line.append(round(float(p[4] or 0), 2))
+                    line.extend([round(float(p[5] or 0), 2), int(p[6] or 0), int(p[7] or 0)])
+                    w.writerow(line)
+            return {"ok": True, "mensaje": f"Inventario CSV exportado ({len(rows)} prod.) en {path}"}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def export_inventario_excel(self, filtro=""):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        try:
+            import openpyxl
+            from openpyxl.styles import Font, PatternFill, Alignment
+        except ImportError:
+            return {"ok": False, "error": "openpyxl no está disponible. Usa 'Exportar a CSV (.csv)'."}
+        include_cost = self._es_admin()
+        rows = database.obtener_productos(str(filtro or ""))
+        empresa_raw = (self._cfg().get("nombre_empresa") or "Ronda").strip()
+        empresa = re.sub(r"[^a-zA-Z0-9_-]+", "_", empresa_raw).strip("_") or "ronda"
+        default_name = f"inventario_{empresa}_{datetime.date.today()}.xlsx"
+        path = self._save_dialog("Exportar inventario Excel", default_name, ("Excel (*.xlsx)",))
+        if not path:
+            return {"ok": False, "cancelled": True}
+        try:
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "Inventario"
+            ws.append([f"Inventario — {empresa_raw} ({datetime.datetime.now().strftime('%Y-%m-%d %H:%M')})"])
+            ws.append([])
+            headers = ["Código", "Producto", "Categoría", "Unidad"]
+            if include_cost:
+                headers.append("Precio Costo")
+            headers.extend(["Precio Venta", "Stock", "Stock Mínimo"])
+            if include_cost:
+                headers.append("Valor Costo")
+            headers.append("Valor Venta")
+            ws.append(headers)
+            head_row = 3
+            head_fill = PatternFill("solid", fgColor="1E293B")
+            head_font = Font(color="FFFFFF", bold=True)
+            for ci in range(1, len(headers) + 1):
+                cell = ws.cell(row=head_row, column=ci)
+                cell.fill = head_fill
+                cell.font = head_font
+                cell.alignment = Alignment(horizontal="center" if ci >= 5 else "left")
+
+            total_unidades = 0
+            total_costo = 0.0
+            total_venta = 0.0
+            for p in rows:
+                codigo = p[1] or ""
+                nombre = p[2] or ""
+                cat = p[3] or "General"
+                costo = float(p[4] or 0)
+                venta = float(p[5] or 0)
+                stock = int(p[6] or 0)
+                stock_min = int(p[7] or 0)
+                unidad = p[9] or "Unidad"
+                es_combo = int(p[10] or 0)
+                v_costo = 0.0 if es_combo else costo * stock
+                v_venta = 0.0 if es_combo else venta * stock
+                if not es_combo:
+                    total_unidades += stock
+                    total_costo += v_costo
+                    total_venta += v_venta
+                line = [codigo, nombre, cat, unidad]
+                if include_cost:
+                    line.append(costo)
+                line.extend([venta, stock, stock_min])
+                if include_cost:
+                    line.append(v_costo)
+                line.append(v_venta)
+                ws.append(line)
+
+            ws.append([])
+            tot_line = ["", f"TOTAL ({len(rows)} productos)", "", ""]
+            if include_cost:
+                tot_line.append("")
+            tot_line.extend(["", total_unidades, ""])
+            if include_cost:
+                tot_line.append(total_costo)
+            tot_line.append(total_venta)
+            ws.append(tot_line)
+            last_row = ws.max_row
+            for ci in range(1, len(headers) + 1):
+                ws.cell(row=last_row, column=ci).font = Font(bold=True)
+
+            # Formato numérico moneda COP y ancho automático
+            money_cols = [5, 6, 9, 10] if include_cost else [5, 7]
+            for r_idx in range(head_row + 1, last_row + 1):
+                for mc in money_cols:
+                    cell = ws.cell(row=r_idx, column=mc)
+                    if isinstance(cell.value, (int, float)):
+                        cell.number_format = '#,##0'
+            for col in ws.columns:
+                col_letter = col[0].column_letter
+                max_len = 0
+                for cell in col:
+                    val = "" if cell.value is None else str(cell.value)
+                    if cell.row == 1:
+                        continue
+                    if len(val) > max_len:
+                        max_len = len(val)
+                ws.column_dimensions[col_letter].width = min(max(max_len + 3, 12), 42)
+            ws.freeze_panes = "A4"
+            wb.save(path)
+            return {"ok": True, "mensaje": f"Inventario Excel exportado ({len(rows)} prod.) en {path}"}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
 
     def create_combo(self, payload):
         ok, msg = self._require_admin()

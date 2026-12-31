@@ -271,19 +271,24 @@
         '<button type="button" class="icon-btn danger cr-del-user" data-uid="' + u.id + '" title="Eliminar">' + window.rIcon('trash', 'icon-sm') + '</button>' +
       '</div></td></tr>'
     ).join('');
-    const negociosHtml = negocios.map((n) =>
-      '<div class="negocio-row' + (n.activo ? ' is-active' : '') + '">' +
+    const negociosHtml = negocios.map((n) => {
+      const inCloud = Boolean(n.supabase_negocio_id);
+      const badgeCloud = inCloud
+        ? '<span class="badge badge-success" style="margin-left:4px;">En Supabase</span>'
+        : '<span class="badge badge-warning" style="margin-left:4px;">Solo local</span>';
+      return '<div class="negocio-row' + (n.activo ? ' is-active' : '') + '">' +
         '<div class="negocio-meta">' +
-          '<strong>' + esc(n.nombre) + (n.activo ? ' <span class="badge badge-success" style="margin-left:4px;">En uso</span>' : '') + '</strong>' +
-          '<span><code>' + esc(n.local_id || n.id) + '</code> · ' + esc(n.lic_estado || '') + ' ' + esc(n.lic_plan || '') + ' · ' + Number(n.num_productos || 0) + ' prod. · ' + Number(n.num_usuarios || 0) + ' usr.</span>' +
+          '<strong>' + esc(n.nombre) + (n.activo ? ' <span class="badge badge-neutral" style="margin-left:4px;">En uso</span>' : '') + badgeCloud + '</strong>' +
+          '<span><code>' + esc(n.local_id || n.id) + '</code> · ' + Number(n.num_productos || 0) + ' prod. · ' + Number(n.num_ventas || 0) + ' ventas · ' + Number(n.num_usuarios || 0) + ' usr.</span>' +
         '</div>' +
         '<div class="negocio-actions">' +
-          (n.activo ? '' : '<button type="button" class="r-btn r-btn-sm r-primary cr-sw-neg" data-nid="' + esc(n.id) + '">Usar</button>') +
+          (n.activo ? '' : '<button type="button" class="r-btn r-btn-sm cr-sw-neg" data-nid="' + esc(n.id) + '">Usar</button>') +
+          '<button type="button" class="r-btn r-btn-sm ' + (inCloud ? '' : 'r-primary ') + 'cr-upload-neg" data-nid="' + esc(n.id) + '">' + (inCloud ? 'Sincronizar nube' : 'Subir a nube') + '</button>' +
           '<button type="button" class="r-btn r-btn-sm cr-exp-neg" data-nid="' + esc(n.id) + '">Exportar BD</button>' +
           ((n.principal || n.activo) ? '' : '<button type="button" class="icon-btn danger cr-del-neg" data-nid="' + esc(n.id) + '" data-nom="' + esc(n.nombre) + '" title="Eliminar">' + window.rIcon('trash', 'icon-sm') + '</button>') +
         '</div>' +
-      '</div>'
-    ).join('');
+      '</div>';
+    }).join('');
 
     openModal({
       title: 'Panel Maestro del Creador',
@@ -293,11 +298,33 @@
         '<div class="diff-box"><span>ID Local: <code>' + esc(st.local_id) + '</code></span><span class="badge ' + (lic.acceso_permitido ? 'badge-success' : 'badge-warning') + '">' + esc(lic.estado || '') + ' · ' + esc(lic.plan || '') + '</span></div>' +
         '<div class="r-panel" style="padding:14px;">' +
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">' +
-            '<h4 style="margin:0;">Negocios en este PC (' + negocios.length + ')</h4>' +
-            '<button type="button" class="r-btn r-btn-sm r-primary" id="cr-toggle-new-neg">+ Nuevo negocio</button>' +
+            '<h4 style="margin:0;">Negocios guardados en este PC (' + negocios.length + ')</h4>' +
+            '<button type="button" class="r-btn r-btn-sm" id="cr-toggle-new-neg">+ Nuevo local</button>' +
           '</div>' +
           '<div class="negocios-list">' + (negociosHtml || '<span style="color:var(--r-muted);font-size:13px;">Solo el negocio actual.</span>') + '</div>' +
+          '<div id="cr-upload-panel" class="negocio-form hidden">' +
+            '<div class="diff-box ok" id="cu-summary" style="margin:0;"></div>' +
+            '<div class="form-grid-2">' +
+              '<select id="cu-target-neg" class="r-select"><option value="">+ Crear negocio nuevo en Supabase</option></select>' +
+              '<input id="cu-nom" class="r-input" placeholder="Nombre en Supabase">' +
+            '</div>' +
+            '<div class="form-grid-3">' +
+              '<input id="cu-email" type="email" class="r-input" placeholder="Correo cliente (opcional)">' +
+              '<input id="cu-pass" type="password" class="r-input" placeholder="Clave cliente (mín. 6)">' +
+              '<select id="cu-rol" class="r-select"><option selected>Administrador</option><option>Cajero</option><option>Mesero</option></select>' +
+            '</div>' +
+            '<div class="form-grid-2">' +
+              '<select id="cu-plan" class="r-select"><option>Prueba</option><option>Mensual</option><option>Trimestral</option><option selected>Anual</option><option>Vitalicia</option></select>' +
+              '<input id="cu-wa" class="r-input" placeholder="WhatsApp dueño (opcional)">' +
+            '</div>' +
+            '<div id="cu-out" style="font-size:12px;"></div>' +
+            '<div style="display:flex;justify-content:flex-end;gap:8px;">' +
+              '<button type="button" class="r-btn r-btn-sm" id="cu-cancel">Cancelar</button>' +
+              '<button type="button" class="r-btn r-btn-sm r-primary" id="cu-submit">Subir datos a Supabase</button>' +
+            '</div>' +
+          '</div>' +
           '<div id="cr-new-neg-form" class="negocio-form hidden">' +
+            '<div class="diff-box bad" style="margin:0;"><span>Este formulario crea el negocio <strong>solo en este PC</strong>. Si lo quieres en otros PCs con Supabase, créalo en la sección de abajo o súbelo luego con <strong>Subir a nube</strong>.</span></div>' +
             '<div class="form-grid-2">' +
               '<input id="cn-nom" class="r-input" placeholder="Nombre del negocio (ej. Zona Alta)">' +
               '<select id="cn-tipo" class="r-select"><option selected>Estanco / Resto-bar</option><option>Licorera</option><option>Bar / Discoteca</option></select>' +
@@ -317,10 +344,10 @@
             '</div>' +
             '<div style="display:flex;justify-content:flex-end;gap:8px;">' +
               '<button type="button" class="r-btn r-btn-sm" id="cn-cancel">Cancelar</button>' +
-              '<button type="button" class="r-btn r-btn-sm r-primary" id="cn-create">Crear negocio</button>' +
+              '<button type="button" class="r-btn r-btn-sm r-primary" id="cn-create">Crear solo local</button>' +
             '</div>' +
           '</div>' +
-          '<div class="negocio-note">Cada negocio usa su propia base aislada en este equipo. Usa <strong>Exportar BD</strong> para llevarlo ya cargado a otro PC o conéctate abajo a <strong>Supabase</strong> para gestionarlo en la nube.</div>' +
+          '<div class="negocio-note">Los negocios marcados <strong>Solo local</strong> guardan todo en este PC. Conéctate abajo a <strong>Nube Supabase</strong> y pulsa <strong>Subir a nube</strong> para publicar su inventario, ventas, clientes y turnos sin perder nada.</div>' +
         '</div>' +
         (() => {
           const sb = st.supabase_sync || {};
@@ -349,7 +376,7 @@
               '<div id="cr-sb-neg-list" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>' +
               '<div id="cr-sb-usr-list" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>' +
               '<div style="border-top:1px solid var(--r-line);padding-top:10px;display:flex;flex-direction:column;gap:8px;">' +
-                '<strong style="font-size:12.5px;">Crear negocio y credenciales válidas al instante (Edge Function)</strong>' +
+                '<strong style="font-size:12.5px;">Crear negocio y credenciales válidas al instante</strong>' +
                 '<div class="form-grid-2">' +
                   '<select id="cr-sb-target-neg" class="r-select"><option value="">+ Nuevo negocio en Supabase</option></select>' +
                   '<input id="cr-sb-new-nom" class="r-input" placeholder="Nombre del negocio (ej. Zona Alta)">' +
@@ -366,7 +393,7 @@
                 '</div>' +
                 '<div id="cr-sb-prov-out" style="font-size:12px;"></div>' +
               '</div>' +
-              '<div class="negocio-note">Requiere desplegar una sola vez <code>supabase/functions/ronda-provision/index.ts</code> en <strong>Supabase Dashboard → Edge Functions</strong>. Desde ese momento cada acceso creado aquí sirve al instante en cualquier PC o navegador.</div>'
+              '<div class="negocio-note">La nube Supabase está activa. Si ya creaste el negocio e inventario en este PC, usa <strong>Subir a nube</strong> arriba para subir todo sin volver a digitarlo.</div>'
             ) : (
               '<div class="form-grid-3">' +
                 '<input id="cr-sb-email" type="email" class="r-input" placeholder="Correo Creador Auth" value="' + esc(sb.email || '') + '">' +
@@ -420,8 +447,63 @@
         '</div>',
       onMount: (root) => {
         const negForm = document.getElementById('cr-new-neg-form');
-        document.getElementById('cr-toggle-new-neg').onclick = () => negForm.classList.toggle('hidden');
+        const uploadPanel = document.getElementById('cr-upload-panel');
+        let activeUploadNeg = null;
+        document.getElementById('cr-toggle-new-neg').onclick = () => {
+          if (uploadPanel) uploadPanel.classList.add('hidden');
+          negForm.classList.toggle('hidden');
+        };
         document.getElementById('cn-cancel').onclick = () => negForm.classList.add('hidden');
+        const syncUploadMode = () => {
+          const selEl = document.getElementById('cu-target-neg');
+          const nomEl = document.getElementById('cu-nom');
+          const btnEl = document.getElementById('cu-submit');
+          if (!selEl || !nomEl || !btnEl) return;
+          const existing = Boolean(selEl.value);
+          nomEl.disabled = existing;
+          btnEl.textContent = existing ? 'Actualizar datos en Supabase' : 'Subir datos a Supabase';
+        };
+        const cuTargetSel = document.getElementById('cu-target-neg');
+        if (cuTargetSel) cuTargetSel.onchange = syncUploadMode;
+        const cuCancel = document.getElementById('cu-cancel');
+        if (cuCancel) cuCancel.onclick = () => {
+          if (uploadPanel) uploadPanel.classList.add('hidden');
+          activeUploadNeg = null;
+        };
+        const cuSubmit = document.getElementById('cu-submit');
+        if (cuSubmit) cuSubmit.onclick = async () => {
+          if (!activeUploadNeg) return;
+          const emailVal = document.getElementById('cu-email').value.trim();
+          const passVal = document.getElementById('cu-pass').value;
+          const outEl = document.getElementById('cu-out');
+          cuSubmit.disabled = true;
+          const r = await api('creator_supabase_upload_local', {
+            local_id: activeUploadNeg.id,
+            target_negocio_id: document.getElementById('cu-target-neg').value,
+            negocio_nombre: document.getElementById('cu-nom').value.trim() || activeUploadNeg.nombre,
+            tipo_negocio: activeUploadNeg.tipo_negocio || 'Estanco / Resto-bar',
+            email: emailVal,
+            password: passVal,
+            rol: document.getElementById('cu-rol').value,
+            lic_plan: document.getElementById('cu-plan').value,
+            whatsapp_dueno: document.getElementById('cu-wa').value.trim(),
+          });
+          cuSubmit.disabled = false;
+          toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
+          if (!r.ok) {
+            if (outEl) outEl.innerHTML = '<div class="diff-box bad"><span>' + esc(r.error || 'Error al subir datos') + '</span></div>';
+            if (r.state && r.negocio) {
+              activeUploadNeg = { ...activeUploadNeg, supabase_negocio_id: r.negocio.id || activeUploadNeg.supabase_negocio_id };
+            }
+            return;
+          }
+          if (r.user && r.user.email) {
+            const shareText = 'Acceso Ronda\nNegocio: ' + ((r.negocio && r.negocio.nombre) || activeUploadNeg.nombre) + '\nCorreo: ' + r.user.email + '\nClave: ' + passVal;
+            if (navigator.clipboard) navigator.clipboard.writeText(shareText).catch(() => {});
+            toast('Credenciales listas y copiadas para WhatsApp', 'success');
+          }
+          if (r.state) showCreatorModal(r.state);
+        };
         document.getElementById('cn-create').onclick = async () => {
           const btn = document.getElementById('cn-create');
           btn.disabled = true;
@@ -466,6 +548,50 @@
               }
               showCreatorModal(r.state);
             }
+          };
+        });
+        root.querySelectorAll('.cr-upload-neg').forEach((b) => {
+          b.onclick = async () => {
+            const sb = st.supabase_sync || {};
+            if (!sb.autenticado) {
+              toast("Primero inicia sesión en 'Nube Supabase' abajo y vuelve a pulsar 'Subir a nube'.", 'warning', 4500);
+              const emInp = document.getElementById('cr-sb-email');
+              if (emInp) { emInp.scrollIntoView({ behavior: 'smooth', block: 'center' }); emInp.focus(); }
+              return;
+            }
+            const target = negocios.find((x) => x.id === b.dataset.nid);
+            if (!target || !uploadPanel) return;
+            activeUploadNeg = target;
+            if (negForm) negForm.classList.add('hidden');
+            uploadPanel.classList.remove('hidden');
+            document.getElementById('cu-summary').innerHTML =
+              '<span>Subir <strong>' + esc(target.nombre) + '</strong>: ' +
+              Number(target.num_productos || 0) + ' prod. · ' +
+              Number(target.num_ventas || 0) + ' ventas · ' +
+              Number(target.num_clientes || 0) + ' clientes · ' +
+              Number(target.num_turnos || 0) + ' turnos.</span>';
+            document.getElementById('cu-nom').value = target.nombre || '';
+            document.getElementById('cu-wa').value = target.whatsapp_dueno || '';
+            document.getElementById('cu-email').value = '';
+            document.getElementById('cu-pass').value = '';
+            document.getElementById('cu-out').innerHTML = '';
+            const planSel = document.getElementById('cu-plan');
+            if (planSel && target.lic_plan) {
+              const hasPlan = Array.from(planSel.options).some((o) => o.value === target.lic_plan);
+              if (hasPlan) planSel.value = target.lic_plan;
+            }
+            const selEl = document.getElementById('cu-target-neg');
+            selEl.innerHTML = '<option value="">+ Crear negocio nuevo en Supabase</option>';
+            const rList = await api('creator_supabase_list_negocios');
+            if (rList.ok && Array.isArray(rList.negocios)) {
+              selEl.innerHTML = '<option value="">+ Crear negocio nuevo en Supabase</option>' +
+                rList.negocios.map((cn) => '<option value="' + esc(cn.id) + '">Subir a existente: ' + esc(cn.nombre) + ' (' + esc(cn.slug || '') + ')</option>').join('');
+              const match = rList.negocios.find((cn) => cn.id === target.supabase_negocio_id) ||
+                rList.negocios.find((cn) => (cn.nombre || '').toLowerCase() === (target.nombre || '').toLowerCase());
+              if (match) selEl.value = match.id;
+            }
+            syncUploadMode();
+            uploadPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
           };
         });
         root.querySelectorAll('.cr-exp-neg').forEach((b) => {
