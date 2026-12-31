@@ -323,11 +323,25 @@ def _iso_local(valor):
 
 def iniciar_hilo_sincronizacion(app):
     """Inicia el proceso de sincronización en segundo plano."""
+    from utils import panel
+    threading.Thread(target=panel.loop, daemon=True, name="RondaPanel").start()
     thread = threading.Thread(target=bucle_sincronizacion, args=(app,), daemon=True)
     thread.start()
 
 
+_SYNC_LOCK = threading.Lock()
+
+
 def sincronizar_todo_ahora(cfg=None):
+    if not _SYNC_LOCK.acquire(blocking=False):
+        return False, "Ya hay una sincronización en curso."
+    try:
+        return _sincronizar_todo(cfg)
+    finally:
+        _SYNC_LOCK.release()
+
+
+def _sincronizar_todo(cfg=None):
     """Ejecuta un ciclo completo de subida (productos, ventas, clientes, turnos_caja)."""
     global estado_sincronizacion, ultimo_intento, ultimo_error
     url_base, key = obtener_credenciales_supabase(cfg)
@@ -453,48 +467,28 @@ def sincronizar_ventas(url_base, key, access_token=None, negocio_id=None):
         if not negocio_id:
             return False, "Falta negocio_id vinculado en perfiles_usuario."
 
+        ruta = database.DB_NAME
         ventas = database.obtener_ventas_no_sincronizadas()
         if not ventas:
             return True, ""
 
         headers = _headers_rest(key, access_token)
         url = f"{url_base.rstrip('/')}/rest/v1/ventas?on_conflict=negocio_id,id"
-        errores_ventas = []
 
-        for v in ventas:
-            try:
-                payload = {
-                    "negocio_id": negocio_id,
-                    "id": v[0],
-                    "codigo": v[1] or "",
-                    "nombre": v[2] or "",
-                    "cantidad": v[3],
-                    "precio_unitario": v[4],
-                    "total": v[5],
-                    "fecha": _iso_local(v[6]),
-                    "metodo_pago": v[7] or "Efectivo",
-                    "descuento": v[8] or 0.0,
-                    "cliente_nombre": v[9] or "",
-                    "impuestos": v[10] or 0.0,
-                }
-
-                _http_json(url, method="POST", headers=headers, payload=payload, timeout=10)
-                database.marcar_venta_sincronizada(v[0])
-            except urllib.error.HTTPError as e:
-                body = ""
-                try:
-                    body = e.read().decode("utf-8", errors="replace")
-                except Exception:
-                    pass
-                if e.code == 409 or "23505" in body:
-                    database.marcar_venta_sincronizada(v[0])
-                else:
-                    errores_ventas.append(f"Venta {v[0]}: HTTP {e.code} - {body[:100]}")
-            except Exception as e:
-                errores_ventas.append(f"Venta {v[0]}: {e}")
-
-        if errores_ventas:
-            return False, "; ".join(errores_ventas[:3])
+        for indice in range(0,len(ventas),100):
+            if database.DB_NAME != ruta:
+                return False, "Cambió el negocio activo."
+            lote = ventas[indice:indice+100]
+            payload = [dict(negocio_id=negocio_id,id=v[0],codigo=v[1] or "",nombre=v[2] or "",
+                            cantidad=v[3],precio_unitario=v[4],total=v[5],fecha=_iso_local(v[6]),
+                            metodo_pago=v[7] or "Efectivo",descuento=v[8] or 0.0,
+                            cliente_nombre=v[9] or "",impuestos=v[10] or 0.0) for v in lote]
+            confirmacion = {**headers, "Prefer":"resolution=merge-duplicates,return=representation"}
+            _, filas = _http_json(url+"&select=id",method="POST",headers=confirmacion,payload=payload,timeout=15)
+            if not isinstance(filas,list) or {r["id"] for r in filas} != {v[0] for v in lote}:
+                return False, "Supabase no confirmó todas las ventas del lote."
+            if not database.confirmar_ventas(ruta,lote):
+                return False, "Ventas modificadas durante el envío. Reintentando en el próximo ciclo."
         return True, ""
     except Exception as e:
         return False, str(e)

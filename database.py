@@ -681,7 +681,7 @@ def modificar_stock(producto_id, cantidad, usuario_id=1, motivo="Ajuste Manual")
 def crear_combo(nombre, precio_venta, componentes, categoria="Combos", codigo=None):
     """
     Crea un combo con cantidades personalizadas por componente y calcula su costo real automáticamente.
-    componentes: lista de tuplas/dicts [{"producto_id": int, "cantidad": int}, ...]
+    componentes: lista de diccionarios [{"producto_id": int, "cantidad": int}, ...]
     """
     if not nombre or not componentes:
         return False, "Nombre y al menos un componente son obligatorios."
@@ -689,16 +689,19 @@ def crear_combo(nombre, precio_venta, componentes, categoria="Combos", codigo=No
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         try:
+            cursor.execute("BEGIN IMMEDIATE")
             costo_total = 0.0
+            cantidades = {}
             for comp in componentes:
-                pid = int(comp["producto_id"])
-                cant = int(comp["cantidad"])
-                if cant <= 0:
-                    continue
-                cursor.execute("SELECT precio_costo FROM productos WHERE id = ?", (pid,))
-                r = cursor.fetchone()
-                if r:
-                    costo_total += float(r[0]) * cant
+                pid, cant = comp["producto_id"], comp["cantidad"]
+                if type(cant) is not int or not 1 <= cant <= 1000000:
+                    return False, "La cantidad del componente debe ser un entero positivo."
+                cantidades[pid] = cantidades.get(pid, 0) + cant
+                r = cursor.execute("SELECT precio_costo FROM productos WHERE id=? AND COALESCE(es_combo,0)=0", (pid,)).fetchone()
+                if not r:
+                    return False, "Selecciona productos individuales existentes."
+                costo_total += r[0] * cant
+            componentes = [dict(producto_id=pid, cantidad=n) for pid,n in cantidades.items()]
 
             margen = ((precio_venta - costo_total) / costo_total * 100) if costo_total > 0 else 0.0
             cod = (codigo or "").strip() or f"CMB-{uuid.uuid4().hex[:6].upper()}"
@@ -2817,6 +2820,14 @@ def obtener_ventas_no_sincronizadas():
         return cursor.fetchall()
 
 
+def confirmar_ventas(ruta, lote):
+    # Una devolución durante la petición debe permanecer pendiente de envío.
+    with closing(sqlite3.connect(ruta)) as db, db:
+        changed = db.executemany("UPDATE ventas SET sincronizado=1 WHERE id=? AND cantidad=? AND total=? AND fecha=?",
+                       [(v[0],v[3],v[5],v[6]) for v in lote])
+        return changed.rowcount == len(lote)
+
+
 def marcar_venta_sincronizada(venta_id):
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
@@ -2867,7 +2878,7 @@ def devolucion_parcial(venta_id, cantidad_devolver, usuario_id=1):
             factor = nueva_cantidad / cant_original
             _ajustar_fiado_devolucion(cursor, venta_id, total_original * (1 - factor), False)
             cursor.execute("""
-                UPDATE ventas SET cantidad=?, total=total*?, descuento=descuento*?,
+                UPDATE ventas SET sincronizado=0, cantidad=?, total=total*?, descuento=descuento*?,
                     impuestos=impuestos*?, propina=propina*?, valor_domicilio=valor_domicilio*?
                 WHERE id=?
             """, (nueva_cantidad, factor, factor, factor, factor, factor, venta_id))

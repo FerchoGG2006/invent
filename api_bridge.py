@@ -621,6 +621,20 @@ class RondaAPI:
     def install_update(self):
         return _inapp_install_update(close_window_cb=self._close_window_safe)
 
+    def panel_movil(self, accion="estado"):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        from utils import panel
+        ruta, usuario = database.DB_NAME, self._usuario_id()
+        try:
+            result = panel.update(accion)
+            if not self._es_admin() or self._usuario_id()!=usuario or database.DB_NAME!=ruta:
+                return {"ok": False, "error": "La sesión cambió. Abre el panel de nuevo."}
+            return result
+        except Exception:
+            return {"ok": False, "error": "No se pudo preparar el panel. Revisa la conexión y el perfil de Windows."}
+
     def get_sync_status(self):
         return sync.obtener_estado_sesion_supabase()
 
@@ -2397,7 +2411,11 @@ class RondaAPI:
         p = payload or {}
         nombre = str(p.get("nombre") or "").strip()
         precio = max(0.0, _safe_float(p.get("precio_venta"), 0.0))
-        componentes = [(int(c["id"]), max(1, _safe_int(c["cantidad"], 1))) for c in (p.get("componentes") or []) if _safe_int(c.get("id")) > 0]
+        componentes = []
+        for c in p.get("componentes") or []:
+            if not isinstance(c, dict) or type(c.get("id")) is not int or type(c.get("cantidad")) is not int:
+                return {"ok": False, "error": "Revisa el producto y la cantidad entera de cada componente."}
+            componentes.append({"producto_id": c["id"], "cantidad": c["cantidad"]})
         if not nombre or precio <= 0 or not componentes:
             return {"ok": False, "error": "Nombre, precio y al menos un componente son obligatorios."}
         res = database.crear_combo(nombre, precio, componentes, str(p.get("categoria") or "Combos"), str(p.get("codigo") or "").strip() or None)

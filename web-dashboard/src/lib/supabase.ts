@@ -1,8 +1,6 @@
-import { createBrowserClient } from '@supabase/ssr'
+import { createClient } from "@supabase/supabase-js";
+import { url, key } from "./project";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-const supabaseKey =
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-
-export const supabase = createBrowserClient(supabaseUrl, supabaseKey)
+export const supabase = createClient(url, key, {
+  auth: { storageKey: "ronda-invent-auth", detectSessionInUrl: false }
+});

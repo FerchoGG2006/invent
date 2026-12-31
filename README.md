@@ -130,3 +130,14 @@ Entra como administrador y abre **Bodegas**. Las existencias anteriores quedan e
 3. Selecciona **Cambiar bodega de venta** para elegir el origen de todos los cobros locales, incluidas mesas y cotizaciones. Se despachan primero las unidades con vencimiento más cercano. Se permite vender hasta el día de vencimiento inclusive. Las devoluciones de ventas nuevas regresan al origen. Las anteriores regresan a Principal sin lote.
 4. Filtra por producto, código, lote, stock bajo, vencidos o próximos 30 días. En **Gestionar**, el conteo reemplaza el saldo físico del origen seleccionado. La merma descuenta unidades y registra su costo en Finanzas. Los ajustes del inventario general afectan Principal sin lote.
 5. El historial de Bodegas muestra los últimos 300 movimientos. La distribución, lotes e historial son locales. Supabase no replica ese detalle. Usa copias completas de la base local para conservarlo y evita vender desde varios equipos sobre el mismo inventario.
+
+## Panel móvil · Ronda 2.8.0
+
+En Windows, entra como administrador y abre **Panel móvil → Generar QR**. Escanea el código desde el celular. El enlace da acceso de lectura durante siete días. Renovarlo reemplaza el anterior. Para bloquearlo, pulsa **Revocar acceso** y comprueba que el escritorio confirme la operación. El navegador consulta los cambios cada 30 segundos mientras la pestaña está visible.
+
+El panel muestra las ventas netas, gastos y utilidad estimada de los últimos 1, 7 o 30 días, saldos, turnos abiertos, las últimas 60 líneas de venta y la distribución de inventario por lotes. Usa el calendario del punto de venta. No incluye datos de contacto ni credenciales. Las ventas recientes muestran el importe cobrado por línea, que puede incluir propinas, impuestos y domicilios.
+
+- La base SQLite de cada negocio sigue siendo la fuente de los datos. El panel recibe un resumen de solo lectura. No sirve para restaurar la base ni editar existencias desde el celular.
+- El equipo consulta los cambios cada 30 segundos. Al fallar la conexión conserva el envío pendiente y reintenta con espera progresiva hasta cinco minutos. La próxima lectura incluye correcciones, anulaciones y devoluciones. Los envíos anteriores no reemplazan versiones nuevas.
+- Los vínculos de escritura son específicos del equipo, usuario de Windows y negocio. Las claves se protegen con DPAPI fuera de la base de datos. Un equipo nuevo necesita vinculación previa o una sesión de administrador autorizada en el proyecto de Ronda. No compartas los enlaces ni los códigos QR.
+- Sin conexión, los cambios de acceso se hacen efectivos solo al restablecer la comunicación. Al cerrar el escritorio se conserva la última información publicada, con la hora de envío.

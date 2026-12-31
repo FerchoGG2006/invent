@@ -921,12 +921,20 @@
           const id = Number(document.getElementById('cb-prod').value);
           const p = simpleProds.find((x) => x.id === id);
           if (!p) return;
-          chosen.push({ id, nombre: p.nombre, cantidad: Math.max(1, parseInt(document.getElementById('cb-qty').value, 10) || 1) });
+          const cantidad = Number(document.getElementById('cb-qty').value);
+          if (!Number.isSafeInteger(cantidad) || cantidad < 1) return toast('Indica una cantidad entera positiva.', 'warning');
+          const previo = chosen.find(c => c.id === id);
+          if (previo) previo.cantidad += cantidad;
+          else chosen.push({id, nombre:p.nombre, cantidad});
           render();
         };
         document.getElementById('cb-c').onclick = closeModal;
-        document.getElementById('cb-ok').onclick = async () => {
+        document.getElementById('cb-ok').onclick = async event => {
+          const button = event.currentTarget;
+          if (button.disabled) return;
+          button.disabled = true;
           const r = await api('create_combo', { nombre: document.getElementById('cb-nom').value.trim(), precio_venta: numInput(document.getElementById('cb-pre').value), componentes: chosen });
+          button.disabled = false;
           toast(r.mensaje || r.error, r.ok ? 'success' : 'error');
           if (r.ok) { closeModal(); loadInventario(); }
         };

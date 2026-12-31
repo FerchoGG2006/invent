@@ -1,17 +1,11 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
 import "./globals.css";
 
-const inter = Inter({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-  display: "swap",
-});
-
 export const metadata: Metadata = {
+  referrer: "no-referrer",
   title: "Ronda | Estancos y Resto-bares",
   description: "Panel de administración en tiempo real para tu Estanco o Resto-bar. Monitorea ventas, inventario y cierres desde cualquier dispositivo.",
-  icons: { icon: "/logo.png" },
+  icons: { icon: "/invent/logo.png" },
 };
 
 export default function RootLayout({
@@ -20,7 +14,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es" className={inter.variable}>
+    <html lang="es" >
       <body>{children}</body>
     </html>
   );

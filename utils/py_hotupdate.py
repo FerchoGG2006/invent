@@ -38,6 +38,7 @@ ALLOWED_FILES = {
     "utils/pdf_export.py": "utils.pdf_export",
     "utils/printer.py": "utils.printer",
     "utils/sync.py": "utils.sync",
+    "utils/panel.py": "utils.panel",
     "utils/tickets.py": "utils.tickets",
     "utils/ui_hotupdate.py": "utils.ui_hotupdate",
 }

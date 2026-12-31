@@ -1,0 +1,36 @@
+.app,.entry{font-family:system-ui,sans-serif;color:#1a1a1d;font-variant-numeric:tabular-nums}
+.app{max-width:810px;margin:auto;padding:22px 16px 100px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.entry{min-height:100dvh;background:#18181b;display:grid;place-items:center;padding:20px}
+.entry section{width:min(100%,430px);padding:34px;display:grid;gap:18px;background:white;border-radius:24px;border-top:8px solid #ffb400}
+.entry h1{letter-spacing:-1px;font-size:38px}
+.entry a{text-decoration:underline;font-weight:600}
+.entry p{line-height:1.6}
+.app header,.app nav,.row,.period{display:flex;align-items:center;gap:8px}
+.app header>div,.row>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.app h1{font-size:clamp(21px,4vw,30px);letter-spacing:-.04em}
+.app h2,.entry h2{font-size:18px;letter-spacing:-.02em}
+.app small,.app footer,.status,.warn{display:block;color:#535762;font-size:13px}
+.app header small{font-weight:800;letter-spacing:1.2px;font-size:11px}
+.warn{padding:12px;color:#773d00;background:#fff0c7;border-radius:10px}
+.app button,.entry button,.app input,.app select{font:inherit;color:inherit;border-radius:12px;border:1px solid #dedfe4;background:white;padding:10px;min-height:44px}
+.app input,.app select{width:100%;margin-top:12px}
+.app button,.entry button{cursor:pointer;font-size:14px;font-weight:650;min-width:44px;display:grid;justify-items:center;align-content:center}
+.app button[aria-pressed=true],.entry button{background:#ffba18;border-color:#ffba18;color:#171717}
+.app nav{position:sticky;top:0;z-index:1;background:white;padding:6px;border-radius:16px;box-shadow:0 4px 18px #1011140e}
+.app nav button{border:0;flex:1;gap:4px}
+.app .hero{background:#19191d;color:white;border-radius:20px;padding:24px;display:grid;gap:6px}
+.hero strong{font-size:clamp(27px,6vw,42px);color:#ffc639;letter-spacing:-.04em;overflow-wrap:anywhere}
+.hero small,.hero span{color:#e4e4e6;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.app article,.app section{background:white;border:1px solid #e0e2e6;padding:16px;border-radius:16px}
+.grid strong{display:block;font-size:clamp(17px,3.8vw,24px);margin-top:6px;letter-spacing:-.04em;overflow-wrap:anywhere}
+.row{padding:13px 0;font-size:14px;font-weight:600}
+.row small{font-weight:450}
+.row+.row{border-top:1px solid #eeeff1}
+.row .bar{background:#f1f2f3;border-radius:8px}
+.bar div{height:10px;background:#f4a900;border-radius:8px}
+.results:empty:after{content:"Sin resultados";display:block;padding:24px 0}
+.app .danger{color:#ad2929}
+@media(max-width:560px){.app nav{position:fixed;top:auto;bottom:0;left:0;right:0;gap:1px;border-top:1px solid #ddd;padding:6px 3px max(6px,env(safe-area-inset-bottom))}
+.app nav button{font-size:11px;padding:8px 0}
+.grid{gap:8px}.app article{padding:12px}}

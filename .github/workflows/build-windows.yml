@@ -129,7 +129,7 @@ jobs:
           if ($setupFile) { $files += $setupFile.FullName }
           $zipFile = Get-ChildItem -Path "dist" -Filter "Ronda_Portable_*.zip" | Select-Object -First 1
           if ($zipFile) { $files += $zipFile.FullName }
-          $notes = "Ronda $tag incorpora múltiples bodegas, traslados, lotes, alertas de vencimiento, conteos y mermas. El POS descuenta primero los lotes próximos a vencer y bloquea los vencidos. Las ubicaciones y lotes se conservan en la base local."
+          $notes = "Ronda $tag incorpora un panel móvil de consulta con QR revocable para equipos vinculados, sincronización de resúmenes con Supabase, reintentos automáticos y validación de ventas confirmadas. Corrige la creación de combos y los componentes repetidos."
           $exists = $true
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) { $exists = $false }

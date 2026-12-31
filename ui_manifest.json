@@ -1,17 +1,17 @@
 {
-  "ui_version": "2.7.0",
-  "min_exe_version": "2.2.0",
+  "ui_version": "2.8.0",
+  "min_exe_version": "2.8.0",
   "files": {
     "ui/app.js": {
-      "sha256": "2be4d18966f4524b33594544887ec4851a3effcda1ba4fa435420c1637885d07",
-      "size": 24800
+      "sha256": "98d80edd8b49985af59e2d055b26ef16f541c0804c95fdfad430adf3dbcedee8",
+      "size": 25068
     },
     "ui/bodegas.js": {
       "sha256": "6b10ef274d246c687c53fa7746557092fb6ffbe4e829324b7d4d4c74ccdd5637",
       "size": 10648
     },
     "ui/core.js": {
-      "sha256": "0c745773ee76ac94404bd905d84673ba32ca5dbc5fdc0e0b7dc59f697d7bd6ea",
+      "sha256": "010bd48cb8731d187d73152fda98fcdce8bc543067a8037f12e882e45f4285bf",
       "size": 15641
     },
     "ui/documentos.js": {
@@ -27,12 +27,16 @@
       "size": 8232
     },
     "ui/index.html": {
-      "sha256": "2dbc385ae025b3fe7a2044195a070065e998e23c1f7416e9796264a676237335",
-      "size": 5650
+      "sha256": "8fc77d8a8ab0afae9f1b7762cb9ac5c661bb0cdeb8eeb842fded301fa34720f1",
+      "size": 5776
     },
     "ui/modules.js": {
-      "sha256": "e553a529e1e7a9fcb99c9e143c4d4025bd1734fd0bdbaa34152f213f3b0dc90a",
-      "size": 103765
+      "sha256": "1cbe57a3a07c72e460fece4f65c440928921ef66e449743ef74f52ee8bee29df",
+      "size": 104162
+    },
+    "ui/movil.js": {
+      "sha256": "ec8d80d9a128734542a3ed558b7cd04110fdc527cd547bee31911b0268dc6533",
+      "size": 3920
     },
     "ui/pos_and_login.js": {
       "sha256": "10bc76397fc847ae4c0a831b3697a11186db4326a3388396f70d113bb382bb78",

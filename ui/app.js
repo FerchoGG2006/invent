@@ -14,6 +14,7 @@
     { key: 'proveedores', label: 'Proveedores', icon: 'truck' },
     { key: 'analiticas', label: 'Analíticas', icon: 'trend' },
     { key: 'documentos', label: 'Documentos', icon: 'receipt', admin: true },
+    { key: 'movil', label: 'Panel móvil', icon: 'trend', admin: true },
     { key: 'finanzas', label: 'Finanzas', icon: 'cash', admin: true },
   ];
 
@@ -79,7 +80,7 @@
   }
 
   async function switchView(key) {
-    if (['ajustes','finanzas','documentos','bodegas'].includes(key) && !esAdmin()) return;
+    if (['ajustes','finanzas','documentos','bodegas','movil'].includes(key) && !esAdmin()) return;
     state.activeView = key;
     document.getElementById('app-shell').classList.remove('drawer-open');
     document.querySelectorAll('.view-panel').forEach((p) => {
@@ -96,6 +97,7 @@
     else if (key === 'proveedores') await window.RondaModules.loadProveedores();
     else if (key === 'analiticas') await window.RondaModules.loadAnaliticas();
     else if (key === 'bodegas') await window.RondaBodegas.load();
+    else if (key === 'movil') await window.loadPanelMovil();
     else if (key === 'documentos') await window.RondaDocs.load();
     else if (key === 'finanzas') await window.loadFinanzas();
     else if (key === 'ajustes') await window.RondaModules.loadAjustes();
@@ -141,6 +143,7 @@
       state.user = null;
       document.getElementById('view-finanzas').replaceChildren();
       document.getElementById('view-documentos').replaceChildren();
+      document.getElementById('view-movil').replaceChildren();
       document.getElementById('view-bodegas').replaceChildren();
       window.RondaPOS.clearCartState();
       window.RondaPOS.renderLoginView();
@@ -317,7 +320,7 @@
     if (!card) return;
     const upd = state.updateInfo;
     const prog = state.updateProgress;
-    const curVer = state.version || (upd && upd.current_version) || '2.7.0';
+    const curVer = state.version || (upd && upd.current_version) || '2.8.0';
     if (upd && upd.update_available) {
       const info = _buildUpdateStatusText(upd, prog);
       card.innerHTML =
@@ -536,6 +539,7 @@
       state.user = null;
       document.getElementById('view-finanzas').replaceChildren();
       document.getElementById('view-documentos').replaceChildren();
+      document.getElementById('view-movil').replaceChildren();
       document.getElementById('view-bodegas').replaceChildren();
       window.RondaPOS.clearCartState();
       window.RondaPOS.renderLoginView();
