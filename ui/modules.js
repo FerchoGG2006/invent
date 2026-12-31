@@ -111,9 +111,9 @@
                   '</div>' +
                   '<div class="cart-row-right">' +
                     '<div class="stepper">' +
-                      '<button type="button" data-mdec="' + it.item_id + '" data-cur="' + it.cantidad + '">−</button>' +
-                      '<span>' + it.cantidad + '</span>' +
-                      '<button type="button" data-minc="' + it.item_id + '" data-cur="' + it.cantidad + '">+</button>' +
+                      '<button type="button" data-mdec="' + it.item_id + '">−</button>' +
+                      R.quantityInput(it) +
+                      '<button type="button" data-minc="' + it.item_id + '">+</button>' +
                     '</div>' +
                     '<span class="cart-row-total">' + cop(it.precio * it.cantidad) + '</span>' +
                   '</div>' +
@@ -157,20 +157,52 @@
         state.selectedMesaId = null; state.mesaDetail = null;
         loadMesas();
       };
-      host.querySelectorAll('[data-mdec]').forEach((b) => {
-        b.onclick = async () => {
-          const itemId = Number(b.dataset.mdec);
-          const cur = Number(b.dataset.cur) - 1;
-          if (cur <= 0) await api('remove_mesa_item', itemId, mSel.id);
-          else await api('update_mesa_item_qty', itemId, cur, mSel.id);
-          selectMesa(mSel.id); loadMesas();
+      // Serializar los cambios antes de cobrar o imprimir la mesa.
+      let pending = Promise.resolve(true);
+      host.querySelectorAll('.stepper input').forEach((input, i) => {
+        const it = items[i];
+        const row = input.closest('.cart-row');
+        const change = (value, relative = false) => {
+          pending = pending.then(async () => {
+            if (!input.isConnected) return false;
+            const qty = relative ? Number(it.cantidad) + value : value;
+            if (qty <= 0) {
+              const r = await api('remove_mesa_item', it.item_id, mSel.id);
+              if (!r.ok) toast(r.error || 'No se pudo quitar el producto', 'error');
+              await loadMesas();
+              return false;
+            }
+            input.readOnly = true;
+            input.value = qty;
+            const r = await api('update_mesa_item_qty', it.item_id, qty, mSel.id);
+            input.readOnly = false;
+            const saved = (r.items || []).find((x) => x.item_id === it.item_id);
+            if (!r.ok || !saved || Number(saved.cantidad) !== qty || !r.mesa) {
+              input.value = it.cantidad;
+              toast(r.error || 'No se pudo cambiar la cantidad. Revisa el stock.', 'warning');
+              return false;
+            }
+            Object.assign(it, saved);
+            Object.assign(mSel, r.mesa);
+            if (!input.isConnected) return false;
+            row.querySelector('.cart-row-total').textContent = cop(it.precio * qty);
+            host.querySelector('.cart-total-row strong').textContent = cop(mSel.subtotal);
+            host.querySelector('#md-checkout span:last-child').textContent =
+              cop(mSel.subtotal + (mSel.tipo === 'Domicilio' ? (mSel.costo_domicilio || 0) : 0));
+            const card = host.querySelector('.mesa-card.selected .mesa-total');
+            if (card) card.textContent = cop(mSel.subtotal);
+            const mesa = state.mesas.find((m) => m.id === mSel.id);
+            if (mesa) mesa.subtotal = mSel.subtotal;
+            return true;
+          });
+          const saving = pending;
+          saving.then(() => {
+            if (pending === saving) pending = Promise.resolve(true);
+          });
         };
-      });
-      host.querySelectorAll('[data-minc]').forEach((b) => {
-        b.onclick = async () => {
-          await api('update_mesa_item_qty', Number(b.dataset.minc), Number(b.dataset.cur) + 1, mSel.id);
-          selectMesa(mSel.id); loadMesas();
-        };
+        R.bindQuantity(input, it, change);
+        row.querySelector('[data-mdec]').onclick = () => change(-1, true);
+        row.querySelector('[data-minc]').onclick = () => change(1, true);
       });
       document.getElementById('md-comanda').onclick = async () => {
         const r = await api('send_comanda', mSel.id);
@@ -201,6 +233,13 @@
           onSuccess: () => loadMesas(),
         });
       };
+      for (const id of ['md-checkout', 'md-split', 'md-comanda', 'md-precuenta']) {
+        const button = document.getElementById(id);
+        const action = button.onclick;
+        button.onclick = async () => {
+          if (await pending && button.isConnected) action();
+        };
+      }
     }
   }
 
@@ -558,11 +597,37 @@
     renderCreditosView(res);
   }
 
+  function bindTableSearch(host, selector, key, records, fields, onCount) {
+    const input = host.querySelector(selector);
+    if (!input) return;
+    const body = host.querySelector('tbody');
+    const normalize = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const rows = records.map((record, i) => ({
+      row: body.rows[i], text: normalize(fields(record).join(' '))
+    }));
+    const empty = body.insertRow();
+    const cell = empty.insertCell();
+    cell.colSpan = body.closest('table').tHead.rows[0].cells.length;
+    cell.textContent = 'Sin coincidencias.';
+    input.oninput = () => {
+      state[key] = input.value;
+      const query = normalize(input.value.trim());
+      let count = 0;
+      for (const { row, text } of rows) {
+        row.hidden = !text.includes(query);
+        if (!row.hidden) count++;
+      }
+      empty.hidden = !records.length || count > 0;
+      if (onCount) onCount(count);
+      body.closest('.table-scroll').scrollTop = 0;
+    };
+    input.oninput();
+  }
+
   function renderCreditosView(data) {
     const host = document.getElementById('view-creditos');
     if (!host) return;
-    const q = (state.credQuery || '').trim().toLowerCase();
-    const list = (data.cuentas || []).filter((c) => !q || c.cliente_nombre.toLowerCase().includes(q) || (c.cliente_telefono || '').includes(q));
+    const list = data.cuentas || [];
 
     host.innerHTML =
       '<div class="view-scroll">' +
@@ -587,10 +652,8 @@
         '</tbody></table></div></div>' +
       '</div>';
 
-    document.getElementById('cr-search').oninput = (e) => {
-      state.credQuery = e.target.value;
-      renderCreditosView(data);
-    };
+    bindTableSearch(host, '#cr-search', 'credQuery', list,
+      (c) => [c.cliente_nombre, c.cliente_telefono]);
     host.querySelectorAll('.cr-abonar').forEach((b) => {
       b.onclick = () => {
         const c = data.cuentas.find((x) => x.id === Number(b.dataset.id));
@@ -651,7 +714,7 @@
   // 4. INVENTARIO
   // =========================================================================
   async function loadInventario() {
-    const res = await api('get_inventario', state.invQuery || '');
+    const res = await api('get_inventario', '');
     if (!res.ok) return toast(res.error, 'error');
     state.alertasStock = res.alertas_stock || 0;
     window.RondaApp.updateBadges();
@@ -710,15 +773,9 @@
 
     host.querySelectorAll('[data-is]').forEach((b) => { b.onclick = () => { state.invSubtab = b.dataset.is; renderInventarioView(data); if (state.invSubtab === 'mermas') loadMermasTable(); }; });
     if (state.invSubtab === 'mermas') loadMermasTable();
-    const sInp = document.getElementById('iv-search');
-    if (sInp) {
-      let tmr;
-      sInp.oninput = () => {
-        clearTimeout(tmr);
-        state.invQuery = sInp.value;
-        tmr = setTimeout(loadInventario, 180);
-      };
-    }
+    bindTableSearch(host, '#iv-search', 'invQuery', prods,
+      (p) => [p.codigo, p.nombre, p.categoria],
+      (count) => { host.querySelector('[data-is="productos"]').textContent = 'Productos (' + count + ')'; });
     const expXlsxBtn = document.getElementById('iv-export-xlsx');
     if (expXlsxBtn) {
       expXlsxBtn.onclick = async () => {

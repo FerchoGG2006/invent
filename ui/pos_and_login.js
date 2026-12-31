@@ -1200,6 +1200,20 @@
     }
   }
 
+  function updateMobileTotals({ units, total }) {
+    const mobU = document.getElementById('mob-cart-units');
+    const mobT = document.getElementById('mob-cart-total');
+    if (mobU) mobU.textContent = units + (units === 1 ? ' producto' : ' productos');
+    if (mobT) mobT.textContent = cop(total);
+  }
+
+  function summaryLabels({ subtotal, desc, prop }) {
+    return '<span>Subtotal: ' + cop(subtotal) + '</span><span>' +
+        (desc > 0 ? 'Desc: −' + cop(desc) + ' ' : '') +
+        (prop > 0 ? 'Propina: +' + cop(prop) : '') +
+        '</span>';
+  }
+
   function renderCart() {
     const itemsBox = document.getElementById('cart-items-container');
     const optsBox = document.getElementById('cart-options');
@@ -1208,10 +1222,7 @@
 
     const { subtotal, units, desc, prop, total } = calcCartTotals();
 
-    const mobU = document.getElementById('mob-cart-units');
-    const mobT = document.getElementById('mob-cart-total');
-    if (mobU) mobU.textContent = units + (units === 1 ? ' producto' : ' productos');
-    if (mobT) mobT.textContent = cop(total);
+    updateMobileTotals({ units, total });
 
     if (state.cart.length === 0) {
       itemsBox.innerHTML =
@@ -1236,7 +1247,7 @@
           '<div class="cart-row-right">' +
             '<div class="stepper">' +
               '<button type="button" data-dec="' + idx + '" aria-label="Quitar uno de ' + esc(it.nombre) + '">−</button>' +
-              '<span>' + it.cantidad + '</span>' +
+              R.quantityInput(it) +
               '<button type="button" data-inc="' + idx + '" aria-label="Sumar uno de ' + esc(it.nombre) + '">+</button>' +
             '</div>' +
             '<span class="cart-row-total">' + cop(it.precio * it.cantidad) + '</span>' +
@@ -1244,6 +1255,25 @@
         '</div>';
       }).join('');
 
+      itemsBox.querySelectorAll('.stepper input').forEach((input, i) => {
+        const it = state.cart[i];
+        R.bindQuantity(input, it, (qty) => {
+          if (it.stock > 0 && qty > it.stock) {
+            toast('Stock máximo disponible: ' + it.stock, 'warning');
+            return;
+          }
+          it.cantidad = qty;
+          input.value = qty;
+          input.closest('.cart-row').querySelector('.cart-row-total').textContent = cop(it.precio * qty);
+          // Conservar los botones al salir del campo para que reciban el clic.
+          const totals = calcCartTotals();
+          updateMobileTotals(totals);
+          document.getElementById('cart-total-value').textContent = cop(totals.total);
+          const meta = footBox.querySelector('.cart-summary-meta');
+          if (meta) meta.innerHTML = summaryLabels(totals);
+          if (totals.desc) document.querySelector('#cart-disc-btn span:last-child').textContent = '−' + cop(totals.desc);
+        });
+      });
       itemsBox.querySelectorAll('[data-dec]').forEach((b) => {
         b.onclick = () => {
           const i = Number(b.dataset.dec);
@@ -1363,12 +1393,12 @@
     }
 
     document.getElementById('cart-disc-btn').onclick = async () => {
-      const val = await promptModal({ title: 'Descuento del pedido', label: 'Valor en pesos colombianos ($0 para quitar)', value: desc || '', placeholder: 'Ej. 5.000', confirmLabel: 'Aplicar', money: true });
+      const val = await promptModal({ title: 'Descuento del pedido', label: 'Valor en pesos colombianos ($0 para quitar)', value: calcCartTotals().desc || '', placeholder: 'Ej. 5.000', confirmLabel: 'Aplicar', money: true });
       if (val === null) return;
       state.cartDiscount = Math.max(0, numInput(val));
       renderCart();
     };
-    document.getElementById('cart-tip-btn').onclick = () => openTipModal(subtotal);
+    document.getElementById('cart-tip-btn').onclick = () => openTipModal(calcCartTotals().subtotal);
     optsBox.querySelectorAll('[data-pay]').forEach((b) => {
       b.onclick = () => {
         state.cartPayMethod = b.dataset.pay;
@@ -1378,10 +1408,7 @@
 
     footBox.innerHTML =
       ((desc > 0 || prop > 0) ? (
-        '<div class="cart-summary-meta"><span>Subtotal: ' + cop(subtotal) + '</span><span>' +
-        (desc > 0 ? 'Desc: −' + cop(desc) + ' ' : '') +
-        (prop > 0 ? 'Propina: +' + cop(prop) : '') +
-        '</span></div>'
+        '<div class="cart-summary-meta">' + summaryLabels({ subtotal, desc, prop }) + '</div>'
       ) : '') +
       '<div class="cart-total-row">' +
         '<span class="cart-total-label">Total</span>' +

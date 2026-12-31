@@ -373,7 +373,34 @@
     return { cls: 'dot-success', text: 'Stock: ' + st, label: 'Stock' };
   }
 
+  function quantityInput(it) {
+    return '<input type="text" inputmode="numeric" autocomplete="off" aria-label="Cantidad de ' +
+      esc(it.nombre) + '" value="' + Number(it.cantidad) + '">';
+  }
+
+  function bindQuantity(input, it, commit) {
+    input.onfocus = () => input.select();
+    input.onkeydown = (e) => {
+      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') input.value = it.cantidad;
+      input.blur();
+    };
+    input.onblur = () => {
+      const raw = input.value.trim();
+      const qty = Number(raw);
+      input.value = it.cantidad;
+      if (!/^\d+$/.test(raw) || !Number.isSafeInteger(qty) || qty < 1) {
+        toast('Escribe una cantidad entera mayor que cero.', 'warning');
+        return;
+      }
+      if (qty !== Number(it.cantidad)) commit(qty);
+    };
+  }
+
   window.Ronda = {
+    quantityInput, bindQuantity,
     state,
     esc,
     cop,
