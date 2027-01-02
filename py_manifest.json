@@ -1,5 +1,5 @@
 {
-  "py_version": "2.8.3",
+  "py_version": "2.8.4",
   "min_exe_version": "2.8.0",
   "files": {
     "api_bridge.py": {
@@ -27,8 +27,8 @@
       "size": 800
     },
     "utils/panel.py": {
-      "sha256": "de265ae738bb3bc02a47bc68c83542f81c63096cef610b88b9382395516a46a4",
-      "size": 15677
+      "sha256": "9fd416c712959d375943f2f93cc65e11f5db28f39bce205fd51437f4b194c6bc",
+      "size": 17106
     },
     "utils/pdf.py": {
       "sha256": "e587c4ad1543561d93330efa4cb00f42ab381114ba0491b20fae25dc2d7f1aff",

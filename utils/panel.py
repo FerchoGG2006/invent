@@ -261,9 +261,34 @@ def _send_days(ruta, path, state):
         _save(path, state)
 
 
+def _send_shared(ruta, path, state):
+    _send_days(ruta, path, state)
+    if not state.get('compartir_panel') or database.DB_NAME != ruta:
+        return
+    data = snapshot(ruta)
+    if data['empresa'].strip() != state['empresa'] or database.DB_NAME != ruta:
+        raise ValueError('Cambió la caja')
+    digest = _hash(json.dumps(data, sort_keys=True))
+    if state.get('resumen_hash') == digest and time.time()-state.get('resumen_fecha', 0)<120:
+        return
+    revision = max(state.get('resumen_revision', 0)+1, time.time_ns()//1000)
+    state.update(resumen_revision=revision)
+    _save(path, state)
+    _, ack = sync._http_json(sync.DEFAULT_SUPABASE_URL+'/rest/v1/rpc/caja_resumen',
+        'POST', {'apikey':sync.DEFAULT_SUPABASE_PUBLISHABLE_KEY, 'Content-Type':'application/json'},
+        dict(clave=state['writer'], revision=revision, resumen=data), timeout=15)
+    if ack != revision:
+        raise ValueError('Falta confirmación del resumen')
+    state.update(resumen_hash=digest, resumen_fecha=int(time.time()))
+    _save(path, state)
+
+
 def _source(ruta, action):
     path = _sales_path(ruta)
     with _SALES_LOCK:
+        include_panel = action == 'solicitar_panel'
+        if include_panel:
+            action = 'solicitar'
         if not path.exists() and action != 'solicitar':
             return dict(ok=True)
         state = _load(path)
@@ -281,7 +306,7 @@ def _source(ruta, action):
                 path.unlink(missing_ok=True)
             return result
         if action == 'auto' and state.get('vinculada'):
-            _send_days(ruta, path, state)
+            _send_shared(ruta, path, state)
             _STATUS.pop(path, None)
         elif action in ('auto', 'solicitar', 'enviar'):
             state.update(empresa=company)
@@ -289,14 +314,17 @@ def _source(ruta, action):
             answer = _sales_rpc('solicitar' if action == 'solicitar' else 'estado', key, empresa=company)
             if answer.get('vinculada') and answer.get('empresa','').casefold() != company.casefold():
                 return dict(ok=False, error='La empresa vinculada no coincide con la caja.')
+            if include_panel and (answer.get('frase') or answer.get('vinculada')):
+                state['compartir_panel'] = True
             state.update(frase=answer.get('frase'), vinculada=bool(answer.get('vinculada')))
             _save(path, state)
             if state['vinculada']:
-                _send_days(ruta, path, state)
+                _send_shared(ruta, path, state)
             elif action == 'solicitar' and not state['frase']:
                 return dict(ok=False,error='No hay una invitación disponible para este negocio.')
             _STATUS.pop(path, None)
         return dict(ok=True, frase=state.get('frase'), vinculada=state.get('vinculada'),
+                    resumen=state.get('compartir_panel',False), ultimo_resumen=state.get('resumen_fecha'),
                     enviado=state.get('sent'), aviso=_STATUS.get(path,''))
 
 
@@ -324,7 +352,7 @@ def sales(ruta, usuario, action, data):
             lines = [tickets._centrar(result['empresa']), tickets._centrar(label)]
             lines.extend(tickets.desglose_productos(sorted(groups.values(), key=lambda x: -x[2])))
             return dict(ok=True, texto="\n".join(lines), **result)
-    if action not in ('estado', 'solicitar', 'enviar', 'revocar'):
+    if action not in ('estado', 'solicitar', 'solicitar_panel', 'enviar', 'revocar'):
         return dict(ok=False, error='Esta cuenta no tiene acceso a la consulta.')
     return _source(ruta, action)
 

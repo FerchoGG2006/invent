@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "Ronda",
+    "slug": "ronda-panel",
+    "owner": "ferchogg2007",
+    "web": {
+      "output": "static"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "45aceb70-a9e8-436a-8a1b-8e9a957a461f"
+      }
+    }
+  }
+}

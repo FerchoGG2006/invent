@@ -154,3 +154,29 @@ class Panel(unittest.TestCase):
             remote.assert_called_once_with('consultar','lector',turno=1)
             self.api._current_user=(1,'Ana','ana','Cajero')
             self.assertFalse(self.api.ventas_remotas('consultar',dict(turno=1))['ok'])
+
+    def test_resumen_solo_con_consentimiento_y_confirmacion(self):
+        with sqlite3.connect(db.DB_NAME) as c:
+            c.execute("INSERT INTO configuracion(id,nombre_empresa) VALUES (1,'Caja de prueba')")
+        state_path = self.dir / 'panel.bin'
+        def rpc(action,key,**kwargs):
+            if action=='solicitar':
+                return dict(frase='Pino verde')
+            return dict(vinculada=True,empresa='Caja de prueba')
+        with patch.object(panel,'_path',return_value=state_path), \
+             patch.object(panel,'_dpapi',side_effect=lambda x,_:x), \
+             patch.object(panel,'_sales_rpc',side_effect=rpc), \
+             patch.object(sync,'_http_json',return_value=(200,0)) as send:
+            self.assertTrue(self.api.ventas_remotas('solicitar')['ok'])
+            panel._source(db.DB_NAME,'auto')
+            send.assert_not_called()
+            self.assertTrue(self.api.ventas_remotas('solicitar_panel')['ok'])
+            send.assert_not_called()
+            with self.assertRaises(ValueError):
+                panel._source(db.DB_NAME,'auto')
+            self.assertFalse(panel._source(db.DB_NAME,'estado')['ultimo_resumen'])
+            send.side_effect=lambda url,method,headers,payload,timeout:(200,payload['revision'])
+            panel._source(db.DB_NAME,'auto')
+            self.assertTrue(panel._source(db.DB_NAME,'estado')['ultimo_resumen'])
+            self.assertEqual(send.call_args.args[3]['resumen']['empresa'],'Caja de prueba')
+            self.assertNotIn('writer',send.call_args.args[3]['resumen'])

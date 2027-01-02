@@ -13,15 +13,17 @@
     if (!status.visor) {
       const linked = status.vinculada;
       const pending = status.frase;
-      box.innerHTML = `<h2>Ventas en otro PC</h2>
-        <p>${linked ? 'Compartes las ventas de esta caja en modo de consulta.' :
+      box.innerHTML = `<h2>Compartir con otro PC y el celular</h2>
+        <p>${linked ? (status.resumen?'Ventas y resumen móvil compartidos.':'Solo se comparten ventas.') :
           pending ? 'Compara esta frase por teléfono con la persona que recibirá las ventas. Solo debe aceptar si coincide.' :
           'Permite consultar el historial de ventas de esta caja desde un PC autorizado. No se incluyen datos de clientes.'}</p>
         ${pending ? '<h2>'+esc(pending)+'</h2><p>Esperando aprobación · Solicitud válida por 24 horas</p>' : ''}
         <div class="fin-line">
           <button class="r-btn r-primary" id="sales-share">${linked?'Enviar ahora':pending?'Verificar aprobación':'Compartir ventas'}</button>
+          ${linked&&!status.resumen?'<button class="r-btn" id="sales-enable">Compartir resumen móvil</button>':''}
           ${linked||pending?'<button class="r-btn" id="sales-stop">'+(linked?'Dejar de compartir':'Cancelar solicitud')+'</button>':''}
-        </div><small>${esc(status.aviso || (linked && status.enviado ? 'Último envío · '+stamp(status.enviado*1000) : ''))}</small>`;
+        </div>${status.ultimo_resumen?'<small>Resumen móvil confirmado · '+stamp(status.ultimo_resumen*1000)+'</small>':''}
+        <small>${esc(status.aviso || (linked && status.enviado ? 'Último envío · '+stamp(status.enviado*1000) : ''))}</small>`;
       if (pending) {
         const currentButton = find('#sales-share');
         setTimeout(() => {
@@ -37,14 +39,16 @@
         if (!r.ok) toast(r.error || 'No se confirmó el cambio.', 'error');
         await salesPanel(box,active);
       };
-      find('#sales-share').onclick = async () => {
-        if (!linked && !pending && !await confirmModal({title:'Compartir ventas',
-          message:'Cuando el otro PC acepte, podrá ver las ventas anteriores y futuras de '+state.config.nombre_empresa+' a través de Supabase. Puedes dejar de compartir en cualquier momento.',
-          confirmLabel:'Solicitar vínculo'})) return;
-        await run(linked||pending?'enviar':'solicitar');
+      const requestAccess = async () => {
+        if (await confirmModal({title:'Compartir ventas y resumen móvil',
+          message:'El PC autorizado podrá consultar el historial de ventas de '+state.config.nombre_empresa+
+            '. La cuenta vinculada también podrá ver ventas recientes, utilidad, gastos, saldos, inventario y bodegas desde el celular. Puedes dejar de compartir en cualquier momento.',
+          confirmLabel:'Compartir'})) await run('solicitar_panel');
       };
+      find('#sales-share').onclick = linked||pending ? ()=>run('enviar') : requestAccess;
+      if (find('#sales-enable')) find('#sales-enable').onclick=requestAccess;
       if (find('#sales-stop')) find('#sales-stop').onclick = async () => {
-        if (await confirmModal({title:'Dejar de compartir',message:'El otro PC perderá el acceso. Las ventas de la caja se conservarán.',confirmLabel:'Confirmar'})) await run('revocar');
+        if (await confirmModal({title:'Dejar de compartir',message:'El otro PC y la cuenta vinculada perderán el acceso compartido. Las ventas de la caja se conservarán.',confirmLabel:'Confirmar'})) await run('revocar');
       };
       return;
     }
@@ -118,8 +122,10 @@
     if(!current())return;
     if(!status.ok)return toast(status.error,'error');
     host.innerHTML = `<div class="view-scroll fin-wrap"><h1 class="view-title">Panel móvil</h1>
+      <section class="r-panel"><h2>Acceso con correo y contraseña</h2>
+        <p>Abre <strong>ronda-panel.expo.app</strong> en el celular. Inicia sesión con tu cuenta de nube y elige el negocio.</p></section>
       <section class="r-panel" id="sales-panel"></section>
-      <section class="r-panel"><h2>Consulta ${esc(state.config.nombre_empresa)} desde el celular</h2>
+      <section class="r-panel"><h2>Acceso temporal opcional</h2>
         <p>Escanea el QR con la cámara de tu teléfono. Podrás consultar ventas, rentabilidad, inventario y lotes durante 7 días.</p>
         <div class="fin-line"><strong>${status.active?'Enlace generado':'Sin enlace activo'}</strong>
         <button class="r-btn r-primary" id="pm-qr">${status.active?'Renovar QR':'Generar QR'}</button>

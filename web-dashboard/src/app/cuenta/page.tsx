@@ -155,6 +155,11 @@ export default function FuturisticDashboard() {
   // 2. Cargar perfil y negocios permitidos por RLS
   const loadAccountContext = useCallback(async (currentUser: User) => {
     setDataError("");
+    const {data:access}=await supabase.rpc("mis_paneles",{seleccion:null});
+    if(access?.negocios?.length){
+      window.location.replace(`${process.env.NEXT_PUBLIC_BASE_PATH ?? "/invent"}/`);
+      return;
+    }
     const [perfilRes, negRes] = await Promise.all([
       supabase
         .from("perfiles_usuario")
@@ -241,7 +246,7 @@ export default function FuturisticDashboard() {
     });
     setAuthBusy(false);
     if (error) {
-      setAuthError("Correo o contraseña incorrectos en Supabase Auth.");
+      setAuthError("Revisa el correo y la contraseña de tu cuenta de nube.");
       return;
     }
     setPassword("");
@@ -460,10 +465,10 @@ export default function FuturisticDashboard() {
           className={styles.authCard}
         >
           <div className={styles.authBrand}>
-            <Image width={88} height={88} src="/invent/logo.png" alt="Ronda" className={styles.authLogo} />
+            <Image width={88} height={88} src={`${process.env.NEXT_PUBLIC_BASE_PATH ?? "/invent"}/logo.png`} alt="Ronda" className={styles.authLogo} />
             <div>
               <h1 className={styles.authTitle}>Ronda Nube</h1>
-              <p className={styles.authSubtitle}>Panel multi-negocio protegido con RLS</p>
+              <p className={styles.authSubtitle}>Acceso a tus negocios</p>
             </div>
           </div>
 
@@ -521,7 +526,7 @@ export default function FuturisticDashboard() {
         <div className={styles.ambientMesh} />
         <div className={styles.authCard} style={{ maxWidth: 540 }}>
           <div className={styles.authBrand}>
-            <Image width={88} height={88} src="/invent/logo.png" alt="Ronda" className={styles.authLogo} />
+            <Image width={88} height={88} src={`${process.env.NEXT_PUBLIC_BASE_PATH ?? "/invent"}/logo.png`} alt="Ronda" className={styles.authLogo} />
             <div>
               <h1 className={styles.authTitle}>Cuenta sin negocio</h1>
               <p className={styles.authSubtitle}>{user.email}</p>
