@@ -1,7 +1,7 @@
 /* RONDA v2.0.0 — Estado global, puente pywebview, modales accesibles y utilidades COP */
 (function () {
   const state = {
-    version: '2.8.0',
+    version: '2.8.4',
     updateInfo: null,
     updateProgress: null,
     updateDismissed: false,

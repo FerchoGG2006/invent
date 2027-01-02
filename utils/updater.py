@@ -20,7 +20,7 @@ VERSION_URL = "https://raw.githubusercontent.com/FerchoGG2006/invent/main/versio
 RELEASES_URL = "https://github.com/FerchoGG2006/invent/releases/latest"
 RELEASE_API_TAG_URL = "https://api.github.com/repos/FerchoGG2006/invent/releases/tags/v{ver}"
 ALLOWED_DOWNLOAD_PREFIX = "https://github.com/FerchoGG2006/invent/releases/download/"
-APP_VERSION = "2.8.0"
+APP_VERSION = "2.8.4"
 MAX_INSTALLER_BYTES = 120 * 1024 * 1024  # 120 MB
 MIN_INSTALLER_BYTES = 1 * 1024 * 1024    # 1 MB
 

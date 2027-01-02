@@ -129,7 +129,7 @@ jobs:
           if ($setupFile) { $files += $setupFile.FullName }
           $zipFile = Get-ChildItem -Path "dist" -Filter "Ronda_Portable_*.zip" | Select-Object -First 1
           if ($zipFile) { $files += $zipFile.FullName }
-          $notes = "Ronda $tag incorpora un panel móvil de consulta con QR revocable para equipos vinculados, sincronización de resúmenes con Supabase, reintentos automáticos y validación de ventas confirmadas. Corrige la creación de combos y los componentes repetidos."
+          $notes = "Ronda $tag consolida las mejoras de 2.8.1 a 2.8.4: edición de cantidades en pedidos y mesas conservando el foco al buscar, cierres con todos los productos y desglose de ventas por fecha, consulta de ventas entre cajas con aprobación de solo lectura y acceso con correo y contraseña en Ronda móvil para varios negocios."
           $exists = $true
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) { $exists = $false }

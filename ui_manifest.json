@@ -3,7 +3,7 @@
   "min_exe_version": "2.8.0",
   "files": {
     "ui/app.js": {
-      "sha256": "98d80edd8b49985af59e2d055b26ef16f541c0804c95fdfad430adf3dbcedee8",
+      "sha256": "ae1c958b74486ed22e551dfc9477704af5d7ba61927d1ac79a5e3c7541b05ca5",
       "size": 25068
     },
     "ui/bodegas.js": {
@@ -11,7 +11,7 @@
       "size": 10648
     },
     "ui/core.js": {
-      "sha256": "7d9daa73be7a7f6c9c9e9051bdb1e02fbd153fdd0eb049beeeae725226579d59",
+      "sha256": "83237efee1f8b1d59a20b94703f41c41a5d7b73f8cd0ad6c900beb21b59e465b",
       "size": 16550
     },
     "ui/documentos.js": {

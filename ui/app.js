@@ -320,7 +320,7 @@
     if (!card) return;
     const upd = state.updateInfo;
     const prog = state.updateProgress;
-    const curVer = state.version || (upd && upd.current_version) || '2.8.0';
+    const curVer = state.version || (upd && upd.current_version) || '2.8.4';
     if (upd && upd.update_available) {
       const info = _buildUpdateStatusText(upd, prog);
       card.innerHTML =
