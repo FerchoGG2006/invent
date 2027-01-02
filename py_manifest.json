@@ -1,10 +1,10 @@
 {
-  "py_version": "2.8.2",
+  "py_version": "2.8.3",
   "min_exe_version": "2.8.0",
   "files": {
     "api_bridge.py": {
-      "sha256": "e30568262bf016cb627992a042feee4499d2be272913ded51f3a37c9c61e1e93",
-      "size": 136007
+      "sha256": "36e62bb482b753bc0cf26405218d940fa2727da0a942dd5179b04c598b5083ad",
+      "size": 136686
     },
     "database.py": {
       "sha256": "977633a7c50f43f54847e46b586995915f0cbe0e2bc490666744752b0a06c958",
@@ -27,8 +27,8 @@
       "size": 800
     },
     "utils/panel.py": {
-      "sha256": "08ee244d2ddee8ce5ac4bbbd1ecdc5925c9b6e1d6b0e013dc6b581f9d30ebc18",
-      "size": 9024
+      "sha256": "de265ae738bb3bc02a47bc68c83542f81c63096cef610b88b9382395516a46a4",
+      "size": 15677
     },
     "utils/pdf.py": {
       "sha256": "e587c4ad1543561d93330efa4cb00f42ab381114ba0491b20fae25dc2d7f1aff",
@@ -43,8 +43,8 @@
       "size": 3803
     },
     "utils/sync.py": {
-      "sha256": "8c4bdedb0b11aebfbd02466039ee7c64e82be1204343ae200f62d7ef8f9d38eb",
-      "size": 35439
+      "sha256": "d12f31b1f33e8c7e3ce45886d5fb1e54f73ba41aec5e3300259c3050fe9c2eef",
+      "size": 35526
     },
     "utils/tickets.py": {
       "sha256": "23be6afb9bff16e8ddb8cd3500d4fd138cc72562dd8ffdda904b500df36c9788",

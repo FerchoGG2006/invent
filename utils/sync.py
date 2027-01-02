@@ -325,6 +325,7 @@ def iniciar_hilo_sincronizacion(app):
     """Inicia el proceso de sincronización en segundo plano."""
     from utils import panel
     threading.Thread(target=panel.loop, daemon=True, name="RondaPanel").start()
+    threading.Thread(target=panel.sales_loop, daemon=True, name="RondaVentas").start()
     thread = threading.Thread(target=bucle_sincronizacion, args=(app,), daemon=True)
     thread.start()
 

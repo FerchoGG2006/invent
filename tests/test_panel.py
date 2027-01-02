@@ -107,3 +107,50 @@ class Panel(unittest.TestCase):
     def test_no_admin(self):
         self.api._current_user=(2,'Juan','juan','Cajero')
         self.assertFalse(self.api.panel_movil('vincular')['ok'])
+
+    def test_consulta_cajas(self):
+        with sqlite3.connect(db.DB_NAME) as c:
+            c.execute("INSERT INTO configuracion(id,nombre_empresa) VALUES (1,'Caja de prueba')")
+        self.assertTrue(db.procesar_venta_carrito([dict(id=1,precio=200,cantidad=2)],
+                         'Efectivo',cliente_nombre='Privado')[0])
+        def rpc(action, key, **args):
+            if action=='solicitar':
+                return dict(frase='Lago azul')
+            if action=='estado':
+                return dict(vinculada=True,empresa='Caja de prueba')
+            if action=='enviar':
+                return dict(revision=args['revision'])
+            return dict(ok=True)
+        with patch.object(panel,'_path',return_value=self.dir/'panel.bin'), \
+             patch.object(panel,'_dpapi',side_effect=lambda x,_:x), \
+             patch.object(panel,'_sales_rpc',side_effect=rpc) as remote:
+            self.assertEqual(self.api.ventas_remotas('solicitar')['frase'],'Lago azul')
+            self.assertEqual(remote.call_count,1)
+            panel._source(db.DB_NAME,'auto')
+            lines=remote.call_args.kwargs['lineas']
+            self.assertEqual(lines[0]['total'],400)
+            self.assertNotIn('Privado',str(lines))
+            remote.reset_mock()
+            panel._source(db.DB_NAME,'auto')
+            remote.assert_not_called()
+            self.assertTrue(db.obtener_ventas_no_sincronizadas())
+            db.anular_venta(1)
+            with patch.object(panel,'_sales_rpc',return_value={'revision':0}):
+                with self.assertRaises(ValueError):
+                    panel._source(db.DB_NAME,'auto')
+            panel._source(db.DB_NAME,'auto')
+            self.assertEqual(remote.call_args.kwargs['lineas'],[])
+            self.assertTrue(self.api.ventas_remotas('revocar')['ok'])
+            self.assertFalse(panel._sales_path(db.DB_NAME).exists())
+
+    def test_visor_separado(self):
+        with patch.object(panel,'_path',return_value=self.dir/'panel.bin'), \
+             patch.object(panel,'_dpapi',side_effect=lambda x,_:x), \
+             patch.object(panel,'_sales_rpc',return_value=dict(empresa='Prueba',lineas=[])) as remote:
+            panel._save(panel._sales_path(db.DB_NAME,1),dict(empresa='Prueba',reader='lector'))
+            self.assertFalse(panel.sales(db.DB_NAME,2,'consultar',dict(turno=1))['ok'])
+            remote.assert_not_called()
+            self.assertTrue(self.api.ventas_remotas('consultar',dict(turno=1))['ok'])
+            remote.assert_called_once_with('consultar','lector',turno=1)
+            self.api._current_user=(1,'Ana','ana','Cajero')
+            self.assertFalse(self.api.ventas_remotas('consultar',dict(turno=1))['ok'])

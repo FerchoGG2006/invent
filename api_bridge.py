@@ -635,6 +635,20 @@ class RondaAPI:
         except Exception:
             return {"ok": False, "error": "No se pudo preparar el panel. Revisa la conexión y el perfil de Windows."}
 
+    def ventas_remotas(self, accion="estado", datos=None):
+        ok, msg = self._require_admin()
+        if not ok:
+            return {"ok": False, "error": msg}
+        from utils import panel
+        ruta, usuario = database.DB_NAME, self._usuario_id()
+        try:
+            result = panel.sales(ruta, usuario, accion, datos or {})
+            if not self._es_admin() or self._usuario_id() != usuario or database.DB_NAME != ruta:
+                return {"ok": False, "error": "Cambió la sesión."}
+            return result
+        except Exception:
+            return {"ok": False, "error": "No se pudo confirmar la conexión. Revisa internet e inténtalo de nuevo."}
+
     def get_sync_status(self):
         return sync.obtener_estado_sesion_supabase()
 

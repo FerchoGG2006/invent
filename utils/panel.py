@@ -51,7 +51,7 @@ def _path(ruta):
 
 def _save(path, state):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix('.tmp')
+    tmp = path.with_name(path.name + '.tmp')
     tmp.write_bytes(_dpapi(json.dumps(state).encode(), True))
     tmp.replace(path)
 
@@ -194,3 +194,149 @@ def loop():
         except Exception:
             delay=min(delay*2,300)
         time.sleep(delay)
+
+
+# Consulta entre cajas: claves distintas para publicar y leer, fuera del archivo SQLite.
+_SALES_LOCK = threading.Lock()
+
+
+def _sales_path(ruta, usuario=None):
+    suffix = '.caja' if usuario is None else f'.visor-{int(usuario)}'
+    return _path(ruta).with_suffix(suffix)
+
+
+def _sales_rpc(action, key, **data):
+    _, result = sync._http_json(sync.DEFAULT_SUPABASE_URL + '/rest/v1/rpc/caja_ventas',
+        'POST', {'apikey': sync.DEFAULT_SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json'},
+        dict(accion=action, clave=key, datos=data), timeout=15)
+    if not isinstance(result, dict):
+        raise ValueError('Respuesta inesperada')
+    return result
+
+
+def _company(ruta):
+    with closing(sqlite3.connect(Path(ruta).resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        row = db.execute('SELECT nombre_empresa FROM configuracion WHERE id=1').fetchone()
+        return row[0].strip() if row else ''
+
+
+def _sales_days(ruta):
+    # Una sola lectura, sin datos de clientes ni cambios a ventas.sincronizado.
+    days = {}
+    with closing(sqlite3.connect(Path(ruta).resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        for row in db.execute("""SELECT v.id,v.fecha,v.turno_id turno,v.producto_id producto,
+                coalesce(p.nombre,'Producto #'||v.producto_id) nombre,coalesce(p.codigo,'') codigo,
+                v.cantidad,v.precio_unitario precio,v.metodo_pago metodo,
+                coalesce(v.es_cortesia,0) cortesia,coalesce(v.descuento,0) descuento,
+                CASE WHEN v.es_cortesia=1 THEN 0 ELSE v.total END total
+                FROM ventas v LEFT JOIN productos p ON p.id=v.producto_id ORDER BY v.fecha,v.id"""):
+            day = dt.date.fromisoformat(row['fecha'][:10]).isoformat()
+            days.setdefault(day, []).append(dict(row))
+    return days
+
+
+def _send_days(ruta, path, state):
+    days = _sales_days(ruta)
+    hashes = state.setdefault('dias', {})
+    # Reenviar el día completo ante devoluciones, anulaciones o cambios de nombre.
+    for date in sorted(set(days) | set(hashes), reverse=True):
+        lines = days.get(date, [])
+        digest = _hash(json.dumps(lines, sort_keys=True))
+        if hashes.get(date) == digest:
+            continue
+        if database.DB_NAME != ruta or _company(ruta) != state['empresa']:
+            return
+        revision = max(state.get('revision', 0) + 1, time.time_ns() // 1000)
+        state.update(revision=revision, pendiente=True)
+        _save(path, state)
+        ack = _sales_rpc('enviar', state['writer'], dia=date, lineas=lines, revision=revision)
+        if ack.get('revision') != revision:
+            raise ValueError('Falta confirmación')
+        hashes[date] = digest
+        state.update(sent=int(time.time()))
+        _save(path, state)
+    if state.get('pendiente'):
+        state.update(pendiente=False)
+        _save(path, state)
+
+
+def _source(ruta, action):
+    path = _sales_path(ruta)
+    with _SALES_LOCK:
+        if not path.exists() and action != 'solicitar':
+            return dict(ok=True)
+        state = _load(path)
+        company = _company(ruta)
+        if not company or state.get('empresa', company) != company:
+            return dict(ok=False, error='Cambió el negocio de esta caja. Se pausó el envío.')
+        if action == 'auto' and not state.get('vinculada') and not state.get('frase'):
+            return dict(ok=True)
+        key = state['writer']
+        if action == 'revocar':
+            result = _sales_rpc('cancelar', key)
+            if result.get('vinculada'):
+                result = _sales_rpc('revocar', key)
+            if result.get('ok'):
+                path.unlink(missing_ok=True)
+            return result
+        if action == 'auto' and state.get('vinculada'):
+            _send_days(ruta, path, state)
+            _STATUS.pop(path, None)
+        elif action in ('auto', 'solicitar', 'enviar'):
+            state.update(empresa=company)
+            _save(path, state)
+            answer = _sales_rpc('solicitar' if action == 'solicitar' else 'estado', key, empresa=company)
+            if answer.get('vinculada') and answer.get('empresa','').casefold() != company.casefold():
+                return dict(ok=False, error='La empresa vinculada no coincide con la caja.')
+            state.update(frase=answer.get('frase'), vinculada=bool(answer.get('vinculada')))
+            _save(path, state)
+            if state['vinculada']:
+                _send_days(ruta, path, state)
+            elif action == 'solicitar' and not state['frase']:
+                return dict(ok=False,error='No hay una invitación disponible para este negocio.')
+            _STATUS.pop(path, None)
+        return dict(ok=True, frase=state.get('frase'), vinculada=state.get('vinculada'),
+                    enviado=state.get('sent'), aviso=_STATUS.get(path,''))
+
+
+def sales(ruta, usuario, action, data):
+    if action in ('estado', 'consultar', 'aceptar'):
+        viewer = _sales_path(ruta, usuario)
+        if viewer.exists():
+            info = _load(viewer)
+            if action == 'estado':
+                return dict(ok=True, visor=info['empresa'])
+            if action == 'aceptar':
+                return _sales_rpc(action, info['reader'], id=data['id'])
+            if data.get('turno'):
+                args = dict(turno=int(data['turno']))
+            else:
+                args = dict(dia=dt.date.fromisoformat(data['dia']).isoformat())
+            result = _sales_rpc(action, info['reader'], **args)
+            from utils import tickets
+            groups = {}
+            for row in result['lineas']:
+                group = groups.setdefault(row['producto'], [row['nombre'], row['codigo'], 0, 0, 0])
+                group[3 if row['cortesia'] else 2] += row['cantidad']
+                group[4] += row['total']
+            label = args.get('dia') or f"Turno #{args['turno']}"
+            lines = [tickets._centrar(result['empresa']), tickets._centrar(label)]
+            lines.extend(tickets.desglose_productos(sorted(groups.values(), key=lambda x: -x[2])))
+            return dict(ok=True, texto="\n".join(lines), **result)
+    if action not in ('estado', 'solicitar', 'enviar', 'revocar'):
+        return dict(ok=False, error='Esta cuenta no tiene acceso a la consulta.')
+    return _source(ruta, action)
+
+
+def sales_loop():
+    while True:
+        ruta = database.DB_NAME
+        try:
+            _source(ruta, 'auto')
+        except Exception:
+            try:
+                _STATUS[_sales_path(ruta)] = 'Envío pendiente. Se reintentará automáticamente.'
+            except Exception:
+                pass
+        time.sleep(30)
