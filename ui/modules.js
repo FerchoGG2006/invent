@@ -526,7 +526,7 @@
     host.querySelectorAll('.cj-ver-rep').forEach((b) => {
       b.onclick = async () => {
         const rep = await api('get_turno_report_text', Number(b.dataset.tid));
-        if (rep.ok) showTicketModal('Cierre turno #' + b.dataset.tid, rep.texto, data.whatsapp_dueno || '');
+        if (rep.ok) showTicketModal('Cierre turno #' + b.dataset.tid, rep.texto, data.whatsapp_dueno || '', 'cierre_turno_' + b.dataset.tid + '.pdf');
       };
     });
   }
@@ -1003,6 +1003,11 @@
   // 5. HISTORIAL DE VENTAS
   // =========================================================================
   async function loadHistorial() {
+    if (state.histFilter !== 'Fecha específica') state.histDate = '';
+    else if (!state.histDate) {
+      const now = new Date();
+      state.histDate = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    }
     const res = await api('get_reportes', state.histFilter, state.histDate);
     if (!res.ok) return toast(res.error, 'error');
     renderHistorialView(res);
@@ -1020,6 +1025,7 @@
         '<div class="view-header">' +
           '<h1 class="view-title">Historial</h1>' +
           '<div class="view-actions">' +
+            '<button type="button" class="r-btn r-primary r-btn-sm" id="hs-productos">Desglose por producto</button>' +
             '<button type="button" class="r-btn r-btn-sm" id="hs-corte">Corte hoy</button>' +
             (adm ? (
               '<button type="button" class="r-btn r-btn-sm" id="hs-csv">CSV</button>' +
@@ -1062,6 +1068,13 @@
     document.getElementById('hs-filter').onchange = (e) => { state.histFilter = e.target.value; loadHistorial(); };
     const dt = document.getElementById('hs-date');
     if (dt) dt.onchange = () => { state.histDate = dt.value; loadHistorial(); };
+    document.getElementById('hs-productos').onclick = async () => {
+      const periodo = state.histDate || state.histFilter;
+      const x = await api('get_desglose_productos', state.histFilter, state.histDate);
+      if (!x.ok) return toast(x.error || 'No se pudo cargar el desglose', 'error');
+      showTicketModal('Desglose por producto · ' + periodo, x.texto, x.whatsapp_dueno || '',
+        'productos_' + periodo.replace(/ /g, '_') + '.pdf');
+    };
     document.getElementById('hs-corte').onclick = async () => {
       const c = await api('get_corte_hoy_text');
       if (c.ok) showTicketModal('Corte de hoy', c.texto, c.whatsapp_dueno || '', 'corte_hoy.pdf');

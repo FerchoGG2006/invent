@@ -1543,9 +1543,14 @@ def _construir_condicion_fecha(alias, filtro_fecha="Todo", fecha_especifica=None
         return f"WHERE date({pref}fecha) = ?", [fecha_especifica]
     if filtro_fecha == "Hoy":
         return f"WHERE date({pref}fecha) = date('now', 'localtime')", []
+    if filtro_fecha == "Ayer":
+        return f"WHERE date({pref}fecha) = date('now', 'localtime', '-1 day')", []
+    if filtro_fecha == "Esta semana":
+        return (f"WHERE date({pref}fecha) BETWEEN date('now','localtime','-6 days','weekday 1') "
+                "AND date('now','localtime')"), []
     if filtro_fecha == "Últimos 7 días":
         return f"WHERE date({pref}fecha) >= date('now', 'localtime', '-7 days')", []
-    if filtro_fecha == "Este Mes":
+    if filtro_fecha in ("Este Mes", "Este mes"):
         return f"WHERE strftime('%Y-%m', {pref}fecha) = strftime('%Y-%m', 'now', 'localtime')", []
     return "", []
 
@@ -2322,6 +2327,27 @@ def obtener_turno_abierto():
         return cursor.fetchone()
 
 
+def _desglose_productos(cursor, condicion, params):
+    """Agrupar por ID aunque dos referencias tengan el mismo nombre o falte el catálogo."""
+    cursor.execute(f"""
+        SELECT COALESCE(NULLIF(p.nombre,''), 'Producto #' || v.producto_id),
+               COALESCE(p.codigo, ''),
+               SUM(CASE WHEN COALESCE(v.es_cortesia,0)=1 THEN 0 ELSE v.cantidad END) vendidas,
+               SUM(CASE WHEN COALESCE(v.es_cortesia,0)=1 THEN v.cantidad ELSE 0 END),
+               SUM(CASE WHEN COALESCE(v.es_cortesia,0)=1 THEN 0 ELSE v.total END)
+        FROM ventas v LEFT JOIN productos p ON p.id=v.producto_id
+        {condicion}
+        GROUP BY v.producto_id
+        ORDER BY vendidas DESC, p.nombre COLLATE NOCASE, v.producto_id
+    """, params)
+    return cursor.fetchall()
+
+
+def desglose_productos_periodo(filtro_fecha="Hoy", fecha_especifica=None):
+    with sqlite3.connect(DB_NAME) as conn:
+        return _desglose_productos(conn.cursor(), *_construir_condicion_fecha("v", filtro_fecha, fecha_especifica))
+
+
 def obtener_resumen_turno(turno_id):
     """Resumen completo del turno: ventas por medio de pago (incluyendo Mixto), egresos, abonos, propinas y efectivo esperado."""
     with sqlite3.connect(DB_NAME) as conn:
@@ -2369,17 +2395,7 @@ def obtener_resumen_turno(turno_id):
         egresos_efe = float(mov_res[1])
         egresos_total = float(mov_res[2])
 
-        # Top 5 productos del turno
-        cursor.execute("""
-            SELECT p.nombre, SUM(v.cantidad) as qty, SUM(CASE WHEN COALESCE(v.es_cortesia, 0) = 1 THEN 0 ELSE v.total END) as tot
-            FROM ventas v
-            JOIN productos p ON v.producto_id = p.id
-            WHERE v.turno_id = ?
-            GROUP BY v.producto_id
-            ORDER BY qty DESC
-            LIMIT 5
-        """, (turno_id,))
-        top_turno = cursor.fetchall()
+        productos_turno = _desglose_productos(cursor, "WHERE v.turno_id = ?", [turno_id])
 
         esperado_efectivo = apertura + desglose["Efectivo"] + ingresos_extra_efe - egresos_efe
         digital_total = desglose["Nequi"] + desglose["Daviplata"] + desglose["Transferencia"] + desglose["Datáfono"]
@@ -2413,7 +2429,7 @@ def obtener_resumen_turno(turno_id):
             "egresos_efectivo": egresos_efe,
             "egresos_total": egresos_total,
             "esperado_efectivo": esperado_efectivo,
-            "top_productos": top_turno,
+            "productos_turno": productos_turno,
         }
 
 

@@ -1,5 +1,5 @@
 {
-  "ui_version": "2.8.1",
+  "ui_version": "2.8.2",
   "min_exe_version": "2.8.0",
   "files": {
     "ui/app.js": {
@@ -31,8 +31,8 @@
       "size": 5776
     },
     "ui/modules.js": {
-      "sha256": "67a9104dddd7f8a8e8e64c75423237c0692b7fe922a0bee56632492701c4297e",
-      "size": 106923
+      "sha256": "28c5f5a3b489df1be8fbbac49dae53091ad88d54c035d9965da9cbe1bf28c46c",
+      "size": 107792
     },
     "ui/movil.js": {
       "sha256": "ec8d80d9a128734542a3ed558b7cd04110fdc527cd547bee31911b0268dc6533",

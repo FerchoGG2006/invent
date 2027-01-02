@@ -3,6 +3,7 @@ Generador centralizado de tickets térmicos (58mm/80mm), comandas de barra/cocin
 pre-cuentas de mesa, cierres de turno y envío rápido por WhatsApp.
 """
 import datetime
+import textwrap
 import urllib.parse
 import webbrowser
 
@@ -235,6 +236,28 @@ def generar_texto_precuenta(config, mesa, items, propina_pct=10.0):
     return "\n".join(lineas) + "\n"
 
 
+def desglose_productos(productos):
+    lineas = ["-" * ANCHO, "DESGLOSE POR PRODUCTO"]
+    vendidas = gratis = 0
+    importe = 0
+    for nombre, codigo, cantidad, cortesia, total in productos:
+        etiqueta = f"{nombre} [{codigo}]" if codigo else nombre
+        lineas.extend(textwrap.wrap(etiqueta, ANCHO))
+        lineas.append(_linea_par(f"  {cantidad} uds", f"${total:,.0f}"))
+        if cortesia:
+            lineas.append(f"  Cortesia: {cortesia} uds")
+        vendidas += cantidad
+        gratis += cortesia
+        importe += total
+    if not productos:
+        lineas.append("Sin ventas en este periodo.")
+    lineas.extend(["-" * ANCHO, _linea_par("Referencias:", len(productos)),
+                   _linea_par("Unidades vendidas:", vendidas),
+                   _linea_par("Uds. de cortesia:", gratis),
+                   _linea_par("TOTAL VENTAS:", f"${importe:,.0f}")])
+    return lineas
+
+
 def generar_texto_cierre_turno(config, resumen, cierre_real=None, incluir_utilidad=True):
     """Genera reporte completo de cierre de turno (ideal para térmica o WhatsApp al dueño)."""
     cfg = config or {}
@@ -302,13 +325,7 @@ def generar_texto_cierre_turno(config, resumen, cierre_real=None, incluir_utilid
     if incluir_utilidad:
         lineas.append(_linea_par("UTILIDAD EST.:", f"${resumen.get('utilidad', 0):,.0f}"))
 
-    top = resumen.get("top_productos") or []
-    if top:
-        lineas.append("-" * ANCHO)
-        lineas.append("TOP VENDIDOS DEL TURNO:")
-        for i, (nom, qty, _tot) in enumerate(top[:5], 1):
-            lineas.append(_linea_par(f" {i}. {str(nom)[:20]}", f"{int(qty)} uds"))
-
+    lineas.extend(desglose_productos(resumen.get("productos_turno") or []))
     lineas.append("=" * ANCHO)
     return "\n".join(lineas) + "\n"
 

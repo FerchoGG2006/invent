@@ -6,6 +6,23 @@ Usa formato PDF crudo (PDF 1.4) con fuente Courier.
 
 def generar_pdf_ticket(lineas, ruta_pdf):
     """Genera un PDF básico del ticket sin dependencias externas usando formato PDF crudo."""
+    if len(lineas) > 55:
+        # Evitar un rollo de varias pantallas o superar el alto máximo del PDF.
+        from reportlab.pdfgen.canvas import Canvas
+        from textwrap import wrap
+
+        pdf = Canvas(str(ruta_pdf), pagesize=(300, 842))
+        pdf.setTitle("Ronda - Comprobante")
+        filas = [parte for linea in lineas for parte in (wrap(linea, 40, replace_whitespace=False) or [""])]
+        for inicio in range(0, len(filas), 55):
+            pdf.setFont("Courier", 10)
+            for i, fila in enumerate(filas[inicio:inicio + 55]):
+                pdf.drawString(30, 810 - i * 14, fila)
+            pdf.setFont("Helvetica", 9)
+            pdf.drawCentredString(150, 20, f"Página {inicio // 55 + 1} de {(len(filas) + 54) // 55}")
+            pdf.showPage()
+        pdf.save()
+        return
     font_size = 10
     line_height = 14
     margin_x = 40
@@ -61,7 +78,7 @@ def generar_pdf_ticket(lineas, ruta_pdf):
 
     # Objeto 5: Fuente
     offsets.append(current_pos)
-    obj5 = "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n"
+    obj5 = "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>\nendobj\n"
     objects.append(obj5)
     current_pos += len(obj5)
 
@@ -77,7 +94,7 @@ def generar_pdf_ticket(lineas, ruta_pdf):
     trailer = f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n"
 
     # Escribir el PDF completo
-    with open(ruta_pdf, "w", encoding="latin-1") as f:
+    with open(ruta_pdf, "w", encoding="cp1252", errors="replace", newline="\n") as f:
         f.write(pdf_header)
         for obj in objects:
             f.write(obj)

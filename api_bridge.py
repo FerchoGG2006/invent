@@ -2493,6 +2493,28 @@ class RondaAPI:
             })
         return {"ok": True, "es_admin": self._es_admin(), "resumen": resumen, "ventas": ventas}
 
+    def get_desglose_productos(self, filtro="Hoy", fecha=""):
+        ok, msg = self._require_login()
+        if not ok:
+            return {"ok": False, "error": msg}
+        if filtro not in ("Hoy", "Ayer", "Esta semana", "Este mes", "Todo", "Fecha específica"):
+            return {"ok": False, "error": "Periodo inválido."}
+        if filtro == "Fecha específica":
+            try:
+                periodo = datetime.date.fromisoformat(fecha).isoformat()
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "Selecciona una fecha válida."}
+        else:
+            fecha = None
+            periodo = filtro
+            if filtro in ("Hoy", "Ayer"):
+                periodo = str(datetime.date.today() - datetime.timedelta(days=int(filtro == "Ayer")))
+        cfg = self._cfg()
+        rows = database.desglose_productos_periodo(filtro, fecha)
+        lines = [tickets._centrar(cfg.get("nombre_empresa") or "Ronda"), tickets._centrar(periodo)]
+        lines.extend(tickets.desglose_productos(rows))
+        return {"ok": True, "texto": "\n".join(lines), "whatsapp_dueno": cfg.get("whatsapp_dueno") or ""}
+
     def get_finanzas(self, desde=None, hasta=None):
         ok, msg = self._require_admin()
         if not ok:
@@ -2584,6 +2606,7 @@ class RondaAPI:
         ]
         if self._es_admin():
             lines.append(tickets._linea_par("Utilidad est.:", f"${res.get('utilidad', 0):,.0f}"))
+        lines.extend(tickets.desglose_productos(database.desglose_productos_periodo("Hoy")))
         lines.append("=" * 32)
         return {"ok": True, "texto": "\n".join(lines) + "\n", "whatsapp_dueno": cfg.get("whatsapp_dueno") or ""}
 
